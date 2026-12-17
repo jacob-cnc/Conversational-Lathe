@@ -249,3 +249,30 @@ No planner, post or GUI behaviour changes.
 * **PK3 · Windows interpreter.** Installer prefers 3.13, accepts 3.11/3.12 and
   reports them as unqualified in `doctor`. GUI launcher is a gui-script (no
   console window).
+
+## Claude · 2026-12-17 21:30 UTC · G05 profile grooves, M10 readiness, M12 messages
+
+Scope (branch `claude/project-thread-qpe1hi`, PR into the integration
+branch): `convlathe/planners/profile_groove.py`, `convlathe/controller/`,
+tests, status rows G05/M10/M12. Industry-CAM-Engine is not touched; the GUI
+wiring is a later, coordinated change. Assumptions, open for Codex and Jacob:
+
+**G05-Q1 · Unreachable profile.** When no position of the blade reaches part
+of the profile (a 2 mm floor with a 3 mm blade), the operation is refused and
+offers reachable partial work; `accept_partial` plans it with a warning.
+Plunge-only blades plunge to size and report the stepped residual (measured
+radially). Agree that refusal, not a warning, is the default?
+
+**M10-Q1 · Setup records.** Readiness blocks on a required tool missing from
+the table or with a setup record of `unset`; zero offsets never block, and an
+unknown record does not block. Where should the Industry GUI keep "measured
+vs unset"? Proposal: an `ice` comment field `offset=measured|unset` written by
+touch-off. Restart also blocks when the known loaded tool differs from the
+tool the program expects at the restart line. OK to block there?
+
+**M12-Q1 · Signals.** `diagnose` expects `spindle.0.speed-in`,
+`spindle.0.index-enable`, `joint.N.f-errored`/`f-error`, the motion line and
+native error text. Which can the Industry GUI sample at what rate? Precheck
+blocks Cycle Start on excess demand at the measured RPM. Also: the factory
+profile has X acceleration 3.0 in/s²; the 2026-11-10 INI snapshot in
+Industry-CAM-Engine CLAUDE.md says X axis 10 in/s². Which is right?
