@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q21.** Further threading decisions, Q22–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q22.** Further threading decisions, Q23–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -48,6 +48,7 @@ flowchart TD
 | Q19 | What survives an edit? | Recalculate affected results, preserve manual edits and stable references, and provide grouped undo, bulk editing and change comparison. |
 | Q20 | How does the operator review findings? | Continuous inline feedback, grouped review, contextual fixes, scoped acknowledgments and explicit coverage. Always allow draft saves. |
 | Q21 | Which files travel with the job? | Self-contained versioned JSON, separate generated NGC, selective native imports and independent templates. Use ordinary Save As for another setup. |
+| Q22 | How does manual programming fit the job? | Quick Moves, custom blocks, events and reusable routines. Match CAM dimensions to active units and prompt on a controller import mismatch. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -104,14 +105,14 @@ Allow an explicit override of an inherited value. Show the disagreement if the i
 
 ### How should quick moves and custom blocks affect Q7?
 
-**Proposed interaction details for the agreed Q14 Quick Moves and proposed Q22 custom blocks.** Offer two inline entries alongside the normal operations. Both belong in the ordered job. Neither requires drawing a complete feature.
+**Q14 and Q22 interaction.** Offer two inline entries alongside the normal operations. Both belong in the ordered job. Neither requires drawing a complete feature.
 
 * **Quick Move** — Enter a rapid, feed line or arc directly in X/Z. Show the incoming position and active tool, feed and compensation. Allow a connected sequence. Use the same planner, preview and checks as other operations. Only a modeled cutting move can establish removal. A rapid remains a clearance check.
-* **Custom Block** — Keep named, editable G-code verbatim. Allow independent reusable templates with declared units. Flag mismatches on import or unit change. Preserve sequence by default. Interpret the actual block in context and report what is known about the outgoing modes, pose and material.
+* **Custom Block** — Keep named, editable G-code with explicit unit context. Convert dimensional values under the [Q22 unit policy](#unit-handling), including imported templates. Preserve sequence by default. Interpret the actual block in context and report what is known about the outgoing modes, pose and material.
 
 **Test case.** Insert a short cleanup before boring. Compare an inline feed move with an equivalent fully interpreted block. Both should yield the same predicted section given the same tool and incoming state. Replace the block with an unresolved macro. Keep editing available, identify the first affected bore and withhold any dependent clearance or stock-skipping claim. A comment alone should invalidate neither.
 
-See the mill's [event model](https://github.com/jacob-cnc/Conversational-Mill/blob/e751f98775e7b502d20f2ece8071810449340e06/docs/architecture.md) and [block and preview rules](https://github.com/jacob-cnc/Conversational-Mill/blob/e751f98775e7b502d20f2ece8071810449340e06/docs/postprocessor.md).
+See the mill's [event model](https://github.com/jacob-cnc/Conversational-Mill/blob/e751f98775e7b502d20f2ece8071810449340e06/docs/architecture.md) and [block and preview rules](https://github.com/jacob-cnc/Conversational-Mill/blob/e751f98775e7b502d20f2ece8071810449340e06/docs/postprocessor.md). The lathe follows its own Q22 unit policy.
 
 ## Tool and setup branch
 
@@ -343,7 +344,7 @@ Allow direct dimensional entry or selection of existing geometry. Provide rectan
 2. Support Automatic, Manual and Hybrid. Default to Hybrid with immediate geometry feedback, background path updates where practical and expensive simulation and verification on demand. Manual mode marks stale results immediately.
 3. Allow continued editing during expensive calculations. Bind results to the revision and inputs they used. Discard obsolete completions.
 4. Show operation status separately from material simulation and posted verification. Distinguish current, incomplete, outdated, calculating, warning, review required, failed and suppressed conditions. A current path may still be unsimulated.
-5. Preserve applicable manual edits, including waypoints, entry and exit choices, feed overrides, detached Quick Moves, independent geometry and verbatim custom blocks. Retain Q10 acknowledgments while their relevant inputs remain unchanged.
+5. Preserve applicable manual edits, including waypoints, entry and exit choices, feed overrides, detached Quick Moves, independent geometry and custom blocks subject to Q22 unit conversion. Retain Q10 acknowledgments while their relevant inputs remain unchanged.
 6. Flag incompatible overrides for explicit resolution. Offer repair, reassignment, reset to automatic or retention in an unresolved draft. Never silently discard an override.
 7. Provide project-wide undo and redo. Group related edits, imports, bulk actions and generated supporting features into single transactions.
 8. Keep the initial undo history session-based. Maintain persistent file recovery and saved revisions independently.
@@ -393,11 +394,45 @@ Separate approval validity from file freshness. A spelling edit in an emitted co
 
 **Excluded from scope.** Original item 9, a dedicated Create OP2 workflow, is omitted. Use ordinary Save As and adjust the setup manually. Original item 10, an Industry CAM v1/v2 importer, is omitted. Reprogram legacy work manually. Native imports above apply to Conversational Lathe projects and templates.
 
+### Quick Moves, custom blocks and events
+
+**Q22 · Agreed with item 12 revised.** These are ordered operations in the same editable job.
+
+1. Support a single Quick Move form and a connected, spreadsheet-style sequence editor.
+2. Offer rapid, linear feed, arc, dwell and automatic retract.
+3. Reuse smart arc entry and graphical endpoint editing.
+4. Allow omitted axes to retain their incoming values and blank feeds to inherit an applicable feed. Show effective values and flag unresolved inputs.
+5. Default to absolute entry. Support incremental entry resolved once to an absolute endpoint and linked increments recalculated from preceding motion.
+6. Allow automatic or manual sequence entry and exit, including continuing from the previous position or leaving the final position for the next operation.
+7. Keep movements converted under Q14 independently editable through regeneration. Do not duplicate the original automatic cut.
+8. Provide named custom G-code operations with inline syntax highlighting.
+9. Support arbitrary controller-compatible G-code and report interpretation coverage. Invalidate only affected downstream claims. Apply Q10 when unresolved state prevents reliable motion generation.
+10. Support restoring incoming modes, carrying resolved state forward or defining explicit incoming and outgoing conditions.
+11. Default to restoring supported modal settings with visible output. Plan physical repositioning, tool changes and spindle restarts separately.
+12. **Revised.** Handwritten block dimensions must follow active CAM units. At controller import, flag an inch/metric mismatch and prompt the operator to switch controller mode to match the program. See [unit handling](#unit-handling).
+13. Allow placement in sequence, before or after each tool change or selected group, and at program start or end. Show every resolved occurrence.
+14. Treat custom blocks as sequencing barriers by default.
+15. Provide structured events for stops, inspections, dwell, spindle, coolant, comments, retracts and work offset selection.
+16. Support reusable named routines combining events, Quick Moves and custom blocks.
+17. Store routines as independent editable copies using the existing JSON template format. Recheck units and context at insertion. Importing a routine never executes it.
+18. Defer parameterized routines while leaving room for later extension.
+
+### Unit handling
+
+**Owner decision.** A unit switch must preserve the physical meaning of manually programmed values. The active CAM block and generated output must use the selected system. The controller must flag a metric file imported in inch mode and an inch file imported in metric mode, prompting a switch to match the program in each case.
+
+**Proposed implementation and acceptance checks for Q23**
+
+* In CAM, convert by command meaning and modal context. A 1 inch distance becomes 25.4 mm. Convert dimensional feeds and surface speed according to their own units. Preserve RPM, tool identifiers, angles, counts and time durations. Keep diameter/radius mode independent of the unit change. Repeated toggles must not accumulate rounding errors.
+* Track the authored source and its unit context for undo and precision. Regenerate active values from known quantities. If an expression, macro or custom command has ambiguous dimensions, show the affected lines and require resolution before emitting mismatched output. Keep the draft editable.
+* At the controller, inspect the imported program without running it. Compare effective program units with live interpreter units and the GUI display. Offer a confirmed change of controller mode and synchronize the display. Do not rewrite the external program or change the configured machine base units.
+* Offer review-only or cancel if the operator declines. Recheck the current file and interpreter state before allowing Load or Start. A mode change must never start motion. Missing, mixed or unresolved unit declarations require separate review. Ignore declarations in comments. Test both mismatch directions, matching units, stale state and cancellation.
+* The existing [GUI unit state](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050/gui/unit_state.py) describes a display toggle. Verify the actual [LinuxCNC program units](https://linuxcnc.org/docs/2.9/html/config/python-interface.html) separately. See [G20 and G21](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g20-g21).
+
 ### Remaining delivery proposals
 
 | ID | Question | Proposed answer | Alternative trigger |
 |---|---|---|---|
-| Q22 | What about custom code? | Named blocks with reviewed effects. Unknown changes break dependent replay, material and restart claims. Keep executable posts out of imported projects. | Parameterized output can be reconsidered when repeated work shows a benefit and each invocation maps to reviewed motion. |
 | Q23 | Standalone or embedded? | Favor standalone with one-click focus and return, offline operation and a read-only machine snapshot. The receiving GUI owns edits, Load and Start. | If a measured full programming loop loses time to window switching, trial embedding the same workspace client without changing the planner. |
 | Q24 | How far should mill and lathe share software? | Share file recovery, finding presentation, job identity, units, review messages and display tests where semantics match. Keep turning geometry, access and synchronization local. | Extract shared components only after both consumers have examples and an upgrade owner. A second lathe should first need a profile, then a post if its interpreter differs, then a new planner only if its physics differs. |
 
