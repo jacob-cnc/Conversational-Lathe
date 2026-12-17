@@ -10,8 +10,7 @@
   "machine": "industry-zx",
   "revision": 0,
   "setup": {
-    "held_side": "chuck",
-    "park": null,
+    "blank": null,
     "stock": [
       {
         "id": "s1",
@@ -22,61 +21,62 @@
         "d_min": 0.0
       }
     ],
+    "park": null,
+    "held_side": "chuck",
     "start_pose": null,
-    "blank": null,
     "work_offset": "G54"
   },
   "features": [
     {
-      "kind": "thread",
-      "provenance": null,
+      "name": "1/2 NPT",
       "side": "od",
+      "kind": "thread",
+      "id": "feat_7f2c2d81be",
+      "provenance": null,
       "params": {
         "designation": "1/2 NPT",
         "z_front": 0.0,
         "z_back": -19.049999999999997
-      },
-      "name": "1/2 NPT",
-      "id": "feat_9929bacf9d"
+      }
     }
   ],
   "tools": [
     {
-      "profile": null,
-      "min_bore": null,
       "insert": "16ER",
       "lateral": false,
-      "number": 6,
-      "point_angle": null,
-      "orientation": null,
-      "front_angle": null,
-      "hand": "right",
-      "diameter": null,
+      "profile": null,
       "description": "60\u00b0 threading",
-      "width": null,
-      "reach": null,
-      "kind": "thread_od",
+      "number": 6,
       "back_angle": null,
+      "width": null,
+      "kind": "thread_od",
+      "reach": null,
+      "min_bore": null,
+      "hand": "right",
       "source": "project",
       "nose_radius": 0.05,
-      "id": "tool_e38304a3ab"
+      "point_angle": null,
+      "front_angle": null,
+      "id": "tool_31df9f9db8",
+      "orientation": null,
+      "diameter": null
     }
   ],
   "operations": [
     {
+      "type": "thread",
       "overrides": {},
-      "tool_id": "tool_e38304a3ab",
+      "tool_id": "tool_31df9f9db8",
+      "name": "Thread 1/2 NPT",
       "params": {
         "rpm": 250,
         "spring_passes": 1
       },
-      "name": "Thread 1/2 NPT",
-      "feature_ids": [
-        "feat_9929bacf9d"
-      ],
-      "type": "thread",
+      "id": "op_fecc37634c",
       "enabled": true,
-      "id": "op_08757c5bb8"
+      "feature_ids": [
+        "feat_7f2c2d81be"
+      ]
     }
   ],
   "acknowledged": [],

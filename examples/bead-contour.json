@@ -1,0 +1,174 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "Profile with R5 recess, contour-parallel roughing",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 0,
+  "setup": {
+    "blank": {
+      "d_outer": 44.0,
+      "d_inner": 0.0,
+      "z_front": 0.0,
+      "z_back": -80.0
+    },
+    "stock": [],
+    "park": null,
+    "held_side": "chuck",
+    "start_pose": null,
+    "work_offset": "G54"
+  },
+  "features": [
+    {
+      "name": "Profile",
+      "side": "od",
+      "kind": "profile",
+      "id": "feat_95dac1d107",
+      "provenance": null,
+      "params": {
+        "vertices": [
+          {
+            "z": 0,
+            "d": 0
+          },
+          {
+            "z": 0,
+            "d": 30,
+            "corner": {
+              "type": "chamfer",
+              "size": 1.0
+            }
+          },
+          {
+            "z": -10,
+            "d": 30
+          },
+          {
+            "z": -10,
+            "d": 40
+          },
+          {
+            "z": -20,
+            "d": 40,
+            "arc": {
+              "radius": 5,
+              "ccw": false
+            }
+          },
+          {
+            "z": -30,
+            "d": 40
+          },
+          {
+            "z": -34,
+            "d": 40
+          },
+          {
+            "z": -34,
+            "d": 30
+          },
+          {
+            "z": -40,
+            "d": 30,
+            "corner": {
+              "type": "fillet",
+              "radius": 1.0
+            }
+          },
+          {
+            "z": -40,
+            "d": 42
+          },
+          {
+            "z": -60,
+            "d": 42
+          }
+        ]
+      }
+    }
+  ],
+  "tools": [
+    {
+      "insert": "CNMG",
+      "lateral": false,
+      "profile": null,
+      "description": "CNMG rougher",
+      "number": 1,
+      "back_angle": null,
+      "width": null,
+      "kind": "turn_od",
+      "reach": null,
+      "min_bore": null,
+      "hand": "right",
+      "source": "project",
+      "nose_radius": 0.8,
+      "point_angle": null,
+      "front_angle": null,
+      "id": "tool_8b65d82df7",
+      "orientation": null,
+      "diameter": null
+    },
+    {
+      "insert": "VNMG",
+      "lateral": false,
+      "profile": null,
+      "description": "VNMG finisher",
+      "number": 2,
+      "back_angle": 52.0,
+      "width": null,
+      "kind": "turn_od",
+      "reach": null,
+      "min_bore": null,
+      "hand": "right",
+      "source": "project",
+      "nose_radius": 0.4,
+      "point_angle": null,
+      "front_angle": 93.0,
+      "id": "tool_ae8705f167",
+      "orientation": null,
+      "diameter": null
+    }
+  ],
+  "operations": [
+    {
+      "type": "rough_contour",
+      "overrides": {},
+      "tool_id": "tool_8b65d82df7",
+      "name": "Rough contour",
+      "params": {
+        "doc": 1.5,
+        "leave": 0.2,
+        "feed": 0.2,
+        "rpm": 800
+      },
+      "id": "op_5d935f7082",
+      "enabled": true,
+      "feature_ids": [
+        "feat_95dac1d107"
+      ]
+    },
+    {
+      "type": "finish",
+      "overrides": {},
+      "tool_id": "tool_ae8705f167",
+      "name": "Finish profile",
+      "params": {
+        "side": "od",
+        "feed": 0.08,
+        "rpm": 1200,
+        "comp": "control"
+      },
+      "id": "op_7af82be425",
+      "enabled": true,
+      "feature_ids": [
+        "feat_95dac1d107"
+      ]
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

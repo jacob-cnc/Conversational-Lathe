@@ -10,23 +10,25 @@
   "machine": "industry-zx",
   "revision": 0,
   "setup": {
-    "held_side": "chuck",
-    "park": null,
-    "stock": [],
-    "start_pose": null,
     "blank": {
       "d_outer": 44.0,
       "d_inner": 0.0,
       "z_front": 0.0,
       "z_back": -80.0
     },
+    "stock": [],
+    "park": null,
+    "held_side": "chuck",
+    "start_pose": null,
     "work_offset": "G54"
   },
   "features": [
     {
-      "kind": "profile",
-      "provenance": null,
+      "name": "Profile",
       "side": "od",
+      "kind": "profile",
+      "id": "feat_ef008eb734",
+      "provenance": null,
       "params": {
         "vertices": [
           {
@@ -86,57 +88,57 @@
             "d": 42
           }
         ]
-      },
-      "name": "Profile",
-      "id": "feat_e4a3bd3ded"
+      }
     }
   ],
   "tools": [
     {
-      "profile": null,
-      "min_bore": null,
       "insert": "CNMG",
       "lateral": false,
-      "number": 1,
-      "point_angle": null,
-      "orientation": null,
-      "front_angle": null,
-      "hand": "right",
-      "diameter": null,
+      "profile": null,
       "description": "CNMG rougher",
-      "width": null,
-      "reach": null,
-      "kind": "turn_od",
+      "number": 1,
       "back_angle": null,
+      "width": null,
+      "kind": "turn_od",
+      "reach": null,
+      "min_bore": null,
+      "hand": "right",
       "source": "project",
       "nose_radius": 0.8,
-      "id": "tool_57b9c1a2c2"
+      "point_angle": null,
+      "front_angle": null,
+      "id": "tool_e722158ac7",
+      "orientation": null,
+      "diameter": null
     },
     {
-      "profile": null,
-      "min_bore": null,
       "insert": "VNMG",
       "lateral": false,
-      "number": 2,
-      "point_angle": null,
-      "orientation": null,
-      "front_angle": 93.0,
-      "hand": "right",
-      "diameter": null,
+      "profile": null,
       "description": "VNMG finisher",
-      "width": null,
-      "reach": null,
-      "kind": "turn_od",
+      "number": 2,
       "back_angle": 52.0,
+      "width": null,
+      "kind": "turn_od",
+      "reach": null,
+      "min_bore": null,
+      "hand": "right",
       "source": "project",
       "nose_radius": 0.4,
-      "id": "tool_e3701606ec"
+      "point_angle": null,
+      "front_angle": 93.0,
+      "id": "tool_fca2884704",
+      "orientation": null,
+      "diameter": null
     }
   ],
   "operations": [
     {
+      "type": "rough_turn",
       "overrides": {},
-      "tool_id": "tool_57b9c1a2c2",
+      "tool_id": "tool_e722158ac7",
+      "name": "Rough profile",
       "params": {
         "side": "od",
         "doc": 1.5,
@@ -145,30 +147,28 @@
         "feed": 0.2,
         "rpm": 800
       },
-      "name": "Rough profile",
-      "feature_ids": [
-        "feat_e4a3bd3ded"
-      ],
-      "type": "rough_turn",
+      "id": "op_bed5f22022",
       "enabled": true,
-      "id": "op_2abcf698fa"
+      "feature_ids": [
+        "feat_ef008eb734"
+      ]
     },
     {
+      "type": "finish",
       "overrides": {},
-      "tool_id": "tool_e3701606ec",
+      "tool_id": "tool_fca2884704",
+      "name": "Finish profile",
       "params": {
         "side": "od",
         "feed": 0.08,
         "rpm": 1200,
         "comp": "control"
       },
-      "name": "Finish profile",
-      "feature_ids": [
-        "feat_e4a3bd3ded"
-      ],
-      "type": "finish",
+      "id": "op_a368abdfb2",
       "enabled": true,
-      "id": "op_31e9bc7d98"
+      "feature_ids": [
+        "feat_ef008eb734"
+      ]
     }
   ],
   "acknowledged": [],

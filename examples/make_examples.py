@@ -118,9 +118,19 @@ def bead_recess():
     return j
 
 
+def bead_contour():
+    j = bead_recess()
+    j.name = "Profile with R5 recess, contour-parallel roughing"
+    j.operations[0].type = "rough_contour"
+    j.operations[0].name = "Rough contour"
+    j.operations[0].params = {"doc": 1.5, "leave": 0.2, "feed": 0.2, "rpm": 800}
+    return j
+
+
 if __name__ == "__main__":
     for name, job in [("journal-metric", journal()), ("sleeve-tube", sleeve(False)),
                       ("sleeve-solid", sleeve(True)), ("npt-half-inch", npt_thread()),
-                      ("two-start", two_start()), ("face-groove", face_groove()), ("bead-recess", bead_recess())]:
+                      ("two-start", two_start()), ("face-groove", face_groove()), ("bead-recess", bead_recess()),
+                      ("bead-contour", bead_contour())]:
         io.save(job, HERE / f"{name}.json")
         print("wrote", name)

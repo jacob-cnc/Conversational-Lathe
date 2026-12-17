@@ -10,18 +10,20 @@
   "machine": "industry-zx",
   "revision": 0,
   "setup": {
-    "held_side": "chuck",
-    "park": null,
-    "stock": [],
-    "start_pose": null,
     "blank": null,
+    "stock": [],
+    "park": null,
+    "held_side": "chuck",
+    "start_pose": null,
     "work_offset": "G54"
   },
   "features": [
     {
-      "kind": "thread",
-      "provenance": null,
+      "name": "1-8 2-start",
       "side": "od",
+      "kind": "thread",
+      "id": "feat_8f907cd494",
+      "provenance": null,
       "params": {
         "form": "60",
         "d_major": 25.4,
@@ -29,48 +31,46 @@
         "starts": 2,
         "z_front": 0.0,
         "z_back": -25.4
-      },
-      "name": "1-8 2-start",
-      "id": "feat_ed2f8f1391"
+      }
     }
   ],
   "tools": [
     {
-      "profile": null,
-      "min_bore": null,
       "insert": "",
       "lateral": false,
-      "number": 6,
-      "point_angle": null,
-      "orientation": null,
-      "front_angle": null,
-      "hand": "right",
-      "diameter": null,
+      "profile": null,
       "description": "60\u00b0 threading",
-      "width": null,
-      "reach": null,
-      "kind": "thread_od",
+      "number": 6,
       "back_angle": null,
+      "width": null,
+      "kind": "thread_od",
+      "reach": null,
+      "min_bore": null,
+      "hand": "right",
       "source": "project",
       "nose_radius": 0.05,
-      "id": "tool_49c5b91173"
+      "point_angle": null,
+      "front_angle": null,
+      "id": "tool_74fffa2125",
+      "orientation": null,
+      "diameter": null
     }
   ],
   "operations": [
     {
+      "type": "thread",
       "overrides": {},
-      "tool_id": "tool_49c5b91173",
+      "tool_id": "tool_74fffa2125",
+      "name": "Two-start thread",
       "params": {
         "rpm": 150,
         "approach": 12.7
       },
-      "name": "Two-start thread",
-      "feature_ids": [
-        "feat_ed2f8f1391"
-      ],
-      "type": "thread",
+      "id": "op_7cb445c872",
       "enabled": true,
-      "id": "op_bd3226b98d"
+      "feature_ids": [
+        "feat_8f907cd494"
+      ]
     }
   ],
   "acknowledged": [],

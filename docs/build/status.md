@@ -18,7 +18,7 @@ Status: **Implemented** · **Partial** (works with stated limits) · **Gap** (re
 | T04 Straight ID | Implemented | From tube or drilled solid; checks bar entry (`min_bore`) |
 | T05 ID profiles, back boring | Partial | ID profiles plan; back boring and trapped-shank analysis not specific |
 | T06 Radial X roughing | Implemented | `direction: "x"`, OD and ID |
-| T07 Contour-parallel | Gap | Not implemented |
+| T07 Contour-parallel | Implemented (OD) | `rough_contour`: disk-dilation envelopes, never self-intersecting; ID reported unsupported; `examples/bead-contour` |
 | T08 Plunge roughing | Partial | Via multi-plunge grooving only |
 | T09 Profile follow | Partial | Cleanup pass along the leave envelope |
 | T10 Rest roughing | Partial | Planners start from the incoming section, so prior removal is respected |
