@@ -13,7 +13,7 @@ A proposed conversational turning application for the Industry ZX LinuxCNC lathe
 | [Six shop trials on paper](docs/shop-trials.md) | Follow edits through a journal, sleeve, blind bore, thread, face groove, cutoff and machine change. |
 | [Source review and reuse recommendations](docs/source-review.md) | Inspect pinned source evidence, candidate boundaries and reasons to decline a dependency. |
 
-## Owner decisions · Q1–Q15, initial Q16 scope and Q17 geometry
+## Owner decisions · Q1–Q15, initial Q16 scope and Q17 grooving and parting
 
 Cover comprehensive two-axis turning. Start with geometry, with a direct dimensional shortcut for simple work. Allow operations to share all, some or none of a profile. Require only the stock facts the chosen cut needs and enough target information to generate machine-specific LinuxCNC programs.
 
@@ -39,7 +39,7 @@ Default to explicit turning moves. Prefer qualified native cycles for convention
 
 Start with [simple threading](docs/decisions.md#thread-definition) for inch and metric threads, ACME, metric trapezoidal, tapered NPT and user-defined threads. Support multiple starts in the same form. Advanced thread controls are deferred.
 
-Support external, internal and face grooving, undercuts and reliefs, and parting. Define a rectangular or trapezoidal groove with optional corner breaks, or select an arbitrary profile. See [grooving and parting](docs/decisions.md#grooving-and-parting) for the strategy discussion.
+Support external, internal and face grooving, undercuts and reliefs, and parting. Define a rectangular or trapezoidal groove with optional corner breaks, or select an arbitrary profile. Default to finished-face positioning and a mandatory stop after complete separation. See the [approved grooving and parting strategies](docs/decisions.md#grooving-and-parting).
 
 ## Working recommendation
 

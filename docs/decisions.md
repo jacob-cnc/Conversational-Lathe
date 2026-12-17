@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17 geometry.** Further threading decisions, grooving and parting strategies, Q18–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17 geometry and strategies.** Further threading decisions, Q18–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -282,27 +282,34 @@ Each operation must declare its entry and final pose, in-cut links, material eff
 
 Allow direct dimensional entry or selection of existing geometry. Provide rectangular and trapezoidal groove forms with optional chamfers and fillets. For arbitrary profiles, reuse the shared geometry editor, smart arcs and corner breaks. Changing the cutting strategy preserves the drawing.
 
-**Q17B · Proposed strategy choices for review**
+**Q17B · Agreed grooving strategies**
 
-| Decision | Proposed behavior |
-|---|---|
-| Single plunge | Suggest when the actual cutting profile fits the requested region. Check both corners, the floor and any stock to leave. |
-| Multiple plunges | Offer progressive, center-out and staggered cuts with adjustable overlap. Preview remaining ribs and the final pass. |
-| Plunge turning or profile following | Enable lateral cuts only where the tool permits them. Keep a plunge-only option. Show any unreachable form as residual material. |
-| Chip control | Offer continuous feed, short chip-break retracts and full withdrawal. Set peck depth, retract and re-entry clearance separately. |
-| Finishing | Set wall and floor allowances independently. Allow a separate finish tool and direct assignment of residual cleanup. |
-| Face grooves | Check the first-cut diameter range, available depth and curved holder clearance before selecting the initial plunge and widening direction. |
-| Part location | Select the face to keep and preview the blade footprint on the scrap side. Distinguish the drawing reference from the physical tool datum. |
-| Parting depth | Offer full separation, stop at a specified diameter or leave a radial web. Use the actual local bore at the cutoff plane. Distinguish predicted separation from physical removal. |
+1. Offer single plunge, progressive plunge, staggered plunge, plunge turning and profile following. Check the complete blade profile, including corners, against the groove and stock to leave.
+2. Record lateral cutting capability explicitly in the tool definition. A plunge-only blade cannot receive lateral cutting moves.
+3. Accept absolute stepover, percentage of blade width, required overlap or plunge count. Preview actual positions and residual ribs.
+4. Share continuous, chip-break and full-retract modes with parting. Distinguish peck depth, withdrawal and re-entry clearance.
+5. Offer six finishing choices. Use no separate finishing pass, walls only, floor only, continuous profile, split profile or an independent finishing operation.
+6. Set allowances independently for each wall and the floor.
+7. Check face-grooving tool compatibility, including first-cut diameter range, maximum depth, holder curvature and permitted widening direction.
+
+**Q17C · Agreed parting strategies**
+
+8. Support positioning by left edge, right edge, cut center or finished face.
+9. Default to finished-face positioning. Preserve the retained face when blade width changes. Calculate the tool reference from the actual blade width, touch-off datum and retained side. Show the kerf in preview.
+10. Support complete cutoff, stop at a specified diameter or leave a radial web. Evaluate material at the actual cutoff plane, including bore extent.
+11. Allow feed reduction near separation and an optional transition from constant surface speed to fixed RPM.
+12. Offer optional edge preparation, including chamfers, radii and cleanup allowance. Offer a preceding operation where another tool is required.
+13. Default to a mandatory stop after complete separation. A partial cut that leaves a web does not trigger a separation event.
+14. Track the detached part and held remainder independently. Distinguish predicted separation from confirmed physical removal. Do not assume the detached piece is available for further cutting in the original setup.
 
 **Review cases.** Compare a 3 mm blade in an 8 mm rectangular groove with a trapezoid having the same mouth but a 2 mm floor. A blade that fits the mouth cannot necessarily reach the floor. For parting, compare through tube and blind-bored bar. Shortening the bore past the cutoff plane must invalidate a separation prediction that depended on it.
 
-### Remaining threading and cutoff proposals
+### Remaining threading and post-cutoff proposals
 
 | ID | Question | Proposed answer | Consequence |
 |---|---|---|---|
 | Q16 | What qualifies threading? | Treat synchronization, feed per revolution and CSS as separate capabilities. Compare G76 with explicit synchronized passes where appropriate. Preserve lead, hand, entry, exit and relief. | Missing sync leaves a draft. A speed signal alone cannot qualify threading. CSS additionally needs a verified center and setup-bound speed limit. See [LinuxCNC modes](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html). |
-| Q17 | Does cutoff end the job? | End authority over the detached body. Continue on the held remainder only with a valid new state. | A web keeps the body attached. An uncertain separation cannot support automatic continuation. A flip creates a new setup with confirmed grip and datum. |
+| After Q17 | What permits work after the separation stop? | Require operator review of the held remainder before continuing. | A flip creates a new setup with confirmed grip and datum. |
 
 ## Review and delivery branches
 
