@@ -21,7 +21,8 @@ def test_quick_entry_checks_and_tool_reuse():
 
 
 @pytest.fixture
-def window(tmp_path):
+def window(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVLATHE_HOME", str(tmp_path / "home"))   # recovery drafts stay in tmp
     from PyQt5.QtCore import QSettings
     from PyQt5.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
@@ -61,3 +62,17 @@ def test_form_edit_converts_display_units(window):
     field.setText("0.05")                 # inches of radial depth
     field.editingFinished.emit()
     assert abs(w.doc.job.operation(op.id).params["doc"] - 1.27) < 1e-9
+
+
+def test_generate_posts_and_syncs_lines(window):
+    from pathlib import Path
+    from PyQt5.QtGui import QTextCursor
+    w = window
+    assert w.open_path(Path(__file__).resolve().parents[2] / "examples" / "npt-half-inch.json")
+    res = w.generate(want_post=True)
+    if res.post is None:
+        pytest.skip("post not available: " + "; ".join(res.errors))
+    line = sorted(int(k) for k in res.post.line_map)[len(res.post.line_map) // 2]
+    w.ngc.text.setTextCursor(QTextCursor(w.ngc.text.document().findBlockByNumber(line - 1)))
+    mid = w.result.plan.moves[w._motion_idx[w.slider.value()]].move_id
+    assert mid in res.post.line_map[line]
