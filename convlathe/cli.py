@@ -1,0 +1,103 @@
+"""Command line front end (headless). ``convlathe --help``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from .model import io
+from .plan.job_planner import plan_job
+from .profiles import get_profile
+
+
+def _post(job, plan, units=None):
+    try:
+        from .post.linuxcnc import post
+    except ImportError:
+        sys.exit("the LinuxCNC post is not available in this build yet")
+    return post(plan, job, get_profile(job.machine), units)
+
+
+def cmd_plan(a):
+    job = io.load(a.job)
+    plan = plan_job(job)
+    for f in plan.findings:
+        print(f"[{f.severity.value:11}] {f.code}: {f.message}")
+    print(f"{len(plan.moves)} moves, {plan.tool_changes} tool changes, {len(plan.ops)} operations planned")
+    return 1 if any(f.severity.value == "refuse" for f in plan.findings) else 0
+
+
+def cmd_post(a):
+    from .validation.findings import blocking
+    job = io.load(a.job)
+    plan = plan_job(job)
+    block = blocking(plan.findings, set(job.acknowledged))
+    if block and not a.draft:
+        for f in block:
+            print(f"BLOCKED {f.code}: {f.message}", file=sys.stderr)
+        return 2
+    res = _post(job, plan, a.units)
+    out = a.output or a.job.rsplit(".", 1)[0] + ".ngc"
+    with open(out, "w", encoding="ascii", newline="\n") as fh:
+        fh.write(res.text)
+    print(f"wrote {out} ({res.units.value}, sha256 {res.digest[:12]})")
+    return 0
+
+
+def cmd_journal(a):
+    from .api import new_job, quick_journal
+    job = new_job(a.units, a.name)
+    k = 25.4 if a.units == "in" else 1.0
+    quick_journal(job, a.d * k, a.z_front * k, a.z_back * k,
+                  a.stock * k if a.stock else None, finish_tool=a.finish_tool)
+    io.save(job, a.output)
+    print(f"wrote {a.output}")
+    return 0
+
+
+def cmd_sheet(a):
+    try:
+        from .review.setup_sheet import setup_sheet_html
+    except ImportError:
+        sys.exit("setup sheets are not available in this build yet")
+    job = io.load(a.job)
+    html = setup_sheet_html(job, plan_job(job))
+    out = a.output or a.job.rsplit(".", 1)[0] + "-setup.html"
+    open(out, "w", encoding="utf-8").write(html)
+    print(f"wrote {out}")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="convlathe", description="Conversational Lathe (headless)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("plan", help="plan a job and list findings")
+    p.add_argument("job")
+    p.set_defaults(fn=cmd_plan)
+    p = sub.add_parser("post", help="plan and generate NGC")
+    p.add_argument("job")
+    p.add_argument("-o", "--output")
+    p.add_argument("--units", choices=["mm", "in"])
+    p.add_argument("--draft", action="store_true", help="post despite blocking findings (review only)")
+    p.set_defaults(fn=cmd_post)
+    p = sub.add_parser("journal", help="create a journal job from four values")
+    p.add_argument("d", type=float)
+    p.add_argument("z_front", type=float)
+    p.add_argument("z_back", type=float)
+    p.add_argument("--stock", type=float)
+    p.add_argument("--units", default="mm", choices=["mm", "in"])
+    p.add_argument("--finish-tool", type=int)
+    p.add_argument("--name", default="Journal")
+    p.add_argument("-o", "--output", default="journal.json")
+    p.set_defaults(fn=cmd_journal)
+    p = sub.add_parser("sheet", help="print a setup sheet (HTML)")
+    p.add_argument("job")
+    p.add_argument("-o", "--output")
+    p.set_defaults(fn=cmd_sheet)
+    a = ap.parse_args(argv)
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

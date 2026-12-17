@@ -57,3 +57,41 @@ workstream's branch.
 | `thread` | feature `thread` + `passes`, `first_doc`, `infeed_angle`, `spring_passes`, `native` | P4 |
 | `quick_moves` | `moves`: list of {kind, z, d, inc, feed, arc} | P2 simple |
 | `event` | `event`: stop/inspection/dwell/spindle/coolant/comment/retract/work_offset/custom | P4 |
+
+## Additions (19:08 UTC, integration)
+
+* `Move.ref`: `"centre"` (default, nose centre) or `"tip"` (already the
+  controlled point: threading, drilling, Quick Moves). The post shifts only
+  `ref == "centre"` moves.
+* THREAD moves: `feed` = axial lead (mm/rev); `cycle["k"]` = the K to post
+  (already taper-corrected, C3). Post inch K with 6 decimals.
+* G76 CYCLE moves: `cycle = {"g": "G76", "p": lead, "z", "i_radius",
+  "j_radius", "k_radius", "r", "q", "h", "e", "l", "start", "phase_deg"}`;
+  lengths in radius mm (L5: the post decides G7 diameter handling).
+  `expand` holds the expected explicit passes.
+* Drilling CYCLE moves (W1): `cycle = {"g": "G83"|"G81"|"G73", "z", "r", "q", "f"}` in mm.
+* Events: `event["type"]` in `first_tool`, `tool_change`, `spindle`,
+  `stop`, `optional_stop`, `inspection`, `dwell`, `coolant`, `comment`,
+  `custom` (with `text`, `units`), `work_offset`, `separation`.
+  `first_tool` = physical setup confirmation + `T M6 G43`; `tool_change` is
+  emitted only by the job planner, after a park transfer.
+* `convlathe.blocks.convert_block(text, src, dst)`: the post must use it for
+  custom blocks whose `units` differ from output units, and surface
+  `ambiguous` as findings.
+* `convlathe.model.service.DocumentService`: transactions, undo/redo,
+  save/Save As with external-change detection, ten explicit revisions,
+  recovery drafts. The GUI should wrap this rather than keep its own model.
+* `convlathe.regen.Regenerator(on_result)`: background planning with stale
+  results dropped. GUI marshals `on_result` to the Qt thread.
+* `convlathe.api.quick_journal(job, d, z_front, z_back, stock_d, ...)`.
+* `plan.section` (set by `plan_job`) is the predicted outgoing material.
+
+## Answers to W2 questions (integration, 19:15 UTC)
+
+* W2-Q1: renamed to `MachineProfile.x_limits_r_mm` (radius). Done.
+* W2-Q2: grooving and parting tools reference the **back (-Z, chuck-side) corner
+  nose**; the blade extends +Z by `width`. W1 and W3 use this. Override with
+  `extra["ref_corner"] = "front"`.
+* W2-Q3: holder and edge length stay in `ProjectTool.extra` for now.
+* W2-Q5: agreed.
+* W2-Q6: the job planner writes `event["tool"]` (and `event["previous"]` on changes).

@@ -4,6 +4,20 @@
 
 A standalone two-axis turning application for Windows and Linux. The first target is the Industry ZX LinuxCNC lathe. Start with a journal in four dimensions and keep the same geometry as the job grows into a multi-tool sleeve.
 
+## Implementation 0.3 (in progress)
+
+Jacob authorized implementation on 17 December 2026. The code lives in `convlathe/`.
+
+```bash
+python -m pip install -e .[gui,test]
+python -m convlathe journal 28 0 -22 --stock 32 --finish-tool 2 -o journal.json
+python -m convlathe plan journal.json        # findings and move counts
+python -m convlathe post journal.json        # readable NGC next to the job
+python -m convlathe.gui.app journal.json     # desktop workspace
+```
+
+The core imports only the standard library. Build contracts and workstreams are in [docs/build](docs/build/contracts.md). Nothing is machine-verified.
+
 ## Design package
 
 | Document | What to review |
