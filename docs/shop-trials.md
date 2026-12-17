@@ -10,8 +10,8 @@ A machinist has Ø32 stock and needs Ø28 from Z0 to Z−22 mm. The selected pro
 
 | Operator action | What should happen | What should stay out of the way |
 |---|---|---|
-| Select Turn OD | Focus Start Ø. Show four dimension fields, tool, direction, effective feed, speed and radial depth. Keep a live section beside them. | No project wizard or drawing manager |
-| Enter 32, 28, 0, −22 | Mark the local stock span and preview the cut. Draw unknown surroundings differently from air. Ask only for a missing boundary used by the approach. | No mandatory full bar or fixture model |
+| Select Journal in the section | Focus finished Ø. Show the two axial limits and draw the span as values arrive. | No project wizard or drawing manager |
+| Enter 28, 0, −22 and choose Turn OD inline | Keep the journal selected. Enter starting Ø32 only if unknown. Show cutting defaults, mark the local stock span and preview the cut. Draw unknown surroundings differently from air. Ask only for a missing boundary used by the approach. | No mandatory full bar or fixture model |
 | Select the shoulder and add a 1 × 45° break | Show a 1 mm axial leg and 2 mm change in displayed diameter. Highlight what will be trimmed. | No conversion to an unrelated sketch |
 | Split finish and select another tool | Retain the same shoulder reference. Insert a transfer and identify required physical intervention. Show the first unverified changeover in context. | No duplicate definition of the finished part |
 | Change Z−22 to Z−24 | Show rough and finish overlays before committing. Flag the extra 2 mm if the local stock claim ended at −22. | No silent extension of the known blank |

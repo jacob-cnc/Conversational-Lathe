@@ -2,12 +2,12 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**All answers are proposals.** Begin with Q1–Q4. Several branches can coexist for different jobs. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q5.** Implementation details and Q6–Q24 remain proposals. Several branches can coexist for different jobs. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
-  A["Q1 Product boundary"] --> B["Q2 Entry point"]
-  A --> C["Q3 Target knowledge"]
+  A["Q1 Product boundary"] --> B["Q2 Geometry first"]
+  A --> C["Q3 Native LinuxCNC output"]
   B --> D["Q4 Shared geometry"]
   D --> E["Q5–7 Local limits, blank or computed state"]
   C --> F["Q8–10 Tool evidence and physical change"]
@@ -25,20 +25,40 @@ flowchart TD
 
 ## Root decisions
 
-| ID | Question | Proposed answer | If the premise changes |
-|---|---|---|---|
-| Q1 | What class of work drives the first product? | Ordinary two-axis turning, boring, axial holes, grooves, threading and cutoff on the shop LinuxCNC lathe. Keep the job independent of the controller. | Gang tooling adds inactive tools to Q9. Live tooling adds angular state to Q7 and changes Q14. Treat it as a new capability study. |
-| Q2 | Start with a drawing, a feature or a cut? | Open on a short list of cuts. Each form creates editable local geometry. Offer profile-first entry when a drawing exists. | If most real jobs arrive as DXF, make profile selection the default entry for that workspace. Keep Q4 unchanged. |
-| Q3 | How much of the machine must be known to start? | None for dimensions. A named target for output. A current verified snapshot for connected review. Save historical consumed values alongside a reference and fingerprint. | A missing target preserves the job. A changed one produces a field-level difference before regeneration. |
-| Q4 | When should geometry be shared? | Share by explicit use, including Split finish. Duplicate Operation reuses geometry. Make independent copies the affected span. Never link equal numbers automatically. | If a segment splits, rebind only unambiguous references. Highlight ambiguous consumers for selection before planning. |
+| ID | Question | Owner decision |
+|---|---|---|
+| Q1 | What work must the product cover? | Comprehensive two-axis turning. The first shop machine guides qualification without defining the limits of the product. |
+| Q2 | What comes first? | Geometry, with minimal overhead for simple work. |
+| Q3 | How much machine information is required? | Enough to generate machine-specific LinuxCNC programs. This decision concerns controller output. Application packaging is separate. |
+| Q4 | How much geometry can operations share? | Any amount, from a complete profile through selected portions to entirely independent geometry. |
+| Q5 | How much stock must be entered? | The bare minimum required for the chosen work. |
 
-**Why start here?** Requiring a complete setup at Q3 makes the simple journal laborious. Treating Q4 as independent copies makes a shoulder revision risky. Both can be avoided by separating entry convenience from the stored model.
+### Proposed consequences for Q1–Q4
+
+**Q1 · Coverage.** Evaluate facing, OD and ID roughing and finishing, shoulders, tapers, blends, recesses, back turning, form tools, OD/ID/face grooves, parting, axial drilling, boring, reaming, supported tapping, reliefs, straight and tapered threads, multiple starts and second setups. Track each family separately for geometry, tooling, strategy, output and verification. A missing machine capability limits that target. It does not remove a family from the design. Work requiring additional controlled axes belongs to a separate extension study.
+
+**Q2 · Quick entry.** Open on the section with dimension fields and shortcuts for common shapes. A journal needs a finished diameter and two axial limits. Add a starting diameter only when needed for the chosen cut. Offer Turn OD inline using the span just entered. The operator should never have to create a sketch, name a feature, reselect the span or choose a strategy before defining the shape.
+
+**Q3 · Target facts.** Keep drawing available offline. Resolve installed conventions from a saved target profile when generating. Record units, X convention, plane, tool and offset behavior, supported motion and machine-specific transitions. Add feedback, cycle, synchronization or speed-limit evidence only when consumed. Identify missing or stale facts on the affected operation. Keep a live connection optional for file generation. Native output does not imply forcing a canned cycle.
+
+**Q4 · Sharing test.** Rough the full profile, finish just the journal and give a groove its own geometry. Move a shared shoulder. Update only the consumers of that span. Offer an independent copy when splitting finish. A detached groove still needs its access rechecked if earlier material changes. Geometry ownership and physical dependencies are separate.
 
 ## Material branch
 
-### Q5 · Can a cut exist without global stock?
+### Q5 · What does minimum stock mean in practice?
 
-**Yes.** Require the limits needed by that strategy. A journal can use local diameter and Z bounds plus known transfer limits. Unknown space stays unknown. If the user requests whole-blank removal or automatic air-cut elimination, ask for adequate starting material under Q6. If the route itself depends on a missing opening, resolve that fact before generating it.
+The proposed rule is to ask only when a value changes the planned motion or a requested check. Reuse an existing value and show its source. Never treat unknown space as clear.
+
+| Task | Minimum additional stock input |
+|---|---|
+| Define or edit finished geometry | None |
+| Preview a defined finish path | None for the contour itself. Mark removal unavailable if the incoming material is unknown. |
+| Rough a straight journal | Starting diameter over the selected span if unknown. Reuse the span from geometry. |
+| Face in several passes | Initial face and relevant radial limits if missing. No unrelated total bar length. |
+| Enter an existing bore | Opening and usable extent needed for the route, supplied by the setup or an earlier cut. |
+| Simulate full removal or skip proven air | Sufficient starting material and removal history for the requested coverage. |
+
+When a required transfer or entry is unresolved, identify the specific missing dimension. Keep unrelated work editable.
 
 ### Q6 · Who supplies a required opening or relief?
 
@@ -114,7 +134,7 @@ Show one expandable list by operation. Group repeated consequences under the ini
 
 ## Three coherent paths through the tree
 
-**A · Fast local job.** Q2 form → Q5 local bounds → Q8 known straight tool → Q11 explicit passes → Q18 limited preview → Q23 review. No stock wizard. Missing transfer facts still surface.
+**A · Fast local job.** Q2 quick geometry → Q5 local bounds → Q8 known straight tool → Q11 explicit passes → Q18 limited preview → Q23 review. No stock wizard. Missing transfer facts still surface.
 
 **B · Reusable family of sleeves.** Q4 shared features → Q6 tube or drill → Q7 material history → Q9 split finish → Q12 compensation comparison → Q17 release → Q21 OP2 copy. The setup can change without redrawing the part.
 
