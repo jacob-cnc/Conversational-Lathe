@@ -49,7 +49,7 @@ Status: **Implemented** · **Partial** (works with stated limits) · **Gap** (re
 | Row | Status | Notes |
 |---|---|---|
 | M01 Quick Moves | Implemented | Absolute, incremental, arcs by radius or centre, dwell, retract |
-| M02 Detached moves | Gap | |
+| M02 Detached moves | Partial | `api.detach_pass` converts a pass to Quick Moves and suppresses it in the source once; ambiguous remap after edits is not yet flagged |
 | M03 Transitions | Implemented | Job planner transfers; minimum-retract links in planners |
 | M04 Manual change | Implemented | First-tool setup separate; changes only between adjacent different T |
 | M05 Events | Implemented | CSS refused on Industry ZX |

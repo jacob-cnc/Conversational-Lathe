@@ -50,3 +50,41 @@ def quick_journal(job: Job, d: float, z_front: float, z_back: float,
 
 def new_job(units: str = "mm", name: str = "Untitled") -> Job:
     return Job(name=name, units=Units.parse(units))
+
+
+def detach_pass(job: Job, plan, op_id: str, pass_id: int) -> Optional[Operation]:
+    """M02: convert one generated pass into an editable Quick Moves operation
+    placed right after its source. The source keeps planning every other
+    pass; ``overrides["detached_passes"]`` remembers the replaced span once.
+    Coordinates become the controlled (tip) point of the source tool."""
+    src = job.operation(op_id)
+    if src is None:
+        return None
+    tool = job.tool(src.tool_id)
+    nr = tool.nose_radius if tool else 0.0
+    tz, tr = tool.tip_dir() if tool else (0.0, 0.0)
+    moves = [m for m in plan.moves if m.op_id == op_id and m.pass_id == pass_id and m.is_motion()]
+    if not moves:
+        return None
+    entries = []
+    for m in moves:
+        if m.ref == "tip":
+            z, r = m.end
+        else:
+            z, r = m.end[0] + nr * tz, m.end[1] + nr * tr
+        e = {"kind": m.kind.value if m.kind.value in ("rapid", "feed", "arc_cw", "arc_ccw") else "feed",
+             "z": round(z, 6), "d": round(2 * r, 6)}
+        if m.feed is not None and m.kind.value != "rapid":
+            e["feed"] = m.feed
+        if m.center is not None:
+            cz, cr = (m.center if m.ref == "tip" else (m.center[0] + nr * tz, m.center[1] + nr * tr))
+            e["cz"], e["cr"] = round(cz, 6), round(cr, 6)
+        entries.append(e)
+    qm = Operation(new_id("op"), "quick_moves", name=f"{src.name or src.type} pass {pass_id} (detached)",
+                   tool_id=src.tool_id, params={"moves": entries, "rpm": src.params.get("rpm")},
+                   extra={"detached_from": {"op": op_id, "pass": pass_id, "revision": job.revision}})
+    src.overrides.setdefault("detached_passes", []).append(pass_id)
+    idx = job.operations.index(src)
+    job.operations.insert(idx + 1, qm)
+    job.revision += 1
+    return qm

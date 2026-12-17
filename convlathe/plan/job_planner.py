@@ -93,6 +93,10 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
             plan.findings.append(Finding("PLANNER_ERROR", Severity.REFUSE,
                                          f"{op.name or op.type}: planner failed: {exc!r}", op_id=op.id))
             continue
+        detached = set(op.overrides.get("detached_passes", []))
+        if detached:
+            # M02: passes converted to an independent Quick Moves sequence
+            res.moves = [m for m in res.moves if m.pass_id not in detached]
         for f in res.findings:
             if getattr(f, "op_id", None) is None:
                 f.op_id = op.id
