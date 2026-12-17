@@ -71,34 +71,46 @@ _DRILL_CYCLES = {"G73", "G81", "G82", "G83"}
 _CAP_FOR = {"G76": "g76", "G83": "g83", "G81": "g81", "G73": "g73", "G33": "g33"}
 
 
-def _g76_tie_guard(out: List[str], w) -> List[str]:
-    """TC-6: when J*n^(1/R) meets K exactly in decimal, the interpreter's own
-    float sum (|I| + J*n^(1/R) < |I| + K, posted units, halved under G7) can
-    land one ulp short and add a sliver pass. Bump J by one 1e-6 step until
-    the float loop gives the pass count the decimal values intend."""
+G76_J_STEPS = 3          # TC-6: at most three 1e-6 increments
+
+
+def _g76_tie_guard(out: List[str], w, c: dict, m) -> List[str]:
+    """TC-6 (Codex follow-up): the planner's cutting-pass count is frozen in
+    ``c["cut_passes"]``. The interpreter's own pass loop is run on the posted
+    words (posted units, halved under G7); if its count differs, J is raised
+    by the smallest representable step (1e-6), at most three times, and every
+    candidate, including the last, is checked against the frozen target.
+    Springs (H) are fixed and checked separately. When no candidate works the
+    cycle is refused with the explicit G33 alternative; it is never emitted
+    silently."""
     from ..threads.g76 import g76_depths
     try:
         idx = {t[0]: n for n, t in enumerate(out) if t[:1].isalpha() and n > 0}
         word = lambda k_: float(out[idx[k_]][1:])          # noqa: E731
-        i, j, k = word("I"), word("J"), word("K")
+        i, j0, k = word("I"), word("J"), word("K")
         r = word("R") if "R" in idx else 1.0
+        h = int(word("H")) if "H" in idx else 0
     except (KeyError, ValueError):
         return out
+    target = c.get("cut_passes")
+    if target is None:
+        return out                       # older plan: nothing frozen to compare with
     half = 0.5 if w.profile.diameter_mode else 1.0
-    deg = r if r >= 1.0 else 1.0
-
-    def intended(jv):          # decimal intent: pass n is the first to reach K (J*n^(1/R) >= K - 1e-9)
-        n = 1
-        while jv * n ** (1.0 / deg) < k - 1e-9 and n <= 1000:
-            n += 1
-        return n
-
-    for _ in range(3):
-        got = len(g76_depths(i * half, j * half, k * half, r, 0)) - 1
-        if got == intended(j) - 1:
+    for step in range(G76_J_STEPS + 1):
+        j = round(j0 + step * 1e-6, 6)
+        if j >= k:
             break
-        j = round(j + 1e-6, 6)
-        out[idx["J"]] = f"J{fmt(j, w.u, 6)}"
+        depths = g76_depths(i * half, j * half, k * half, r, h)
+        cuts, springs = len(depths) - h, h
+        if cuts == int(target) and springs == int(c.get("h", h)):
+            if step:
+                out[idx["J"]] = f"J{fmt(j, w.u, 6)}"
+            return out
+    w.finding("POST_G76_NOT_EQUIVALENT", Severity.REFUSE,
+              f"G76 cannot reproduce the planned {int(target)} cutting passes with J within "
+              f"{G76_J_STEPS} x 0.000001 of the planned value; the native cycle is not posted as "
+              "equivalent. Use explicit synchronized G33 passes (native: false).", m,
+              actions=["Use explicit G33 passes", "Change the number of passes"])
     return out
 
 
@@ -725,7 +737,7 @@ def _cycle(w: _Writer, m: Move, mid: str):
         else:
             out.append(f"{k}{fmt(float(v), Units.MM, 4)}")
     if g == "G76":
-        out = _g76_tie_guard(out, w)
+        out = _g76_tie_guard(out, w, c, m)
     plane = c.get("plane") or ("G17" if g in _DRILL_CYCLES else None)
     if plane and plane != "G18":
         w.emit(plane, [mid], "cycle plane (axial drilling)")

@@ -193,7 +193,10 @@ class ThreadPlanner(Planner):
                                          "j_radius": sched[0], "k_radius": t["depth"],
                                          "r": 2.0, "q": math.degrees(angle),
                                          "h": int(p.get("spring_passes", 1)), "e": 0.0, "l": 0,
-                                         "start": k, "phase_deg": start_phases(t["starts"])[k]},
+                                         "start": k, "phase_deg": start_phases(t["starts"])[k],
+                                         # TC-6: frozen intent, before any posted-unit J adjustment
+                                         "cut_passes": sum(1 for e in expand if e.kind is MoveKind.THREAD)
+                                         - int(p.get("spring_passes", 1))},
                                   expand=expand))
         else:
             for k, off in enumerate(offs):

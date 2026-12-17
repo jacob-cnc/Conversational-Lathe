@@ -85,3 +85,16 @@ def test_tc6_rounding_tie_gets_no_sliver_pass():
     assert "J0.024152" in line
     rep = replay(res.text, prof, {t.number: t for t in job.tools})
     assert not check_native_cycles(plan, res, rep)
+
+
+def test_tc6_unreachable_target_refuses_native_cycle():
+    """TC-6 follow-up: the frozen pass count is the target; if no J within three
+    1e-6 steps reaches it, the post refuses instead of emitting the cycle."""
+    job = _job("od", 0.0, 1)
+    prof = get_profile(job.machine)
+    plan = plan_job(job, prof)
+    cyc = next(m for m in plan.moves if m.kind.value == "cycle")
+    assert cyc.cycle["cut_passes"] >= 2
+    cyc.cycle["cut_passes"] += 3                 # unreachable by +3e-6 on J
+    res = post(plan, job, prof, "in")
+    assert any(f.code == "POST_G76_NOT_EQUIVALENT" and f.severity.value == "refuse" for f in res.findings)
