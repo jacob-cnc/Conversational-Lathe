@@ -31,6 +31,19 @@ def g76_depths(j: float, k: float, r: float, h: int) -> List[float]:
     return out + [k] * max(0, int(h))
 
 
+def _diameter_mode(lines, upto: int) -> bool:
+    mode = False
+    for ln in lines[:upto]:
+        code = ln.split(";")[0].upper()
+        code = re.sub(r"\(.*?\)", "", code)
+        for g in re.findall(r"G\s*0*(\d+)(?![\d.])", code):
+            if g == "7":
+                mode = True
+            elif g == "8":
+                mode = False
+    return mode
+
+
 def check_native_cycles(plan, post_result) -> List[Finding]:
     lines = post_result.text.splitlines()
     to_mm = post_result.units.to_mm
@@ -45,7 +58,9 @@ def check_native_cycles(plan, post_result) -> List[Finding]:
                                f"G76 for {m.move_id} has no posted line", op_id=m.op_id))
             continue
         words = {a: float(b) for a, b in _W.findall(lines[lns[0] - 1].split(";")[0].upper())}
-        depths = g76_depths(words["J"] * to_mm, words["K"] * to_mm, words.get("R", 1.0), int(words.get("H", 0)))
+        # L5: LinuxCNC halves I/J/K in diameter mode (G7)
+        half = 0.5 if _diameter_mode(lines, lns[0]) else 1.0
+        depths = g76_depths(words["J"] * to_mm * half, words["K"] * to_mm * half, words.get("R", 1.0), int(words.get("H", 0)))
         planned = [mv for mv in m.expand if mv.kind.value == "thread"]
         problems = []
         if len(planned) != len(depths):

@@ -54,10 +54,12 @@ MAX_LINE = 255
 THREAD_K_DECIMALS = {Units.INCH: 6, Units.MM: 5}   # C3: 6 decimals in inch
 TOOL_CHECK_DIA_TOL_MM = 0.00005 * 25.4
 
-# Native cycle word kinds. "radius" X is doubled under G7; "length" converts;
+# Native cycle word kinds. "radius" X is doubled under G7; "radial" G76 I/J/K
+# are radial distances that LinuxCNC halves under G7, so they are doubled too
+# (L5); "length" converts;
 # anything else is written as given.
 _CYCLE_KINDS = {
-    "G76": {"P": "length", "Z": "length", "I": "length", "J": "length", "K": "length",
+    "G76": {"P": "length", "Z": "length", "I": "radial", "J": "radial", "K": "radial",
             "E": "length", "X": "radius", "R": "num", "Q": "num", "H": "int", "L": "int"},
     "G83": {"X": "radius", "Z": "length", "R": "length", "Q": "length", "P": "num",
             "F": "feed", "L": "int"},
@@ -647,9 +649,14 @@ def _cycle(w: _Writer, m: Move, mid: str):
         kind = kinds.get(k, "length" if isinstance(v, float) else "num")
         if kind == "radius":
             out.append(f"{k}{w.x(float(v))}")
-        elif kind == "length" and g == "G76" and k in "PJK":
+        elif kind == "radial" and k == "I":
+            val = float(v) * (2.0 if w.profile.diameter_mode else 1.0)
+            out.append(f"{k}{w.n(val)}")
+        elif kind == "radial" or (kind == "length" and g == "G76" and k == "P"):
             # lead and depth words set the pass sequence: keep 6 decimals (C3)
             val = float(v) / w.u.to_mm
+            if kind == "radial" and w.profile.diameter_mode:
+                val *= 2.0                       # L5: G7 halves I/J/K
             if k == "J":
                 # round the first depth UP so J*sqrt(n) reaches K on the planned
                 # pass, not one sliver pass later (checked by replay.cycles)
@@ -666,6 +673,8 @@ def _cycle(w: _Writer, m: Move, mid: str):
     plane = c.get("plane") or ("G17" if g in _DRILL_CYCLES else None)
     if plane and plane != "G18":
         w.emit(plane, [mid], "cycle plane (axial drilling)")
+    if g in _DRILL_CYCLES:
+        out.insert(0, "G99")                     # return to R explicitly (plan ends at R)
     w.emit(" ".join(out), [mid], c.get("note", "native cycle"))
     if g in _DRILL_CYCLES:
         w.emit("G80", [mid], "cancel cycle")

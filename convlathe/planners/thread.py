@@ -155,8 +155,11 @@ class ThreadPlanner(Planner):
                 zs = z0 + approach + off
                 moves.append(Move(MoveKind.RAPID, (zs, r_drive), Purpose.APPROACH, removes=False,
                                   pass_id=k, ref="tip", comp="off"))
-                expand = self._passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, 0.0, k)
-                moves.append(Move(MoveKind.CYCLE, (zs, r_drive), Purpose.CUT, feed=lead, pass_id=k,
+                # L5: the cycle ends with a traverse to (Z end, start X); the
+                # expansion therefore stops at the last exit, not back at zs
+                expand = self._passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, 0.0, k,
+                                      final_return=False)
+                moves.append(Move(MoveKind.CYCLE, (z1, r_drive), Purpose.CUT, feed=lead, pass_id=k,
                                   ref="tip", comp="off",
                                   cycle={"g": "G76", "p": lead, "z": z1,
                                          "i_radius": crest_r(z0) - r_drive,
@@ -171,7 +174,8 @@ class ThreadPlanner(Planner):
                 moves += self._passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, dr_dz, k)
         res.moves = moves
         res.start = moves[0].end if moves else None
-        res.end = (z0 + approach, r_drive)
+        # L5: the operation ends where its last motion ends (G76: cycle endpoint)
+        res.end = moves[-1].end if moves else None
         res.findings.append(Finding(
             "THREAD_TARGET_UNQUALIFIED", Severity.INFO,
             "threading entry, pullout and phase on this target are not yet qualified (P1d)",
@@ -179,7 +183,8 @@ class ThreadPlanner(Planner):
         return res
 
     @staticmethod
-    def _passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, dr_dz, start) -> List[Move]:
+    def _passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, dr_dz, start,
+                final_return: bool = True) -> List[Move]:
         out: List[Move] = []
         for i, depth in enumerate(sched):
             shift = depth * math.tan(angle)              # compound infeed along the flank
@@ -196,6 +201,7 @@ class ThreadPlanner(Planner):
                             ref="tip", comp="off", cycle={"k": k}))
             out.append(Move(MoveKind.RAPID, (z1, r_drive), Purpose.EXIT, removes=False, pass_id=pid,
                             ref="tip", comp="off"))
-            out.append(Move(MoveKind.RAPID, (zs, r_drive), Purpose.LINK, removes=False, pass_id=pid,
-                            ref="tip", comp="off"))
+            if final_return or i < len(sched) - 1:
+                out.append(Move(MoveKind.RAPID, (zs, r_drive), Purpose.LINK, removes=False, pass_id=pid,
+                                ref="tip", comp="off"))
         return out

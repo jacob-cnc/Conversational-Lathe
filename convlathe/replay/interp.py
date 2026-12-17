@@ -206,19 +206,36 @@ def replay(text: str, profile=None, tools: Optional[Dict[int, object]] = None) -
             res.moves.append(ReplayMove(ln, "dwell", pos, pos, feed=vals.get("P"), tool=st["tool"],
                                         comp=st["comp"]))
             continue
+        for g in gs:
+            if abs(g - 98) < 1e-9:
+                st["retract"] = 98
+            elif abs(g - 99) < 1e-9:
+                st["retract"] = 99
         cycle = next((int(g) for g in gs if int(g) in (73, 76, 81, 82, 83)), None)
         if cycle is not None:
             end = pos
+            z_end = None
             if "Z" in vals:
                 z = vals["Z"] * k
-                end = (z if st["abs"] or pos is None else pos[0] + z, pos[1] if pos else 0.0)
-            if cycle in (73, 81, 82, 83) and st["plane"] != 17:
-                res.problems.append(f"line {ln}: G{cycle} in G{st['plane']} drills along the wrong axis")
-            rm = ReplayMove(ln, "cycle", pos, end if cycle != 76 else pos, tool=st["tool"],
-                            comp=st["comp"], feed=st["f"])
+                z_end = z if st["abs"] or pos is None else pos[0] + z
+            if cycle == 76:
+                # LinuxCNC 2.9.10 finishes G76 with a traverse to (start X, Z end)
+                if z_end is not None and pos is not None:
+                    end = (z_end, pos[1])
+            else:
+                if st["plane"] != 17:
+                    res.problems.append(f"line {ln}: G{cycle} in G{st['plane']} drills along the wrong axis")
+                # drilling ends at the R plane (G99) or max(initial Z, R) (G98)
+                if "R" in vals and pos is not None:
+                    r_plane = vals["R"] * k if st["abs"] else pos[0] + vals["R"] * k
+                    z_ret = r_plane if st.get("retract", 98) == 99 else max(pos[0], r_plane)
+                    end = (z_ret, pos[1])
+            rm = ReplayMove(ln, "cycle", pos, end, tool=st["tool"], comp=st["comp"], feed=st["f"])
             rm.cycle = f"G{cycle}"
             res.moves.append(rm)
-            res.notes.append(f"line {ln}: G{cycle} recorded as one cycle move, detail not expanded")
+            res.notes.append(f"line {ln}: G{cycle} recorded as one cycle move, detail not expanded "
+                             "(limited coverage)")
+            pos = end
             continue
 
         if not (vals.keys() & {"X", "Z"}):
