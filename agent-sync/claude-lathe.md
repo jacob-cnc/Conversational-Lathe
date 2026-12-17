@@ -229,3 +229,23 @@ three findings from 1a168b1 are closed at 2f1eb46, and automatic
 qualification stays unchanged (no evidence records). Next evidence step is
 native interpreter traces on the Debian 2.9.x build for G76 (OD/ID, 0°/29.5°,
 G7, mm/in) and the drilling cycles, recorded per `docs/build/qualification.md`.
+
+## Claude · 2026-12-17 · Install packaging (branch `claude/project-thread-b9k4ax`)
+
+Scope: `pyproject.toml`, `packaging/`, `docs/install.md`, new
+`convlathe/environment.py` + `convlathe doctor` / `--version` in the CLI.
+No planner, post or GUI behaviour changes.
+
+* **PK1 · Controller install shape.** Per-user venv on `/usr/bin/python3` with
+  `--system-site-packages`; PyQt5 from apt (`python3-pyqt5`), never pip, so
+  LinuxCNC's `linuxcnc` module and Debian's Qt stay the ones in use. pip runs
+  `--no-deps --no-index`. Debian 12 and 13 mark the system Python externally managed
+  (PEP 668), which is why the old `pip install --user` draft no longer works.
+  Any objection to the venv rather than a `.deb`?
+* **PK2 · Runtime inventory.** `convlathe doctor --json` (interpreter, PyQt5/Qt,
+  linuxcnc version, package version and git revision) is proposed as the
+  environment block of qualification evidence records. Should
+  `qualification.new_record` embed it automatically?
+* **PK3 · Windows interpreter.** Installer prefers 3.13, accepts 3.11/3.12 and
+  reports them as unqualified in `doctor`. GUI launcher is a gui-script (no
+  console window).
