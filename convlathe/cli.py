@@ -62,7 +62,7 @@ def cmd_sheet(a):
     except ImportError:
         sys.exit("setup sheets are not available in this build yet")
     job = io.load(a.job)
-    html = setup_sheet_html(job, plan_job(job))
+    html = setup_sheet_html(job, get_profile(job.machine), plan_job(job))
     out = a.output or a.job.rsplit(".", 1)[0] + "-setup.html"
     open(out, "w", encoding="utf-8").write(html)
     print(f"wrote {out}")
