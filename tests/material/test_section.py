@@ -112,3 +112,32 @@ def test_bore_reach_and_entry():
              Move(MoveKind.FEED, (-30, 4.5), op_id="op2")]
     codes = {f.code for f in check_plan(Plan(1, moves), job, INDUSTRY_ZX)}
     assert {"BEYOND_REACH", "BORE_TOO_SMALL"} <= codes
+
+
+def test_x_layers_leave_no_ribs():
+    # radial (X) plunges 2 mm apart with a 0.4 mm nose: the end edge clears between them
+    s = Section.from_setup(bar())
+    t = od_tool(0.4)
+    for z in (-2.0, -4.0, -6.0):
+        s.apply([Move(MoveKind.RAPID, (z, 17.0)), Move(MoveKind.FEED, (z, 15.0)),
+                 Move(MoveKind.RAPID, (z + 0.5, 17.0))], t)
+    for z in (-2.5, -3.0, -3.5, -4.5, -5.5):
+        assert s.radial_extent(z) <= 15.0 - 0.4 + 0.05 + 0.3, z
+
+
+def test_facing_pass_no_false_holder_contact():
+    job = Job(setup=Setup(blank={"d_outer": 50, "z_front": 0.25, "z_back": -40}))
+    s = Section.from_setup(job)
+    c = s.apply([Move(MoveKind.RAPID, (0.4, 27)), Move(MoveKind.FEED, (0.4, 0.0))], od_tool())
+    assert not [x for x in c if x.component == "holder"]
+
+
+def test_id_residual_side_from_feature():
+    job = bar(40, 60)
+    job.setup.stock.append({"id": "b", "kind": "id", "d": 20, "d_max": 40, "z_front": 0, "z_back": -60})
+    job.tools.append(ProjectTool(id="b1", number=3, kind="bore", nose_radius=0.4))
+    job.features.append(Feature(id="f", kind="span", side="id", params={"d": 20, "z_front": 0, "z_back": -20}))
+    job.operations.append(Operation(id="op", type="finish", tool_id="b1", feature_ids=["f"]))
+    moves = [Move(MoveKind.RAPID, (2, 9.6), op_id="op"), Move(MoveKind.FEED, (-20, 10.4), op_id="op")]
+    codes = {f.code for f in check_plan(Plan(1, moves), job, INDUSTRY_ZX)}
+    assert "RESIDUAL_STOCK" not in codes

@@ -274,12 +274,12 @@ def _residuals(sec: Section, job, op, col: _Collector) -> None:
         return
     if op.type not in ("rough_turn", "finish"):
         return
-    side = p.get("side", "od")
     leave = float(p.get("leave_radial", p.get("leave", 0.0)) or 0.0)
     for fid in op.feature_ids:
         f = job.feature(fid)
         if f is None:
             continue
+        side = p.get("side") or (f.side if f.side in ("od", "id") else "od")
         built = feature_chain(f)
         chain = getattr(built, "chain", None)
         if chain is None or not len(chain):

@@ -95,17 +95,20 @@ Each states what the code does today.
   model keeps. Proposal: add an end-edge component to `cutter_for` for turning
   tools (length from `extra["end_edge"]`, default a few mm), then drop the dual
   bookkeeping.
+* **W1-Q1 answer (W2, PR 8):** turning tools (turn_od, bore, form, custom) now carry a trailing end edge, `extra["end_edge"]` (default 3 mm) rising at `extra["end_angle"]` (default 3°). The dual bookkeeping can go.
 * **W1-Q2 Holder column during facing.** On a 0.25 mm facing pass the assumed
   holder column (±nr wide, from 12.7 mm above the nose) is reported as meeting
   material, although the insert edge cleared that material earlier in the same
   feed. Could `Section.apply` remove with the edge before testing the holder
   along one move?
+* **W1-Q2 answer (W2):** a holder that trails the feed direction is now tested after the insert's removal along the same move; a leading or alongside holder still sees the material as it was.
 * **W1-Q3 Side of a finish operation.** `finish` takes `side` from the op or,
   if absent, from the feature (`Feature.side`). `check_plan`'s residual check
   reads only `op.params["side"]` (default od), so an ID finish without the
   param reports a false 10 mm residual. Proposal: checks fall back to the
   feature side, or the planner writes the resolved side into `OpResult.stats`
   (it does: `stats["side"]`).
+* **W1-Q3 answer (W2):** the residual check falls back to `Feature.side` when the op has no `side`.
 * **W1-Q4 Rough region and protection.** `rough_turn` cuts only between
   `z_front` and `z_back` (default: the feature chain's Z extent). Material
   outside that range is protected (never cut, never rapided through), air
