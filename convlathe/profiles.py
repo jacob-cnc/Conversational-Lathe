@@ -97,3 +97,41 @@ def get_profile(pid: str) -> MachineProfile:
     if pid in PROFILES:
         return PROFILES[pid]
     raise KeyError(f"unknown machine profile {pid!r}")
+
+
+# ---- user profiles (A10): duplicate, edit, import, export ------------------
+import json as _json
+from dataclasses import asdict as _asdict
+
+
+def profile_to_dict(p: MachineProfile) -> dict:
+    d = _asdict(p)
+    d["base_units"] = p.base_units.value
+    d["x_limits_mm"], d["z_limits_mm"] = list(p.x_limits_mm), list(p.z_limits_mm)
+    return d
+
+
+def profile_from_dict(d: dict) -> MachineProfile:
+    d = dict(d)
+    d["base_units"] = Units.parse(d.get("base_units", "in"))
+    d["x_limits_mm"] = tuple(d.get("x_limits_mm", (0, 300)))
+    d["z_limits_mm"] = tuple(d.get("z_limits_mm", (-300, 300)))
+    d["factory"] = False          # an imported file never becomes the factory profile
+    for cap in d.get("capabilities", {}).values():
+        if isinstance(cap, dict):
+            cap["verified"] = False   # copied files confer no earned verification
+    return MachineProfile(**d)
+
+
+def export_profile(p: MachineProfile, path) -> None:
+    with open(path, "w", encoding="utf-8") as fh:
+        _json.dump(profile_to_dict(p), fh, indent=2)
+
+
+def import_profile(path) -> MachineProfile:
+    with open(path, encoding="utf-8") as fh:
+        p = profile_from_dict(_json.load(fh))
+    if p.id in PROFILES and PROFILES[p.id].factory:
+        p.id = p.id + "-user"
+    PROFILES[p.id] = p
+    return p
