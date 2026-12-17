@@ -8,7 +8,7 @@ A proposed conversational turning application for the Industry ZX LinuxCNC lathe
 
 | Read | Purpose |
 |---|---|
-| [Roughing strategy study](docs/roughing.md) | Compare roughing strategies on one editable profile. Review corner breaks, smart arcs and the proposed controls. |
+| [Roughing strategy study](docs/roughing.md) | Compare roughing strategies on one editable profile. Review the eight agreed roughing decisions, including radial ID roughing. |
 | [24 architectural questions and proposed answers](docs/decisions.md) | Follow the decision tree. Start with local stock, tool handling, compensation and planner ownership. |
 | [Six shop trials on paper](docs/shop-trials.md) | Follow edits through a journal, sleeve, blind bore, thread, face groove, cutoff and machine change. |
 | [Source review and reuse recommendations](docs/source-review.md) | Inspect pinned source evidence, candidate boundaries and reasons to decline a dependency. |
@@ -26,6 +26,8 @@ Manual tool changes occur only between adjacent toolpaths with different tool nu
 Validation distinguishes information, warnings, required acknowledgment and hard refusals. Highlight inaccessible material and let the operator assign cleanup directly from the finding. Preserve acknowledgments until relevant inputs change.
 
 Planners are replaceable by operation family. They share geometry, tooling, material and validation. Preserve quick corner breaks and smart arc definitions regardless of planner choice.
+
+Roughing defaults to longitudinal cuts along Z for conventional OD and ID work. Offer radial cuts along X directly for both, including bore work where chip evacuation drives the choice. See the [eight roughing decisions](docs/roughing.md#agreed-roughing-decisions).
 
 ## Working recommendation
 

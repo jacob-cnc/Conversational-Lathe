@@ -2,7 +2,7 @@
 
 [Decisions](decisions.md) · [Source review](source-review.md)
 
-**Agreed at Q11** — preserve quick corner breaks and smart arc definitions across planners. The controls, defaults and strategy choices below are proposals. This is a paper exercise with illustrative dimensions. The calculations describe the drawing and ideal stock sections. No toolpath or cycle time was measured.
+**Agreed at Q11** — preserve quick corner breaks and smart arc definitions across planners. The eight decisions below are agreed. Detailed screen layouts and trial procedures remain proposals. This is a paper exercise with illustrative dimensions. The calculations describe the drawing and ideal stock sections. No toolpath or cycle time was measured.
 
 ## Keep the useful parts of Industry CAM
 
@@ -14,6 +14,17 @@
 | [Split at a diameter extreme](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050f57cd532e6461fd790b5679ba55b200d2/geometry/arc_entry.py) for planners that need monotone spans. | Keep a single editable parent with expandable child spans. Mark the apex as derived. Permit an explicit split into independent geometry. | A generated split creates neither an artificial corner-break target nor a mandatory retract. |
 
 A small break should be quick to add even when the rougher cannot reproduce it. Distinguish three outcomes in the same section view. A break might be impossible to draw, valid but unreachable with this tool, or deliberately left for finish. Only the first requires a geometry correction.
+
+## Agreed roughing decisions
+
+1. Offer longitudinal, radial (facing), contour-parallel and tool-compatible plunge roughing on selected regions.
+2. Default to longitudinal Z roughing for conventional OD and ID work. Offer radial X roughing explicitly on both, especially for ID programs where the operator wants to promote chip evacuation. Preserve the choice on edits.
+3. Support maximum-first, equalized and balance-final-two depth schedules. Default to equalized and allow an optional minimum DOC.
+4. Allow local profile following and a separate cleanup pass independently, including both or neither.
+5. Offer remaining-material-only machining across compatible strategies and direct cleanup assignment from a residual.
+6. Preserve T, Q, −Q, visual arc selection, bulk corner breaks and editable parent geometry with expandable derived spans.
+7. Include graphical strategy comparison with motion statistics. Delivery timing remains open.
+8. Set radial and axial stock to leave independently. Preserve their physical meaning when changing the pass direction.
 
 ## Trial 1 · One shaft, two valid arcs
 
@@ -49,7 +60,7 @@ Keep the same blank, region, tool, stock to leave and entry constraints. Compare
 | Longitudinal staircase | Cut along Z at successive diameters. Split around the bead. | Predictable layers on bar stock. Steps remain along curved surfaces. | Default for straight OD work and accessible bores. |
 | Staircase with local profile follow | Follow a reachable slope toward the previous cleared layer before exiting. | Can reduce steps. Repeated contact and returning toward a wall need review. | Optional exit behavior. Compare against a separate cleanup pass. |
 | Contour-parallel | Offset the protected profile and clip each successive contour to incoming stock. | Useful for a near-net blank. Offset loops can split or collapse at the R5 recess. Normal spacing alone does not bound all engagement. | Selectable for shaped blanks and long blends. |
-| Facing layers | Step in Z and cut radially over accessible intervals. | Well suited to a short flange with a large change in diameter. Can entail many short passes along a long shaft. | Choose for a selected region with suitable tooling. |
+| Radial X layers (facing) | Step in Z and cut along X over accessible OD or ID intervals. | Well suited to a short flange with a large change in diameter. Can entail many short passes along a long shaft. | Offer directly on bores as well as faces and flanges. |
 | Plunge and widen | Use a compatible blade to remove a selected recess in successive plunges. | Access depends on edge datum, blade width, usable depth and permissible side cutting. | Dedicated recess strategy. Require explicit support for lateral motion. |
 
 The [existing staircase planner](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050f57cd532e6461fd790b5679ba55b200d2/planners/staircase_planner.py) intersects fixed diameters with removable regions in OD and ID. The [existing offset planner](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050f57cd532e6461fd790b5679ba55b200d2/planners/contour_roughing_planner.py) returns no passes outside OD in this revision. The [pipeline](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050f57cd532e6461fd790b5679ba55b200d2/pipeline/pipeline.py) invokes cleanup after either strategy. Compare both independently. An unsupported ID strategy must be distinguishable from a genuinely empty cut.
@@ -66,7 +77,7 @@ On an uninterrupted Ø36 land, leave 0.25 mm radially from Ø44 stock. The prote
 | Equalize | 1.25, 1.25, 1.25 | 41.5, 39, 36.5 |
 | Balance last two | 1.8, 0.975, 0.975 | 40.4, 38.45, 36.5 |
 
-Propose Equalize as the initial default for uniform sections. Show the actual schedule beside the maximum. Recompute when the operator changes the leave value. If the requested minimum and maximum cannot coexist, show the conflict. Never consume finish allowance to make the arithmetic fit. Label radial and diameter input explicitly because [Industry's roughing parameters](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050f57cd532e6461fd790b5679ba55b200d2/models/params.py) use diameter values.
+Default to Equalize. Show the actual schedule beside the maximum. Recompute when the operator changes the leave value. If the requested minimum and maximum cannot coexist, show the conflict. Never consume finish allowance to make the arithmetic fit. Label radial and diameter input explicitly because [Industry's roughing parameters](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050f57cd532e6461fd790b5679ba55b200d2/models/params.py) use diameter values.
 
 On the shaped profile, separately inspect local engagement, entry and cleanup stock. Three layers on the land do not imply three uninterrupted tool movements over the shaft.
 
@@ -86,20 +97,21 @@ On the shaped profile, separately inspect local engagement, entry and cleanup st
 * **Near-net forging.** Compare contour offsets with stock-clipped staircase passes. A compact contour may produce a worse entry into an isolated patch. Show the approach as part of the comparison.
 * **Interrupted plan.** Suppress a prior roughing operation. If the finish tool would now see excessive material, flag the changed engagement. Preserve the requested finish geometry.
 
+## Trial 6 · Rough an ID along X or Z
+
+Select the cylindrical wall and floor of a blind counterbore with an existing pilot. Stay in the ID operation and compare two choices with the same tool, pilot and finish stock.
+
+| Choice | Primary cutting motion | Step between layers |
+|---|---|---|
+| Longitudinal Z (default) | Along the bore at successive diameters | Radial depth |
+| Radial X | Across an accessible radial interval at each axial station | Axial depth |
+
+**Proposed interaction.** Put both choices on the roughing form. Show arrows for the actual cut and return direction. Do not require a separate face feature or a plunge-tool operation. On a switch, label the new depth axis, show its effective value and recalculate the schedule. A diameter-based depth entry for Z cutting cannot be reused as an axial step without resolving the units and intent.
+
+For example, leave 0.20 mm radially on a Ø30 bore and 0.10 mm axially on a floor at Z−18, measured from Z0 at the front face. Both choices target a Ø29.60 rough wall and a floor at Z−17.90 on the straight portions. Compare entries, withdrawals, longest uninterrupted cut, residuals and bar clearance. The operator assesses chip evacuation. A planar material model cannot predict chip flow. If the selected bar cannot make the requested cut, explain the conflict and retain the chosen direction for editing.
+
 ## Proposed operator workflow
 
 Select geometry → Rough → see the suggested strategy, direction, tool, maximum depth, stock to leave, feed and speed. Keep these values visible. Put step distribution, start limits, local profile follow, pecking, waypoints and cleanup policy in expanded controls. Do not ask for a planner name.
 
 Compare alternatives in the same view with identical inputs. Show residual sections, number of entries, feed and rapid distances, direction changes, tool changes, unsupported regions and estimated time where the machine model supports it. Never rank an incomplete strategy ahead of a complete one on time alone. Keep the selected strategy on edit. Suggest changes explicitly.
-
-## Questions for review
-
-1. Offer longitudinal, facing, contour-parallel and tool-compatible plunge roughing by selected region?
-2. Default to longitudinal for ordinary OD and ID, with suggestions for other regions and no silent switching?
-3. Offer all three depth schedules, defaulting to equalized cuts on uniform stock?
-4. Offer local profile follow and a separate cleanup pass independently, with cleanup suggested only for reachable excess?
-5. Make verified remaining stock a selectable scope across compatible strategies and allow direct cleanup assignment from the section?
-6. Keep T, Q, −Q, visual arc selection and bulk corner breaks, with expandable derived spans and editable parent geometry?
-7. Compare alternatives by overlay and motion summary before committing a strategy?
-
-These questions add detail to Q11. Compensation ownership remains a separate Q12 decision.

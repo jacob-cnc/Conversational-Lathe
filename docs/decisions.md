@@ -165,7 +165,13 @@ See the mill's [event model](https://github.com/jacob-cnc/Conversational-Mill/bl
 6. Before posting, require each planner to expose all cuts, approaches, links, exits and resulting remaining material through that interface. Identify any unknown coverage explicitly. The job plan also accounts for transfers between operations.
 7. Develop custom functionality where available solutions fall short or integration costs are disproportionate.
 
-**Required across planners.** Preserve Industry CAM's quick corner breaks and smart arc definitions. These belong to the editable geometry. Changing the roughing strategy must preserve them. See the [roughing thought experiment](roughing.md) for examples and open questions. No specific backend has been selected.
+**Required across planners.** Preserve Industry CAM's quick corner breaks and smart arc definitions. These belong to the editable geometry. Changing the roughing strategy must preserve them. See the [roughing thought experiment](roughing.md) for examples and the eight agreed roughing decisions. No specific backend has been selected.
+
+### Q11A · Roughing strategies
+
+**Agreed.** Offer longitudinal Z, radial X, contour-parallel and compatible plunge roughing by region. Default to Z for conventional OD and ID. Make X an explicit alternative on both, particularly for ID chip evacuation. Preserve the selected strategy during edits.
+
+Support equalized cuts by default, maximum-first and balanced final two, with an optional minimum DOC. Provide independent profile following and cleanup, remaining-material-only scope, editable parent geometry with smart arcs and corner breaks, graphical strategy comparison with statistics, and independent radial and axial stock to leave. See the [decision record and ID trial](roughing.md#agreed-roughing-decisions).
 
 ### Q12 · Where should nose compensation live?
 
