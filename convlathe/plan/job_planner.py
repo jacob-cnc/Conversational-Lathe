@@ -60,6 +60,7 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
             plan.findings.append(Finding("MATERIAL_UNAVAILABLE", Severity.WARNING, str(exc)))
             section = None
 
+    initial_section = section.copy() if section is not None else None  # check_plan replays from here
     start = _pose(job.setup.start_pose, profile.defaults["start"])
     park = _pose(job.setup.park, profile.defaults["park"])
     pos: Pt = start
@@ -101,6 +102,7 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
             continue
 
         local: List[Move] = []
+        op_start_pos = pos     # sweep the first transfer too (W2 note)
         # ---- tool setup / change (Q9, J1) -------------------------------
         if tool is not None and (current_tool is None or tool.number != current_tool.number):
             if motion:
@@ -134,7 +136,7 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
                 m.op_id = op.id
         if section is not None and motion:
             try:
-                section.apply([m for m in local if m.is_motion()], current_tool)
+                section.apply([m for m in local if m.is_motion()], current_tool, start=op_start_pos)
             except Exception as exc:  # pragma: no cover
                 plan.findings.append(Finding("MATERIAL_UPDATE", Severity.WARNING, repr(exc), op_id=op.id))
         out += local
@@ -155,7 +157,7 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
                                      "motion without a confirmed first tool"))
     try:
         from ..validation.checks import check_plan  # W2
-        plan.findings += check_plan(plan, job, profile, section)
+        plan.findings += check_plan(plan, job, profile, initial_section)
     except ImportError:
         pass
     return plan

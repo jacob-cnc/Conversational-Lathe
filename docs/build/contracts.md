@@ -85,3 +85,13 @@ workstream's branch.
   results dropped. GUI marshals `on_result` to the Qt thread.
 * `convlathe.api.quick_journal(job, d, z_front, z_back, stock_d, ...)`.
 * `plan.section` (set by `plan_job`) is the predicted outgoing material.
+
+## Answers to W2 questions (integration, 19:15 UTC)
+
+* W2-Q1: renamed to `MachineProfile.x_limits_r_mm` (radius). Done.
+* W2-Q2: grooving and parting tools reference the **back (-Z, chuck-side) corner
+  nose**; the blade extends +Z by `width`. W1 and W3 use this. Override with
+  `extra["ref_corner"] = "front"`.
+* W2-Q3: holder and edge length stay in `ProjectTool.extra` for now.
+* W2-Q5: agreed.
+* W2-Q6: the job planner writes `event["tool"]` (and `event["previous"]` on changes).

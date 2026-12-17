@@ -21,7 +21,7 @@ class MachineProfile:
     name: str
     base_units: Units
     diameter_mode: bool = True              # G7
-    x_limits_mm: tuple = (-0.05 * 25.4 * 2, 5.95 * 25.4 * 2)  # diameter
+    x_limits_r_mm: tuple = (-1.27, 151.13)  # X travel as RADIUS (LinuxCNC joint units even under G7)
     z_limits_mm: tuple = (-5.0 * 25.4, 5.0 * 25.4)
     max_vel_mm_s: Dict[str, float] = field(default_factory=dict)   # axis -> mm/s
     max_acc_mm_s2: Dict[str, float] = field(default_factory=dict)
@@ -53,7 +53,7 @@ INDUSTRY_ZX = MachineProfile(
     name="Industry ZX (LinuxCNC, manual spindle)",
     base_units=Units.INCH,
     diameter_mode=True,
-    x_limits_mm=(-0.05 * IN, 5.95 * IN),     # joint 0 limits are on X as programmed (diameter mode not assumed)
+    x_limits_r_mm=(-0.05 * IN, 5.95 * IN),   # industry-cam.ini JOINT_0, radius
     z_limits_mm=(-5.0 * IN, 5.0 * IN),
     max_vel_mm_s={"x": 1.8 * IN, "z": 0.75 * IN},
     max_acc_mm_s2={"x": 3.0 * IN, "z": 2.0 * IN},
@@ -107,14 +107,14 @@ from dataclasses import asdict as _asdict
 def profile_to_dict(p: MachineProfile) -> dict:
     d = _asdict(p)
     d["base_units"] = p.base_units.value
-    d["x_limits_mm"], d["z_limits_mm"] = list(p.x_limits_mm), list(p.z_limits_mm)
+    d["x_limits_r_mm"], d["z_limits_mm"] = list(p.x_limits_r_mm), list(p.z_limits_mm)
     return d
 
 
 def profile_from_dict(d: dict) -> MachineProfile:
     d = dict(d)
     d["base_units"] = Units.parse(d.get("base_units", "in"))
-    d["x_limits_mm"] = tuple(d.get("x_limits_mm", (0, 300)))
+    d["x_limits_r_mm"] = tuple(d.get("x_limits_r_mm", (0, 150)))
     d["z_limits_mm"] = tuple(d.get("z_limits_mm", (-300, 300)))
     d["factory"] = False          # an imported file never becomes the factory profile
     for cap in d.get("capabilities", {}).values():
