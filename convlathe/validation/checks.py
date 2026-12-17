@@ -4,7 +4,8 @@ CONTRACT:
 
     check_plan(plan, job, profile, section=None) -> list[Finding]
 
-The plan is replayed in order on a copy of ``section`` (``Section.from_setup``
+``section`` is the material *before* the plan (the job planner's final
+section has already been cut). The plan is replayed in order on a copy of it (``Section.from_setup``
 when None), so every check sees the material as it is when that move runs.
 Checks work on raw contacts, grouped into connected regions that are each
 classified on their own (P1c); no display threshold applies here.
@@ -128,7 +129,7 @@ def check_plan(plan, job, profile, section: Optional[Section] = None) -> List[Fi
                     cur_tool = t
         if m.kind is MoveKind.EVENT:
             ev = m.event or {}
-            if ev.get("type") == "tool_change":
+            if ev.get("type") in ("tool_change", "first_tool"):
                 n = ev.get("tool", ev.get("number"))
                 t = job.tool_by_number(int(n)) if n is not None else None
                 if t is not None:

@@ -1,0 +1,199 @@
+"""Threading planner (architecture A6, Q16, matrix S01-S07, M12).
+
+Straight single- or multi-start threads post as native G76 when the profile
+offers it and ``native`` is not False: one CYCLE move per start, each start
+displaced k x pitch ahead of the work at the common Z datum (equal usable
+extent; no shift of the designed thread boundaries). Tapered threads (NPT)
+and ``native: False`` use explicit G33 passes with K corrected for the taper.
+
+Thread moves are given at the tool point (``ref="tip"``): the form centre at
+the cutting tip, which is how threading tools are touched off.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import List, Optional
+
+from ..model.document import Operation
+from ..plan.moves import Move, MoveKind, OpResult, Purpose
+from ..threads import thread_data as td
+from ..threads.sync import check_sync, path_k, start_offsets, start_phases
+from ..units import MM_PER_IN
+from ..validation.findings import Finding, Severity
+from .base import PlanContext, Planner, register
+
+
+def _resolve(fp: dict) -> dict:
+    """Feature params -> crest/root diameters (mm), pitch, form, entry angle."""
+    internal = bool(fp.get("internal", False))
+    out = {"internal": internal, "starts": int(fp.get("starts", 1)),
+           "z_front": float(fp["z_front"]), "z_back": float(fp["z_back"]),
+           "taper": float(fp.get("taper_per_dia", 0.0)), "source": "custom"}
+    desig = fp.get("designation")
+    if desig:
+        s = td.size(desig)
+        cls = fp.get("thread_class") or (td.classes(s.type, internal)[0] if td.classes(s.type, internal) else "")
+        der = td.derive(s.type, desig, cls, s.form, internal, s.pitch)
+        pitch = s.pitch * MM_PER_IN
+        major = float(fp.get("d_major", s.major * MM_PER_IN))
+        root = (s.major + der.root_offset) * MM_PER_IN
+        if s.type == "NPT":
+            npt = td.npt_data(desig)
+            out["taper"] = td.NPT_TAPER
+            major = float(fp.get("d_major", npt.major_small_end * MM_PER_IN))
+            root = major - 2 * der.form_depth * MM_PER_IN if not internal else major
+        out.update(pitch=pitch, form=s.form, entry=der.entry_angle, d_major=major, d_root=root,
+                   source=der.source)
+        if internal:
+            out["d_crest"] = float(fp.get("d_crest", (der.pilot or s.tap_drill[1]) * MM_PER_IN))
+    else:
+        form = fp.get("form", "60")
+        pitch = float(fp["pitch"])
+        major = float(fp["d_major"])
+        depth = td.basic_depth(form, pitch / MM_PER_IN, internal) * MM_PER_IN
+        out.update(pitch=pitch, form=form, entry=td.FORMS[form][1], d_major=major,
+                   source=f"basic {form}")
+        if internal:
+            out["d_crest"] = float(fp.get("d_crest", major - 2 * depth))
+            out["d_root"] = major
+        else:
+            out["d_root"] = major - 2 * depth
+    if internal:
+        out["depth"] = (out["d_root"] - out["d_crest"]) / 2.0
+    else:
+        out["depth"] = (out["d_major"] - out["d_root"]) / 2.0
+    return out
+
+
+def depth_schedule(total: float, passes: Optional[int], first_doc: Optional[float],
+                   min_doc: float = 0.02) -> List[float]:
+    """Cumulative radial depths, constant chip area (depth ~ sqrt(pass))."""
+    if total <= 0:
+        return []
+    if not passes:
+        fd = first_doc or min(0.25, total / 2)
+        passes = max(3, min(40, int(math.ceil((total / fd) ** 2))))
+    out = []
+    for i in range(1, passes + 1):
+        d = total * math.sqrt(i / passes)
+        if out and d - out[-1] < min_doc and i != passes:
+            continue
+        out.append(d)
+    out[-1] = total
+    return out
+
+
+@register("thread", "Thread")
+class ThreadPlanner(Planner):
+    def plan(self, op: Operation, ctx: PlanContext) -> OpResult:
+        res = OpResult(op_id=op.id, tool_number=ctx.tool.number if ctx.tool else None)
+        feat = ctx.job.feature(op.feature_ids[0]) if op.feature_ids else None
+        if feat is None or feat.kind != "thread":
+            res.findings.append(Finding("THREAD_NO_FEATURE", Severity.REFUSE,
+                                        "thread operation needs a thread feature", op_id=op.id))
+            return res
+        try:
+            t = _resolve(feat.params)
+        except (KeyError, ValueError) as exc:
+            res.findings.append(Finding("THREAD_DEFINITION", Severity.REFUSE,
+                                        f"thread definition incomplete: {exc}", op_id=op.id,
+                                        feature_id=feat.id))
+            return res
+        p = op.params
+        prof = ctx.profile
+        internal = t["internal"]
+        sgn = 1.0 if internal else -1.0          # direction of cutting into the part, in r
+        lead = t["pitch"] * t["starts"]
+        rpm = float(p.get("rpm", prof.spindle.get("default_rpm", 300)))
+        taper = t["taper"]
+        dr_dz = -taper / 2.0                      # radius grows toward -Z (small end at front)
+        z0, z1 = t["z_front"], t["z_back"]
+        clear = float(p.get("clear_radial", prof.defaults.get("clear_radial_mm", 1.0)))
+
+        sync = check_sync(lead, rpm, prof, dr_dz)
+        approach = float(p.get("approach", max(3 * lead, 1.5 * sync.accel_distance, 2.0)))
+        res.spindle = {"rpm": rpm, "dir": "cw", "css": None}
+        res.stats.update(lead=lead, pitch=t["pitch"], starts=t["starts"], depth=t["depth"],
+                         source=t["source"], max_rpm=sync.max_rpm, approach=approach,
+                         phases=start_phases(t["starts"]))
+        if sync.limiting_axis:
+            axis = sync.limiting_axis.upper()
+            res.findings.append(Finding(
+                "SYNC_AXIS_LIMIT", Severity.WARNING,
+                f"{axis} axis cannot keep up with spindle synchronization at {rpm:.0f} RPM "
+                f"(lead {lead:.4f} mm). Highest usable speed is about {sync.max_rpm:.0f} RPM. "
+                f"Reduce programmed spindle speed and lower the actual spindle speed manually before running.",
+                op_id=op.id, inputs={"rpm": rpm, "lead": lead}, actions=["reduce rpm"]))
+        if approach < sync.accel_distance:
+            res.findings.append(Finding(
+                "SYNC_SHORT_ENTRY", Severity.WARNING,
+                f"approach {approach:.2f} mm is shorter than the {sync.accel_distance:.2f} mm Z needs "
+                f"to reach thread speed at {rpm:.0f} RPM", op_id=op.id, actions=["lengthen approach"]))
+
+        def crest_r(z: float) -> float:
+            base = (t["d_crest"] if internal else t["d_major"]) / 2.0
+            return base + (z0 - z) * taper / 2.0
+
+        sched = depth_schedule(t["depth"], p.get("passes"), p.get("first_doc"))
+        sched += [t["depth"]] * int(p.get("spring_passes", 1))
+        angle = math.radians(float(p.get("infeed_angle", t["entry"])))
+        native = p.get("native", "auto")
+        use_g76 = (taper == 0 and native is not False and prof.can("g76"))
+        if native is True and taper:
+            res.findings.append(Finding("THREAD_NATIVE_TAPER", Severity.INFO,
+                                        "G76 E/L do not define a body taper; using explicit G33 passes",
+                                        op_id=op.id))
+        moves: List[Move] = []
+        offs = start_offsets(t["pitch"], t["starts"])
+        r_drive = crest_r(z0) - sgn * clear
+
+        if use_g76:
+            for k, off in enumerate(offs):
+                zs = z0 + approach + off
+                moves.append(Move(MoveKind.RAPID, (zs, r_drive), Purpose.APPROACH, removes=False,
+                                  pass_id=k, ref="tip", comp="off"))
+                expand = self._passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, 0.0, k)
+                moves.append(Move(MoveKind.CYCLE, (zs, r_drive), Purpose.CUT, feed=lead, pass_id=k,
+                                  ref="tip", comp="off",
+                                  cycle={"g": "G76", "p": lead, "z": z1,
+                                         "i_radius": crest_r(z0) - r_drive,
+                                         "j_radius": sched[0], "k_radius": t["depth"],
+                                         "r": 2.0, "q": math.degrees(angle),
+                                         "h": int(p.get("spring_passes", 1)), "e": 0.0, "l": 0,
+                                         "start": k, "phase_deg": start_phases(t["starts"])[k]},
+                                  expand=expand))
+        else:
+            for k, off in enumerate(offs):
+                zs = z0 + approach + off
+                moves += self._passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, dr_dz, k)
+        res.moves = moves
+        res.start = moves[0].end if moves else None
+        res.end = (z0 + approach, r_drive)
+        res.findings.append(Finding(
+            "THREAD_TARGET_UNQUALIFIED", Severity.INFO,
+            "threading entry, pullout and phase on this target are not yet qualified (P1d)",
+            op_id=op.id))
+        return res
+
+    @staticmethod
+    def _passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, dr_dz, start) -> List[Move]:
+        out: List[Move] = []
+        for i, depth in enumerate(sched):
+            shift = depth * math.tan(angle)              # compound infeed along the flank
+            za = zs - shift
+            ra = crest_r(za) + sgn * depth
+            rb = crest_r(z1) + sgn * depth
+            k = path_k(lead, z1 - za, rb - ra)
+            pid = start * 1000 + i
+            out.append(Move(MoveKind.RAPID, (za, r_drive), Purpose.LINK, removes=False, pass_id=pid,
+                            ref="tip", comp="off"))
+            out.append(Move(MoveKind.RAPID, (za, ra), Purpose.ENTRY, removes=False, pass_id=pid,
+                            ref="tip", comp="off"))
+            out.append(Move(MoveKind.THREAD, (z1, rb), Purpose.CUT, feed=lead, pass_id=pid,
+                            ref="tip", comp="off", cycle={"k": k}))
+            out.append(Move(MoveKind.RAPID, (z1, r_drive), Purpose.EXIT, removes=False, pass_id=pid,
+                            ref="tip", comp="off"))
+            out.append(Move(MoveKind.RAPID, (zs, r_drive), Purpose.LINK, removes=False, pass_id=pid,
+                            ref="tip", comp="off"))
+        return out

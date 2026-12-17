@@ -55,6 +55,7 @@ class Move:
     move_id: Optional[str] = None          # assigned by the job planner: "<op>:<n>"
     removes: bool = True                   # rapids never remove material
     comp: str = "computer"                 # computer | control | off  (Q12)
+    ref: str = "centre"                    # "centre": nose centre; "tip": already the controlled point (threading, drilling)
     event: Optional[Dict[str, Any]] = None  # {"type": "stop"|"tool_change"|"comment"|"spindle"|"coolant"|"custom"|"separation", ...}
     cycle: Optional[Dict[str, Any]] = None  # native cycle words for CYCLE moves
     expand: List["Move"] = field(default_factory=list)  # expected detailed motion of a CYCLE
@@ -89,3 +90,4 @@ class Plan:
     ops: List[OpResult] = field(default_factory=list)
     findings: list = field(default_factory=list)
     tool_changes: int = 0
+    section: Optional[object] = None      # predicted outgoing material (material.Section)

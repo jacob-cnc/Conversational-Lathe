@@ -497,13 +497,29 @@ class ContactRegion:
 
 
 def contact_regions(contacts: List[Contact], dz: Optional[float] = None) -> List[ContactRegion]:
+    """Group raw contacts into connected regions per (move, component, state,
+    kind). Within a column, overlapping or touching contacts merge (repeated
+    sweeps of the same column); across adjacent columns, radial overlap joins.
+    Each region is then classified on its own."""
     groups: Dict[tuple, List[Contact]] = {}
     for c in contacts:
         groups.setdefault((c.move_id, c.component, c.state, c.kind), []).append(c)
     out: List[ContactRegion] = []
     for (mid, comp, state, kind), cs in groups.items():
         step = dz or _min_step(cs)
-        parent = list(range(len(cs)))
+        z_ref = min(c.z for c in cs)
+        # per column: merged intervals, each with its member contacts
+        cols: Dict[int, List[list]] = {}
+        for c in sorted(cs, key=lambda c: (c.z, c.r0)):
+            ci = int(round((c.z - z_ref) / step))
+            ivs = cols.setdefault(ci, [])
+            if ivs and c.r0 <= ivs[-1][1] + 1e-9:
+                ivs[-1][1] = max(ivs[-1][1], c.r1)
+                ivs[-1][2].append(c)
+            else:
+                ivs.append([c.r0, c.r1, [c]])
+        nodes = [(ci, k) for ci in cols for k in range(len(cols[ci]))]
+        parent = {n: n for n in nodes}
 
         def find(x):
             while parent[x] != x:
@@ -511,24 +527,30 @@ def contact_regions(contacts: List[Contact], dz: Optional[float] = None) -> List
                 x = parent[x]
             return x
 
-        order = sorted(range(len(cs)), key=lambda k: cs[k].z)
-        for ai, a in enumerate(order):
-            for b in order[ai + 1:]:
-                if cs[b].z - cs[a].z > step * 1.5:
-                    break
-                ca, cb = cs[a], cs[b]
-                same_col = abs(ca.z - cb.z) < 1e-9
-                touch = min(ca.r1, cb.r1) - max(ca.r0, cb.r0)
-                if (same_col and touch >= -1e-9) or (not same_col and touch > 1e-9):
-                    parent[find(a)] = find(b)
-        sub: Dict[int, List[Contact]] = {}
-        for k in range(len(cs)):
-            sub.setdefault(find(k), []).append(cs[k])
-        for g in sub.values():
-            # per column the hit is the sum over contacts in that column
-            per_col: Dict[float, float] = {}
-            for c in g:
-                per_col[round(c.z, 9)] = per_col.get(round(c.z, 9), 0.0) + c.depth
+        for ci, ivs in cols.items():
+            nxt = cols.get(ci + 1)
+            if not nxt:
+                continue
+            j = 0
+            for k, (a0, a1, _) in enumerate(ivs):
+                while j < len(nxt) and nxt[j][1] <= a0 + 1e-9:
+                    j += 1
+                jj = j
+                while jj < len(nxt) and nxt[jj][0] < a1 - 1e-9:
+                    ra, rb = find((ci, k)), find((ci + 1, jj))
+                    if ra != rb:
+                        parent[ra] = rb
+                    jj += 1
+        sub: Dict[tuple, List[tuple]] = {}
+        for n in nodes:
+            sub.setdefault(find(n), []).append(n)
+        for members in sub.values():
+            g: List[Contact] = []
+            per_col: Dict[int, float] = {}
+            for ci, k in members:
+                r0, r1, mem = cols[ci][k]
+                g += mem
+                per_col[ci] = per_col.get(ci, 0.0) + (r1 - r0)
             out.append(ContactRegion(mid, g[0].op_id, kind, comp, state,
                                      any(c.assumed for c in g),
                                      min(c.z for c in g), max(c.z for c in g),
