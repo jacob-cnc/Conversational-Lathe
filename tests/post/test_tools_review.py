@@ -73,3 +73,17 @@ def test_setup_sheet_html():
     h = setup_sheet_html(job, INDUSTRY_ZX)
     assert "T1" in h and "Rough" in h and "Manual spindle" in h and "planned" in h
     assert "wear" not in h.lower()
+
+
+def test_explicit_q0_and_missing_q_survive_round_trip():
+    """Jacob, PR 2 follow-up: never substitute Q2 for an explicit Q0."""
+    import json
+    from convlathe.tools import catalog, tooltable
+    tt = tooltable.parse("T7 P7 D0.032 Q0 ;ice=2|type=turning_rh\n"
+                         "T8 P8 D0.032 ;ice=2|type=turning_rh\n")
+    t7, t8 = (tooltable.to_project_tool(tt.get(n)) for n in (7, 8))
+    assert t7.orientation == 0 and t7.q() == 0 and t7.tip_dir() == (0.0, 0.0)
+    assert t8.orientation is None and t8.q() == 2          # missing Q: suggestion only
+    cat = json.loads(catalog.dumps(catalog.export_catalog([t7, t8], "industry-zx")))
+    back = {t.number: t for t in catalog.import_catalog(cat, []).added}
+    assert back[7].orientation == 0 and back[8].orientation is None

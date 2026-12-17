@@ -61,8 +61,9 @@ class ToolEntry:
         return self.words.get("D", 0.0) / 2.0
 
     @property
-    def orientation(self) -> int:
-        return int(self.words.get("Q", 0))
+    def orientation(self) -> Optional[int]:
+        """The Q word, or None when the line has no Q (an explicit Q0 stays 0)."""
+        return int(self.words["Q"]) if "Q" in self.words else None
 
     @property
     def insert(self) -> str:
@@ -193,7 +194,7 @@ def to_project_tool(e: ToolEntry, machine_units: Units = Units.INCH) -> ProjectT
     return ProjectTool(
         id=f"tbl_T{e.number}", number=e.number, kind=kind, hand=hand,
         description=e.meta.get("desc", "") or e.comment.strip()[:60] if not e.is_ice else e.meta.get("desc", ""),
-        nose_radius=e.nose_radius * k, orientation=e.orientation or None,
+        nose_radius=e.nose_radius * k, orientation=e.orientation,
         insert=e.insert, front_angle=e.words.get("I"), back_angle=e.words.get("J"),
         width=(blade * k) or None, source="controller",
     )

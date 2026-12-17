@@ -83,7 +83,7 @@ def setup_sheet_html(job: Job, profile=None, plan=None, post_result=None,
             f"<td>{_e(t.kind)} / {_e(t.hand)}</td><td>{_e(t.insert)}</td>"
             f"<td>{_n(t.nose_radius, u, Kind.RADIUS)}</td>"
             f"<td>{_n(t.width, u) if t.width else '-'}</td>"
-            f"<td>{'Q' + str(t.orientation) if t.orientation else '-'}</td></tr>")
+            f"<td>{'Q' + str(t.orientation) if t.orientation is not None else '-'}</td></tr>")
     stock = []
     if s.blank:
         b = s.blank

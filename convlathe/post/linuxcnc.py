@@ -529,8 +529,8 @@ def post(plan: Plan, job: Job, profile, units: Optional[Units] = None) -> PostRe
                 w.findings.append(Finding("POST_CAPABILITY_UNAVAILABLE", Severity.REFUSE,
                                           f"Output uses {cap.upper()} which this machine does not "
                                           f"support: {c.get('reason', '')}".strip()))
-            elif not c.get("qualified", False):
-                lvl = "verified on " + str(c.get("verified_on", "a build")) if c.get("verified") else "available only"
+            elif profile.level(cap) != "qualified":
+                lvl = "verified" if profile.level(cap) == "verified" else "available only"
                 w.findings.append(Finding("POST_CAPABILITY_UNQUALIFIED", Severity.INFO,
                                           f"Output uses {cap.upper()} ({lvl}); not qualified for "
                                           "machine-ready use."))

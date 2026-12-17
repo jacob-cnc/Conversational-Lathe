@@ -126,7 +126,7 @@ def check_tools(records: Dict[int, CamToolRecord], live: Dict[int, object],
             details.append("insert not recorded on the controller; not compared")
         if rec.nr_mm is not None and abs(rec.nr_mm - nr) > NR_TOL_MM:
             diffs.append(f"nose radius {show(rec.nr_mm)} vs {show(nr)} {u.value}")
-        if rec.q is not None and q and rec.q != q:
+        if rec.q is not None and q is not None and rec.q != q:
             diffs.append(f"orientation Q{rec.q} vs Q{q}")
         if rec.width_mm is not None and width and abs(rec.width_mm - width) > W_TOL_MM:
             diffs.append(f"width {show(rec.width_mm)} vs {show(width)} {u.value}")

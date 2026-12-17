@@ -38,6 +38,7 @@ class MachineProfile:
             if isinstance(cap, dict):
                 cap["verified"] = False
                 cap["qualified"] = False
+                cap["evidence"] = []      # a copy earns nothing (its id differs anyway)
         return p
 
     def can(self, capability: str) -> bool:
@@ -52,19 +53,19 @@ class MachineProfile:
 
         * available: the controller dialect has it; usable for development
           and explicit selection, never promoted to an automatic default.
-        * verified: proven on a specific build (``verified_on`` names it).
-        * qualified: accepted for automatic machine-ready output.
+        * verified: reproducible target-specific evidence, negative cases included.
+        * qualified: evidence explicitly accepted for automatic output in its scope.
+        Only evidence records (``capabilities[cap]["evidence"]``) raise the level.
         """
         c = self.capabilities.get(capability)
         if not isinstance(c, dict):
             return "available" if c else "unavailable"
         if not c.get("available"):
             return "unavailable"
-        if c.get("qualified"):
-            return "qualified"
-        if c.get("verified"):
-            return "verified"
-        return "available"
+        # evidence records (qualification.py) are invalidated automatically
+        # when the profile facts or the capability's code change
+        from .qualification import evidence_level
+        return evidence_level(capability, self, c.get("evidence", []))
 
     def qualified(self, capability: str) -> bool:
         """May automatic selection use it for machine-ready output?"""
@@ -148,6 +149,7 @@ def profile_from_dict(d: dict) -> MachineProfile:
         if isinstance(cap, dict):
             cap["verified"] = False   # copied files confer no earned verification
             cap["qualified"] = False
+            cap["evidence"] = []
     return MachineProfile(**d)
 
 

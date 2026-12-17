@@ -50,3 +50,13 @@ not started. No machine qualification is implied by any of this.
 | W1-Q5 cleanup default | open | |
 | W1-Q6 comp off overcut | open | |
 | W1-Q9 face grooves, corners | partial | Plunge-only blades no longer get automatic diagonal chamfers (groove top chamfers and parting back chamfer): `CHAMFER_RESIDUAL` with Change tool / Cleanup / Accept / Allow diagonal. Accessibility highlighting open. |
+
+## Follow-up round (PR 2 comment 7819264822)
+
+| Item | Status | What changed |
+|---|---|---|
+| G76 compound infeed | done | `threads/g76.py` models the native motion from `convert_threading_cycle`/`threading_pass` (back, in, synced over to target - zoff, out, final return). The native CYCLE expansion uses it; explicit G33 passes are planned separately. Jacob's fixture reproduces Z-24.592573 for the first 29.5° pass. |
+| G76 checker blind spot | done | `replay/cycles.py` re-derives every step from the posted words (signed I, G7 halving, J/K/R/H/Q) and the posted start pose (from replay when given) and compares entry, cut end, exit and final return with the plan, plus the cycle end pose for the next transfer. Negative tests: reversed I sign, Q changed with the pass count unchanged. |
+| Thread side | done | An `id` thread feature is internal without a separate `internal` param (found while building the ID fixtures). |
+| Qualification policy | done | `docs/build/qualification.md`, `convlathe/qualification.py`. |
+| Q0 on import | done | Tool-table `orientation` is None only when the Q word is absent; explicit Q0 is kept (no tip shift). Round-trip test table -> project -> catalog JSON -> project for Q0 and missing Q. |

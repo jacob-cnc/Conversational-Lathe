@@ -45,3 +45,18 @@ def test_q_is_the_one_orientation_source():
     assert b.q() == 6 and b.tip_dir() == (0.0, -1.0)
     b.orientation = 1          # stored Q decides the measured edge
     assert b.blade_ref() == "front"
+
+
+def test_evidence_records_set_and_lose_levels():
+    import copy
+    from convlathe import qualification as q
+    from convlathe.profiles import INDUSTRY_ZX
+    prof = copy.deepcopy(INDUSTRY_ZX)
+    assert prof.level("g76") == "available"
+    rec = q.new_record("g76", "verified", prof, scope={"units": ["in"]}, reviewer="test")
+    prof.capabilities["g76"]["evidence"] = [rec]
+    assert prof.level("g76") == "verified" and not prof.qualified("g76")
+    assert prof.level("g83") == "available"                 # unrelated capability untouched
+    prof.diameter_mode = False                              # relevant profile fact changed
+    assert prof.level("g76") == "available"
+    assert q.in_scope(rec, units="in") and not q.in_scope(rec, units="mm")

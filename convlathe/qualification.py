@@ -1,0 +1,98 @@
+"""Capability evidence records (Jacob's qualification policy, PR 2 follow-up).
+
+A lightweight, reproducible record per capability and build/configuration;
+no signatures. A record is honoured only while its dependencies are
+unchanged: the relevant profile facts (``profile_digest``) and the source of
+the modules the capability depends on (``code_digest``). Unrelated edits do
+not touch either digest, so they never force requalification.
+
+Levels:
+* available  - development and explicit inspection (no record needed).
+* verified   - reproducible target-specific comparisons of the claimed
+               behaviour, including negative cases. An offline model alone
+               cannot establish native execution.
+* qualified  - explicit acceptance of passing evidence for automatic output
+               within ``scope``; hardware-dependent claims (e.g. spindle
+               tracking) need separately authorised machine evidence.
+
+Record fields: capability, level (verified | qualified), scope (dict of the
+combinations covered, e.g. {"units": ["in"], "side": ["od"], "infeed": [0]}),
+controller_build, profile_digest, code_digest, planner_post_revision,
+fixtures, expected_vs_observed, traces, limitations, reviewer, date,
+machine_evidence (bool, required when the claim depends on hardware).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Dict, List, Optional
+
+_PKG = Path(__file__).resolve().parent
+
+# modules whose behaviour each capability's claims depend on
+DEPENDENCIES: Dict[str, List[str]] = {
+    "g33": ["planners/thread.py", "threads/sync.py", "post/linuxcnc.py"],
+    "g76": ["planners/thread.py", "threads/g76.py", "post/linuxcnc.py", "replay/cycles.py"],
+    "g81": ["planners/drill.py", "post/linuxcnc.py", "replay/cycles.py"],
+    "g83": ["planners/drill.py", "post/linuxcnc.py", "replay/cycles.py"],
+    "g73": ["planners/drill.py", "post/linuxcnc.py", "replay/cycles.py"],
+    "control_comp": ["planners/finish.py", "post/linuxcnc.py"],
+    "feed_per_rev": ["post/linuxcnc.py"],
+}
+
+# profile facts that change what any capability means on the target
+_PROFILE_KEYS = ("id", "base_units", "diameter_mode", "x_limits_r_mm", "z_limits_mm",
+                 "max_vel_mm_s", "max_acc_mm_s2", "spindle")
+
+
+def code_digest(capability: str) -> str:
+    h = hashlib.sha256()
+    for rel in DEPENDENCIES.get(capability, []):
+        p = _PKG / rel
+        h.update(rel.encode())
+        h.update(p.read_bytes() if p.exists() else b"<missing>")
+    return h.hexdigest()[:16]
+
+
+def profile_digest(profile) -> str:
+    facts = {}
+    for k in _PROFILE_KEYS:
+        v = getattr(profile, k, None)
+        facts[k] = getattr(v, "value", v)
+    return hashlib.sha256(json.dumps(facts, sort_keys=True, default=list).encode()).hexdigest()[:16]
+
+
+def record_status(rec: dict, capability: str, profile) -> Optional[str]:
+    """None when the record still holds; otherwise why it was invalidated."""
+    if rec.get("profile_digest") != profile_digest(profile):
+        return "machine profile changed since the evidence was recorded"
+    if rec.get("code_digest") != code_digest(capability):
+        return "planner/post code this capability depends on changed"
+    return None
+
+
+def evidence_level(capability: str, profile, records: List[dict]) -> str:
+    best = "available"
+    for rec in records or []:
+        if record_status(rec, capability, profile) is not None:
+            continue
+        if rec.get("level") == "qualified":
+            return "qualified"
+        if rec.get("level") == "verified":
+            best = "verified"
+    return best
+
+
+def in_scope(rec: dict, **combo) -> bool:
+    """Does a record's scope cover this combination? Missing keys = not covered."""
+    scope = rec.get("scope") or {}
+    return all(k in scope and v in scope[k] for k, v in combo.items())
+
+
+def new_record(capability: str, level: str, profile, **fields) -> dict:
+    rec = {"capability": capability, "level": level,
+           "profile_digest": profile_digest(profile), "code_digest": code_digest(capability)}
+    rec.update(fields)
+    return rec
