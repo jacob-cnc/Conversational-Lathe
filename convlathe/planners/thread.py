@@ -17,6 +17,7 @@ from typing import List, Optional
 
 from ..model.document import Operation
 from ..plan.moves import Move, MoveKind, OpResult, Purpose
+from ..threads.g76 import g76_motion
 from ..threads import thread_data as td
 from ..threads.sync import check_sync, path_k, start_offsets, start_phases
 from ..units import MM_PER_IN
@@ -24,9 +25,10 @@ from ..validation.findings import Finding, Severity
 from .base import PlanContext, Planner, register
 
 
-def _resolve(fp: dict) -> dict:
-    """Feature params -> crest/root diameters (mm), pitch, form, entry angle."""
-    internal = bool(fp.get("internal", False))
+def _resolve(fp: dict, side: str = "od") -> dict:
+    """Feature params -> crest/root diameters (mm), pitch, form, entry angle.
+    Internal comes from an explicit ``internal`` param, else the feature side."""
+    internal = bool(fp.get("internal", side == "id"))
     out = {"internal": internal, "starts": int(fp.get("starts", 1)),
            "z_front": float(fp["z_front"]), "z_back": float(fp["z_back"]),
            "taper": float(fp.get("taper_per_dia", 0.0)), "source": "custom"}
@@ -96,7 +98,7 @@ class ThreadPlanner(Planner):
                                         "thread operation needs a thread feature", op_id=op.id))
             return res
         try:
-            t = _resolve(feat.params)
+            t = _resolve(feat.params, getattr(feat, "side", "od") or "od")
         except (KeyError, ValueError) as exc:
             res.findings.append(Finding("THREAD_DEFINITION", Severity.REFUSE,
                                         f"thread definition incomplete: {exc}", op_id=op.id,
@@ -162,10 +164,19 @@ class ThreadPlanner(Planner):
                 zs = z0 + approach + off
                 moves.append(Move(MoveKind.RAPID, (zs, r_drive), Purpose.APPROACH, removes=False,
                                   pass_id=k, ref="tip", comp="off"))
-                # L5: the cycle ends with a traverse to (Z end, start X); the
-                # expansion therefore stops at the last exit, not back at zs
-                expand = self._passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, 0.0, k,
-                                      final_return=False)
+                # the expansion is the native motion (threads.g76), modelled
+                # separately from explicit G33: compound passes end short of
+                # Z end and the cycle finishes with a traverse to (Z end, X start)
+                i_r = crest_r(z0) - r_drive
+                expand = []
+                for kind, ez, er in g76_motion((zs, r_drive), z1, i_r, sched[0], t["depth"],
+                                               math.degrees(angle), 2.0, int(p.get("spring_passes", 1))):
+                    if kind == "thread":
+                        expand.append(Move(MoveKind.THREAD, (ez, er), Purpose.CUT, feed=lead, pass_id=k,
+                                           ref="tip", comp="off", cycle={"k": lead}))
+                    else:
+                        expand.append(Move(MoveKind.RAPID, (ez, er), Purpose.LINK, removes=False,
+                                           pass_id=k, ref="tip", comp="off"))
                 moves.append(Move(MoveKind.CYCLE, (z1, r_drive), Purpose.CUT, feed=lead, pass_id=k,
                                   ref="tip", comp="off",
                                   cycle={"g": "G76", "p": lead, "z": z1,
