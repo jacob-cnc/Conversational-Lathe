@@ -81,7 +81,7 @@ def x_limits_radius(profile) -> Tuple[float, float]:
     """Radial travel limits. ``MachineProfile.x_limits_mm`` is read as the X
     joint range, which LinuxCNC keeps in radius even under G7 (open question
     W2-Q1 in agent-sync)."""
-    return tuple(profile.x_limits_mm)
+    return tuple(profile.x_limits_r_mm)
 
 
 def check_plan(plan, job, profile, section: Optional[Section] = None) -> List[Finding]:
