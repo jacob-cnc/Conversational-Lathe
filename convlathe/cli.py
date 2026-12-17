@@ -110,8 +110,26 @@ def cmd_native(a):
     return rc
 
 
+def cmd_doctor(a):
+    from . import environment as env
+    inv = env.inventory()
+    bad = env.problems(inv, need_gui=not a.headless)
+    if a.json:
+        print(json.dumps({"inventory": inv, "problems": bad, "notes": env.notes(inv)}, indent=2))
+    else:
+        print(env.format_inventory(inv))
+        for n in env.notes(inv):
+            print(f"note: {n}")
+        for b in bad:
+            print(f"PROBLEM: {b}")
+        print("ok" if not bad else f"{len(bad)} problem(s)")
+    return 1 if bad else 0
+
+
 def main(argv=None):
+    from . import __version__
     ap = argparse.ArgumentParser(prog="convlathe", description="Conversational Lathe (headless)")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("plan", help="plan a job and list findings")
     p.add_argument("job")
@@ -145,6 +163,10 @@ def main(argv=None):
     p.add_argument("--json", help="write the summary here (a folder when several jobs)")
     p.add_argument("--show", type=int, default=5, help="differences to print per job")
     p.set_defaults(fn=cmd_native)
+    p = sub.add_parser("doctor", help="check this install and print runtime versions")
+    p.add_argument("--json", action="store_true", help="machine-readable output for evidence records")
+    p.add_argument("--headless", action="store_true", help="do not require PyQt5")
+    p.set_defaults(fn=cmd_doctor)
     a = ap.parse_args(argv)
     return a.fn(a)
 

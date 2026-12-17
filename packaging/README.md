@@ -1,16 +1,25 @@
-# Packaging (draft, unqualified)
+# Packaging
 
-The application is independent of the controller environment (A2). Two
-install shapes, neither verified on the target yet (P1 runtime matrix):
+Install instructions for users are in [docs/install.md](../docs/install.md).
 
-* **Linux controller host (Debian 13 / Python 3.13, fallback Debian 12 / 3.11).**
-  Use the system interpreter with Debian's PyQt5 (`apt install python3-pyqt5`)
-  and install the package without dependencies:
-  `python3 -m pip install --user --no-deps -e .` then copy
-  `convlathe.desktop` to `~/.local/share/applications/`. The core needs only
-  the standard library, so planning, posting and replay work headless.
-* **Windows offline CAM.** A venv per user with PyQt5 from PyPI; see
-  `convlathe.bat`.
+| Path | Purpose |
+|---|---|
+| `linux/install.sh` | Per-user install on Debian: venv on the system Python with `--system-site-packages` (Debian PyQt5 + LinuxCNC bindings), launchers in `~/.local/bin`, menu entry. Offline. |
+| `linux/uninstall.sh` | Removes the above; keeps `~/.convlathe` |
+| `linux/convlathe.desktop.in` | Menu entry template (`@BINDIR@` filled in by the installer) |
+| `windows/install.ps1` | Per-user venv in `%LOCALAPPDATA%\ConversationalLathe`, PyQt5 from PyPI or a wheelhouse, Start menu shortcut |
+| `windows/uninstall.ps1`, `windows/convlathe.bat` | Removal and a console launcher |
+| `make_bundle.py` | Builds `dist/convlathe-<version>-bundle.zip`: wheel + both installers + INSTALL.md + BUILD.txt (revision, wheel SHA-256); `--windows-qt` adds PyQt5 wheels |
 
-Record the interpreter, PyQt5 and package revisions with any evidence. A
-package change invalidates dependent evidence (A2 runtime baseline).
+Conventions:
+
+* The version lives only in `convlathe/__init__.py`; `pyproject.toml` reads it.
+* The core has no dependencies; `gui` is the only extra. Keep it that way so the
+  controller install never needs the network.
+* `convlathe doctor --json` is the runtime inventory for evidence records.
+  The installers save it as `install-record.json`.
+* `.gitattributes` pins LF for shell scripts and CRLF for PowerShell/batch.
+
+Not done yet: a Debian `.deb`, a LinuxCNC menu or GUI button that launches the
+workspace from the controller screen, and a signed Windows installer. None is
+needed for the per-user installs above.

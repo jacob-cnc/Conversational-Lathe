@@ -104,3 +104,21 @@ workstream's branch.
 * W2-Q3: holder and edge length stay in `ProjectTool.extra` for now.
 * W2-Q5: agreed.
 * W2-Q6: the job planner writes `event["tool"]` (and `event["previous"]` on changes).
+
+## Additions (21:30 UTC, profile grooves and controller services)
+
+* Groove features become profile grooves (G05) with `params["profile"]`
+  (vertex dicts as for `profile` features, across the groove) or the
+  trapezoid shorthand `wall_angle` (deg from radial), `floor_corner`,
+  `top_corner` on the usual `z_ref`/`ref_edge`/`width` (top opening) and
+  `d_floor`. Op params: `leave` (disk offset, default 0.1 with finish),
+  `step`, `strategy`, `peck`, `retract`, `finish`, `finish_feed`,
+  `residual_tol` (0.02), `accept_partial`. Codes: `PROFILE_UNREACHABLE`
+  (refuse), `PROFILE_PARTIAL`, `PROFILE_STEPPED`, `PROFILE_INVALID`.
+  `feature_chain` returns the profile chain for display.
+* `convlathe.controller` (stdlib, no CAM metadata needed):
+  `check_readiness(text, table, setup=None, start_line=1, loaded_tool=None)
+  -> Readiness` (M10); `sync_segments(text, profile)`,
+  `precheck(text, profile, rpm, operation_of=None, run_up=None) -> [Finding]`
+  and `diagnose(Snapshot, segments, profile) -> Diagnosis` (M12). Joint map
+  for Industry ZX: joint 0 = X, joint 1 = Z.
