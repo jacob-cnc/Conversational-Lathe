@@ -80,7 +80,7 @@ class RoughTurn(Planner):
             for pr in br.problems:
                 res.findings.append(warn(op, "GEOMETRY", pr, feature_id=fid))
             if len(br.chain):
-                pls.append(br.chain.polyline(0.01))
+                pls.append(br.chain.polyline(0.002))
         if not pls:
             res.findings.append(refuse(op, "NO_GEOMETRY", "Rough turning needs at least one profile feature."))
             return res
@@ -115,7 +115,8 @@ class RoughTurn(Planner):
         floor = hf.dilate_box(floor_raw, la)
         floor = [(v + lr) if v > NEG / 2 else v for v in floor]
         floor = [floor[i] if in_region[i] else mat[i] for i in range(hf.n)]
-        env = hf.dilate_disk(floor, nr_eff)
+        pad = 0.005      # covers chord and grid discretization of the envelope
+        env = [e + pad if e > NEG / 2 else e for e in hf.dilate_disk(floor, nr_eff)]
         if fr.s < 0:   # a bore bar cannot cross the axis
             env = [max(e, NEG) for e in env]
 
@@ -163,6 +164,8 @@ class RoughTurn(Planner):
         bad = hf.runs(lambda i: in_region[i] and floor[i] > NEG / 2 and mat[i] - floor[i] > tol)
         worst = 0.0
         for a, b in bad:
+            if b - a < 2:      # a single grid cell at a region limit is discretization, not stock
+                continue
             i = max(range(a, b + 1), key=lambda k: mat[k] - floor[k])
             depth = mat[i] - floor[i]
             worst = max(worst, depth)
@@ -183,13 +186,23 @@ class _Pass:
     def __init__(self, hf, mat, env, mb, nr, clr_r, clr_a, feed, fr):
         self.hf, self.mat, self.env, self.mb = hf, mat, env, mb
         self.nr, self.clr_r, self.clr_a, self.feed, self.fr = nr, clr_r, clr_a, feed, fr
-        self.top = hf.dilate_disk(mat, nr)
+        # ``mat`` is the physical prediction used to schedule passes (the end
+        # edge of a radial pass clears the slab behind it). ``safe`` ignores
+        # the end edge, as the section model does, and decides where rapids
+        # may go: a rapid is never planned through material either model keeps.
+        self.safe = list(mat)
+        self.refresh()
 
     def refresh(self):
         self.top = self.hf.dilate_disk(self.mat, self.nr)
+        self.top_safe = self.hf.dilate_disk(self.safe, self.nr)
+
+    def sweep(self, pts, edge_fwd=0.0):
+        self.hf.sweep(self.mat, pts, self.nr, edge_fwd=edge_fwd)
+        self.hf.sweep(self.safe, pts, self.nr)
 
     def height(self, idxs) -> float:
-        vals = [self.top[i] for i in idxs if self.top[i] > NEG / 2]
+        vals = [self.top_safe[i] for i in idxs if self.top_safe[i] > NEG / 2]
         cur = self.mb.pos[1] if self.mb.pos else NEG
         return max(vals + [cur - self.clr_r]) + self.clr_r
 
@@ -202,8 +215,8 @@ class _Pass:
         H = self.height(hf.span(cw, w))
         if self.fr.s < 0:
             H = min(H, 0.0)
-        i = hf.idx(w)
-        clear_at_target = self.top[i] <= u + 1e-4
+        near = hf.span(w - hf.dw, w + hf.dw)
+        clear_at_target = max(self.top_safe[j] for j in near) <= u - 0.02
         if abs(cw - w) > 1e-9:
             if cu < H - 1e-9:
                 mb.rapid(cw, H, purpose)
@@ -211,7 +224,7 @@ class _Pass:
         if clear_at_target:
             mb.rapid(w, u, purpose)
         else:
-            above = max(self.top[j] for j in hf.span(w - self.nr, w + self.nr)) + self.clr_r
+            above = max(self.top_safe[j] for j in hf.span(w - self.nr, w + self.nr)) + self.clr_r
             if self.fr.s < 0:
                 above = min(above, 0.0)
             mb.rapid(w, min(above, mb.pos[1]), purpose)
@@ -247,7 +260,7 @@ class _Pass:
         self.link_to(w_start, c)
         w_end = hf.ws[ia]
         mb.feed(w_end, c, self.feed, Purpose.CUT)
-        hf.sweep(self.mat, [(w_start, c), (w_end, c)], self.nr)
+        self.sweep([(w_start, c), (w_end, c)])
         back = min(self.clr_r, hf.ws[ib] - w_end if ib > ia else 0.0)
         mb.feed(w_end + max(back, 0.0), c + self.clr_r, self.feed, Purpose.EXIT)
         self.refresh()
@@ -273,12 +286,12 @@ class _Pass:
                 prev = wl
                 continue
             self.mb.new_pass()
-            start_u = max(self.top[q] for q in hf.span(wl - self.nr, wl + self.nr)) + self.clr_r
+            start_u = max(self.top_safe[q] for q in hf.span(wl - self.nr, wl + self.nr)) + self.clr_r
             if self.fr.s < 0:
                 start_u = min(start_u, 0.0)
             self.link_to(wl, start_u)
             self.mb.feed(wl, u_floor, self.feed, Purpose.CUT)
-            hf.sweep(self.mat, [(wl, start_u), (wl, u_floor)], self.nr, edge_up=True, edge_fwd=reach)
+            self.sweep([(wl, start_u), (wl, u_floor)], edge_fwd=reach)
             self.mb.rapid(wl, start_u, Purpose.EXIT)
             prev = wl
         self.refresh()
@@ -292,17 +305,13 @@ class _Pass:
         if not idx:
             return
         ia, ib = min(idx), max(idx)
-        # extend to air at both ends where possible
-        while ib + 1 < hf.n and hf.ws[ib + 1] - hf.ws[max(idx)] <= self.clr_a and env[ib + 1] < 1e8 \
-                and self.top[ib + 1] <= env[ib + 1] + 1e-4:
-            ib += 1
         pts = [(hf.ws[i], env[i]) for i in range(ib, ia - 1, -1)]
         pts = simplify(pts, 0.002)
         mb.new_pass()
         self.link_to(*pts[0])
         for w, u in pts[1:]:
             mb.feed(w, u, self.feed, Purpose.CUT)
-        hf.sweep(self.mat, pts, self.nr)
+        self.sweep(pts)
         w_end, u_end = pts[-1]
         mb.feed(w_end + min(self.clr_r, max(0.0, pts[0][0] - w_end)), u_end + self.clr_r,
                 self.feed, Purpose.EXIT)

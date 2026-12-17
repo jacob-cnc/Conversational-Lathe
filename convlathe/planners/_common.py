@@ -282,9 +282,9 @@ class HeightField:
                     if not 0 <= q < self.n:
                         continue
                     dz = (q - ic) * self.dw
-                    if abs(dz) > rad:
+                    if abs(dz) > rad + 1e-7:
                         continue
-                    lo = uc - math.sqrt(rad * rad - dz * dz)
+                    lo = uc - math.sqrt(max(0.0, rad * rad - dz * dz))
                     if edge_up and mat[q] > lo:
                         mat[q] = lo
                 if edge_fwd > 0:
