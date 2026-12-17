@@ -38,6 +38,14 @@ FEATURE_DEFAULTS = {
 }
 
 
+
+def _safe_emit(signal, value) -> None:
+    """Emit from a worker thread; a window deleted mid-plan drops the result."""
+    try:
+        signal.emit(value)
+    except RuntimeError:
+        pass
+
 class MainWindow(QMainWindow):
     _regen_result = pyqtSignal(object)
     _checks_result = pyqtSignal(object)
@@ -75,8 +83,9 @@ class MainWindow(QMainWindow):
             from ..regen import Regenerator
             # W1-Q2: toolpaths first, material and holder checks after, both off the edit path
             self._checks_result.connect(self._on_checks)
-            self._regen = Regenerator(lambda r: self._regen_result.emit(r),
-                                      on_checks=lambda r: self._checks_result.emit(r))
+            self._regen = Regenerator(lambda r: _safe_emit(self._regen_result, r),
+                                      on_checks=lambda r: _safe_emit(self._checks_result, r))
+            self.destroyed.connect(self._regen.cancel)
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
         self._preview_timer.setInterval(200)
@@ -759,4 +768,6 @@ class MainWindow(QMainWindow):
         self.settings.setValue(key + "/geometry", self.saveGeometry())
         self.settings.setValue(key + "/split_h", self.hsplit.saveState())
         self.settings.setValue(key + "/split_v", self.vsplit.saveState())
+        if self._regen is not None:
+            self._regen.cancel()          # drop in-flight results; the window is going away
         ev.accept()
