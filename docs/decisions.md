@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q9.** Implementation details and Q10–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q10.** Implementation details and Q11–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -36,6 +36,7 @@ flowchart TD
 | Q7 | How should the application track and use material? | Use a 2D planar section. Design for visualization, validation and stock-aware planning from the outset. |
 | Q8 | How are tools defined? | One authoritative LinuxCNC table with supplemental fields, three levels of detail, editable presets, unassigned offline tools and custom cutting profiles. |
 | Q9 | When and where do tools change? | Manual only for now. Change only between adjacent toolpaths with different tool numbers. Use a machine-profile default or an individual override in work coordinates. |
+| Q10 | What can the operator accept? | Four validation levels. Allow feasible exceptions, preserve residuals, offer direct cleanup and remember decisions until relevant inputs change. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -130,13 +131,24 @@ See the mill's [event model](https://github.com/jacob-cnc/Conversational-Mill/bl
 
 **Proposed interpretation for review.** Identify the required first tool during setup. The first toolpath has no preceding toolpath, so it creates no automatic change event. Recompute adjacency after suppression or reordering. Flag any override whose original transition disappeared instead of applying it elsewhere. If a custom block leaves the active tool uncertain, flag the unresolved state before continuing. See [trial 6](shop-trials.md).
 
-### Q10 · Proposed decision
+### Q10 · Validation and operator authority
 
-| ID | Question | Proposed answer | Branch or challenge |
-|---|---|---|---|
-| Q10 | What can the operator override? | Allow a scoped acceptance of a feasible partial result or known coverage limitation. Preserve residual material. Keep confirmed interference, invalid geometry and unsupported controller behavior unresolved. | For an intentional residual, offer Leave for next tool. For a disputed setup, let the operator correct the underlying fact and recompute rather than dismiss a collision. |
+**Agreed.** Apply the following levels to the affected work. Preserve the draft and keep unrelated operations editable.
 
-**Example review text** — “The rougher leaves 0.35 mm at shoulder B. Finish tool T4 can address it. Keep for T4 · Choose another tool · Show section.” Offer the first choice only after checking T4. If no tool is assigned, record unfinished work visibly.
+| Level | Operator experience | Example |
+|---|---|---|
+| Information | Continue without interruption. | No full-stock simulation on a locally defined turn. |
+| Warning | Show the limitation and allow generation. | Missing holder geometry when the planned motion does not depend on a holder clearance claim. |
+| Acknowledgment required | Let the operator accept a geometrically feasible but questionable cut or a specific limitation in validation coverage. | The selected insert leaves an inaccessible corner. |
+| Hard refusal | Block affected generation only for impossible geometry, confirmed interference or conditions preventing reliable motion generation. | A rapid crosses known remaining stock or a required starting pose is unresolved. |
+
+**Residual material.** Preserve the requested geometry. Highlight the material the tool cannot reach and carry it forward into subsequent stock calculations. Offer Accept remaining material, Assign cleanup, Change tool or Edit geometry directly from the finding. Only an explicit design edit changes the requested shape.
+
+**Acknowledgments.** Remember each decision until an input relevant to that finding changes. A revised nose radius should reopen an affected corner finding. Renaming an unrelated operation should not. Acceptance does not erase residual stock or establish that an unavailable check passed.
+
+**Custom blocks.** Identify which effects cannot be interpreted. Allow acknowledgment of lost coverage where subsequent motion is still reliably defined. If the next move needs an unknown position, tool or mode, resolve that dependency before generating the affected motion.
+
+**Review case.** Request an internal radius of 0.015 inch with a 0.032 inch nose radius. For a feasible partial cut, show the residual and let the operator assign cleanup from the highlighted area. Recheck access for the cleanup tool. Suppressing cleanup must reveal the remaining material again.
 
 ## Planning branch
 

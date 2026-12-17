@@ -12,15 +12,17 @@ A proposed conversational turning application for the Industry ZX LinuxCNC lathe
 | [Six shop trials on paper](docs/shop-trials.md) | Follow edits through a journal, sleeve, blind bore, thread, face groove, cutoff and machine change. |
 | [Source review and reuse recommendations](docs/source-review.md) | Inspect pinned source evidence, candidate boundaries and reasons to decline a dependency. |
 
-## Owner decisions · Q1–Q9
+## Owner decisions · Q1–Q10
 
 Cover comprehensive two-axis turning. Start with geometry, with a direct dimensional shortcut for simple work. Allow operations to share all, some or none of a profile. Require only the stock facts the chosen cut needs and enough target information to generate machine-specific LinuxCNC programs.
 
-Material conditions can come from operator input, prior operations or simulated remaining material. Show the source and allow explicit overrides. Use a 2D planar section for visualization, validation and stock-aware planning. Require adequate evidence before material predictions change motion. See the [nine decisions and their implications](docs/decisions.md#root-decisions). Simple moves and custom blocks are a workflow priority. Their detailed behavior remains under review.
+Material conditions can come from operator input, prior operations or simulated remaining material. Show the source and allow explicit overrides. Use a 2D planar section for visualization, validation and stock-aware planning. Require adequate evidence before material predictions change motion. See the [ten decisions and their implications](docs/decisions.md#root-decisions). Simple moves and custom blocks are a workflow priority. Their detailed behavior remains under review.
 
 The machine GUI owns the single LinuxCNC tool table. Insert designations populate editable fields. Support fully custom profiles and unassigned offline tools. Ask only for tool data needed by the selected operation or check.
 
 Manual tool changes occur only between adjacent toolpaths with different tool numbers. Use work coordinates, a machine-profile default and individual change-position overrides. Plan material-aware transfers with optional waypoints and independent program start and end positions.
+
+Validation distinguishes information, warnings, required acknowledgment and hard refusals. Highlight inaccessible material and let the operator assign cleanup directly from the finding. Preserve acknowledgments until relevant inputs change.
 
 ## Working recommendation
 
