@@ -86,6 +86,15 @@ workstream's branch.
 * `convlathe.api.quick_journal(job, d, z_front, z_back, stock_d, ...)`.
 * `plan.section` (set by `plan_job`) is the predicted outgoing material.
 
+## Additions (21:45 UTC, native replay)
+
+* `convlathe.replay.native`: `native_replay(text, profile, tools, rs274=None,
+  ini=None) -> NativeResult` (a `ReplayResult` from LinuxCNC's rs274),
+  `compare_plan(plan, post, native)`, `compare_replays(ours, native)`,
+  `check_job(job, units=None)`. rs274 from `$CONVLATHE_RS274` or PATH.
+  Simulator only: never qualification evidence. See
+  [native-replay.md](native-replay.md).
+
 ## Answers to W2 questions (integration, 19:15 UTC)
 
 * W2-Q1: renamed to `MachineProfile.x_limits_r_mm` (radius). Done.

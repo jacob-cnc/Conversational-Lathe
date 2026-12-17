@@ -94,7 +94,6 @@ def replay(text: str, profile=None, tools: Optional[Dict[int, object]] = None) -
         "s": None, "tool": None, "pending": None, "spindle": False,
     }
     pos: Optional[Tuple[float, float]] = None      # programmed (z, r) mm
-    entry: Optional[ReplayMove] = None              # comp lead move awaiting the next direction
     pend: Optional[ReplayMove] = None               # comp move awaiting the next segment (corner)
     skip_depth = 0
     seen_percent = 0
@@ -299,17 +298,13 @@ def replay(text: str, profile=None, tools: Optional[Dict[int, object]] = None) -
                 pend = None
             if st["comp"] == "off":
                 rm.nose_end = _nose(end, tool, "off", None)
-                entry = None
             else:
-                if entry is not None:
-                    # LinuxCNC ends the lead move offset to the start of the next segment
-                    entry.nose_end = _nose(entry.end, tool, entry.comp, _tangent(rm, at_end=False))
-                    entry = None
-                comp_was_off = not res.motions() or res.motions()[-1].comp == "off"
-                if comp_was_off:
-                    entry = rm
-                else:
-                    pend = rm
+                # LinuxCNC 2.9.10 (convert_straight_comp1) ends the lead-in
+                # offset perpendicular to its own direction; like every
+                # compensated move its end is pulled back at a following
+                # inside corner and left alone at an outside corner (where
+                # the next line starts with a rounding arc).
+                pend = rm
         res.moves.append(rm)
         pos = end
     if pend is not None and tools is not None:
