@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q13.** Implementation details and Q14–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q14.** Implementation details and Q15–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -40,6 +40,7 @@ flowchart TD
 | Q11 | How do we choose planners? | One shared interface and replaceable strategies by operation family. Preserve the geometry editing experience across planners. |
 | Q12 | Who handles tool nose compensation? | Choose Computer, Control or Off per operation. Use configurable machine-profile defaults and verify the physical cutting edge. |
 | Q13 | How are approaches, retracts and transfers planned? | Plan and validate every transition before posting. Default to minimum retract where supported. Retain valid graphical overrides. |
+| Q14 | How is a program represented and edited? | One controller-independent plan with traceable movements, events and cycle intent. Support independent posted replay and explicit conversion to editable Quick Moves. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -96,7 +97,7 @@ Allow an explicit override of an inherited value. Show the disagreement if the i
 
 ### How should quick moves and custom blocks affect Q7?
 
-**Proposed for Q14 and Q22.** Offer two inline entries alongside the normal operations. Both belong in the ordered job. Neither requires drawing a complete feature.
+**Proposed interaction details for the agreed Q14 Quick Moves and proposed Q22 custom blocks.** Offer two inline entries alongside the normal operations. Both belong in the ordered job. Neither requires drawing a complete feature.
 
 * **Quick Move** — Enter a rapid, feed line or arc directly in X/Z. Show the incoming position and active tool, feed and compensation. Allow a connected sequence. Use the same planner, preview and checks as other operations. Only a modeled cutting move can establish removal. A rapid remains a clearance check.
 * **Custom Block** — Keep named, editable G-code verbatim. Allow independent reusable templates with declared units. Flag mismatches on import or unit change. Preserve sequence by default. Interpret the actual block in context and report what is known about the outgoing modes, pose and material.
@@ -217,9 +218,26 @@ Each operation must declare its entry and final pose, in-cut links, material eff
 
 ## Motion branches
 
+### Q14 · Program representation and editing
+
+**Agreed.**
+
+1. Use one controller-independent program representation across operation planners, transfers, preview, material simulation, validation, time estimates and posting.
+2. Represent both individual movements and higher-level events. Retain meaning for synchronization, tool and offset changes, compensation, spindle, coolant, operator intervention and separation. Some events describe a material consequence without adding a controller command.
+3. Preserve traceability in both directions between geometry, operations, passes, moves and posted G-code. A cycle call can correspond to many movements.
+4. Retain the native cycle intent alongside its detailed expected movements. Preserve the distinction between synchronized and ordinary feed moves. Controller-specific encoding belongs in the target adapter.
+5. Provide interactive planned-motion preview and independent replay of the actual posted program. Flag meaningful discrepancies before presenting the output as verified.
+6. Keep generated cutting coordinates read-only while linked to automatic planning. Allow edits to the originating geometry, parameters and transitions.
+7. Allow explicit conversion of selected movements into independent, editable Quick Move sequences. The converted movements no longer regenerate from their original geometry.
+
+**Proposed conversion behavior for review.** Preview the replaced span and its incoming and outgoing state. Replace it once, preserve a source reference for inspection and support undo. On regeneration, keep the independent coordinates and recheck links, compensation, material and downstream operations. Flag conflicts instead of restoring the original cut alongside the manual sequence.
+
+**Review case.** Detach the last roughing pass, change its endpoint and regenerate after a shoulder edit. Confirm the edit survives, the original pass is not duplicated and cleanup sees the revised stock. If a selection crosses a synchronized cycle or compensation boundary, show the smallest complete selection that preserves its meaning or explain why conversion is unavailable. Never reduce a synchronized cut to an ordinary feed.
+
+### Q15–Q17 · Proposed decisions
+
 | ID | Question | Proposed answer | Consequence |
 |---|---|---|---|
-| Q14 | Is one generic list of axis moves enough? | Keep lines and arcs plus typed events for synchronization, intervention and separation. Preserve the operation and pass identifier through every representation. | Preview can report that thread phase is unverified while still showing entry and retreat. |
 | Q15 | Should roughing use G71/G72? | Begin with explicit passes. Offer a native cycle only for a qualified profile family after replay checks. | [LinuxCNC documents monotonicity and fragility](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g71-g72). Test arc interiors, return, finish stock and tool access independently. A rejected cycle need not reject the drawing. |
 | Q16 | What qualifies threading? | Treat synchronization, feed per revolution and CSS as separate capabilities. Compare G76 with explicit synchronized passes where appropriate. Preserve lead, hand, entry, exit and relief. | Missing sync leaves a draft. A speed signal alone cannot qualify threading. CSS additionally needs a verified center and setup-bound speed limit. See [LinuxCNC modes](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html). |
 | Q17 | Does cutoff end the job? | End authority over the detached body. Continue on the held remainder only with a valid new state. | A web keeps the body attached. An uncertain separation cannot support automatic continuation. A flip creates a new setup with confirmed grip and datum. |

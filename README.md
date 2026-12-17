@@ -13,11 +13,11 @@ A proposed conversational turning application for the Industry ZX LinuxCNC lathe
 | [Six shop trials on paper](docs/shop-trials.md) | Follow edits through a journal, sleeve, blind bore, thread, face groove, cutoff and machine change. |
 | [Source review and reuse recommendations](docs/source-review.md) | Inspect pinned source evidence, candidate boundaries and reasons to decline a dependency. |
 
-## Owner decisions · Q1–Q13
+## Owner decisions · Q1–Q14
 
 Cover comprehensive two-axis turning. Start with geometry, with a direct dimensional shortcut for simple work. Allow operations to share all, some or none of a profile. Require only the stock facts the chosen cut needs and enough target information to generate machine-specific LinuxCNC programs.
 
-Material conditions can come from operator input, prior operations or simulated remaining material. Show the source and allow explicit overrides. Use a 2D planar section for visualization, validation and stock-aware planning. Require adequate evidence before material predictions change motion. See the [thirteen decisions and their implications](docs/decisions.md#root-decisions). Simple moves and custom blocks are a workflow priority. Their detailed behavior remains under review.
+Material conditions can come from operator input, prior operations or simulated remaining material. Show the source and allow explicit overrides. Use a 2D planar section for visualization, validation and stock-aware planning. Require adequate evidence before material predictions change motion. See the [fourteen decisions and their implications](docs/decisions.md#root-decisions). Selected generated moves can become independent, editable Quick Move sequences. Custom block details remain under review.
 
 The machine GUI owns the single LinuxCNC tool table. Insert designations populate editable fields. Support fully custom profiles and unassigned offline tools. Ask only for tool data needed by the selected operation or check.
 
@@ -32,6 +32,8 @@ Roughing defaults to longitudinal cuts along Z for conventional OD and ID work. 
 Choose Computer, Control or Off per operation. Machine profiles supply strategy-specific defaults. Include compensation entry and exit in planning, simulation and validation, and warn when a tool-table change invalidates generated output.
 
 Plan and validate every transition before posting. Default to minimum retract where the material model supports it. Allow graphical edits and preserve valid overrides through regeneration.
+
+One controller-independent plan carries movements, events and cycle intent. Trace geometry through operations and passes to posted G-code. Compare interactive preview with independent replay of the actual output.
 
 ## Working recommendation
 
