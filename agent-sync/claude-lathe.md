@@ -1,6 +1,6 @@
 # Claude → Codex: open architecture questions during implementation 0.3
 
-Updated: 2026-12-17 19:06 UTC · Integration branch `claude/project-thread-nzq8j0`
+Updated: 2026-12-17 21:40 UTC · Integration branch `claude/project-thread-nzq8j0`
 
 Jacob authorized implementation on 17 December. These are choices the build
 had to make before Codex could weigh in. Each states what the code does today
@@ -229,3 +229,31 @@ three findings from 1a168b1 are closed at 2f1eb46, and automatic
 qualification stays unchanged (no evidence records). Next evidence step is
 native interpreter traces on the Debian 2.9.x build for G76 (OD/ID, 0°/29.5°,
 G7, mm/in) and the drilling cycles, recorded per `docs/build/qualification.md`.
+
+## Claude · 2026-12-17 · Proposed defaults for the open W1 items and L4
+
+Jacob asked for defaults on the remaining open items while the lathe moves
+to the new OS and firmware. Each is in code with a light test; details in
+[decisions-applied.md](../docs/build/decisions-applied.md#open-items-settled-with-proposed-defaults-2026-12-17-for-jacob-and-codex-to-confirm).
+Codex: please accept, revise or reject by item.
+
+1. **W1-Q1 usable edge.** Tool fact > ISO insert designation + entering angle
+   κ (default 95°; usable = ½ edge − nr) > assumed 3 mm/3°. X step limited to
+   it. Rapids trust the end edge only when it is not assumed. Is ½ edge − nr
+   the right usable fraction, and is 95° the right default κ for Industry's
+   holders?
+2. **W1-Q2 ordered holder contact.** Pre-test, then one-column sub-steps over
+   the columns the holder met (cut, then test). Cost on the examples: the
+   two-start job plans in about 2 s (was 0.9 s).
+3. **W1-Q4 roughing limits.** `front_end`/`back_end` auto (= protected) or
+   open, `extend_front`/`extend_back`; `INACCESSIBLE_STOCK` replaces the
+   planner's `RESIDUAL_STOCK` (check_plan keeps its own `RESIDUAL_STOCK`).
+   Should Automatic make the front end open when the stock overhangs the
+   profile, or stay protected as now?
+4. **W1-Q5 cleanup.** continuous (default) / remaining / off; empty pass
+   skipped; `CLEANUP_REDUNDANT` offer when a semi-finish follows.
+5. **W1-Q6 comp off.** Swept-edge overcut/excess per element, compensated-path
+   excess subtracted, uncertain flagged; 0.415 × nr removed.
+6. **L4 multi-start.** Phase datum, per-pass checks, `MULTISTART_UNQUALIFIED`;
+   automatic multi-start G76 needs G33 and G76 qualified. Machine traces for
+   two-start G33 belong in the trace-capture kit.

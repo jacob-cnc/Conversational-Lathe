@@ -14,10 +14,32 @@ Pipeline (all in the cut frame, see _common):
    depth schedule. A pass only runs over contiguous w where it is above
    ``env`` and below the material, so a bead splits a layer into separate
    passes joined by links lifted over the remaining material.
-4. Optional cleanup pass along ``env`` removes the stair steps, so the
-   finish tool sees a uniform leave.
+4. Cleanup along ``env`` removes the stair steps, so the finish tool sees
+   a uniform leave (W1-Q5): ``cleanup`` = ``continuous`` (default, ``true``)
+   one pass over the whole residual span, ``remaining`` one pass per
+   disjoint residual region with links lifted over the material between
+   them, ``off`` (``false``) pure staircase. An empty pass is skipped. When a
+   later semi-finish on the same features follows, an INFO offers to skip it.
 5. Whatever material is left above ``floor`` by more than the nose can
-   explain is reported as a residual finding with its location.
+   explain is inaccessible excess, reported separately from the intended
+   leave with its location and maximum (``INACCESSIBLE_STOCK``).
+
+Region ends (W1-Q4). The permitted removal region runs from ``z_front`` to
+``z_back`` (default: the chain's Z extent), each optionally moved by
+``extend_front`` / ``extend_back`` (mm, positive outward, negative trims).
+Each end is ``protected`` (Automatic: material beyond it is never cut; air
+beyond it is tool travel space) or ``open`` (material beyond it may be
+removed down to the profile level at that end, e.g. bar stock past a
+turned end). The nose reference may pass an end whenever the swept nose
+stays off protected material: protection lives in the envelope, not in the
+reference position. Passes are scheduled on known material only; unknown
+space is never taken as proof of a clear entry: a rapid through it is
+reported by check_plan as RAPID_UNCHECKED (L8), never silently accepted.
+
+Radial (X) layers (W1-Q1). The axial step is limited to the usable end edge
+(tools/edges.py). An edge derived from tool facts also clears the rib for
+link planning; an assumed edge drives the schedule and preview only, and
+rapids are still planned against the conservative (nose-only) material.
 """
 
 from __future__ import annotations
@@ -27,6 +49,7 @@ from typing import List, Optional, Tuple
 
 from ..geometry.features import feature_chain
 from ..plan.moves import OpResult, Purpose
+from ..tools.edges import end_edge
 from ..validation.findings import Finding, Severity
 from ._common import (EPS, NEG, Frame, HeightField, MoveBuilder, clearances, depth_schedule,
                       finish_result, info, p, pf, profile_u, refuse, simplify, spindle_for,
@@ -55,7 +78,7 @@ class RoughTurn(Planner):
         feed = pf(op, "feed", 0.2)
         mode = p(op, "depth_mode", "equal")
         min_doc = pf(op, "min_doc", 0.0)
-        cleanup = bool(p(op, "cleanup", True))
+        cleanup = _cleanup_mode(p(op, "cleanup", True))
         dw = pf(op, "resolution", 0.05)
         clr_r, clr_a = clearances(op, ctx)
         comp = p(op, "comp", defaults(ctx).get("comp_rough", "computer"))
@@ -89,6 +112,14 @@ class RoughTurn(Planner):
         z_back = pf(op, "z_back", min(zs))
         if z_front < z_back:
             z_front, z_back = z_back, z_front
+        z_front += pf(op, "extend_front", 0.0)
+        z_back -= pf(op, "extend_back", 0.0)
+        if z_front - z_back < 2 * dw:
+            res.findings.append(refuse(op, "REGION_EMPTY", f"The trimmed region Z{z_back:.3f} to "
+                                       f"Z{z_front:.3f} is empty.", actions=["reduce the trim"]))
+            return res
+        ends = {"front": _end_mode(p(op, "front_end", "auto")),
+                "back": _end_mode(p(op, "back_end", "auto"))}
         stock_fn, src, f = stock_u_fn(op, ctx, fr, side, z_front)
         res.stats["stock_source"] = src
         if f:
@@ -97,6 +128,8 @@ class RoughTurn(Planner):
 
         wa, wb = sorted((fr.to_w(z_front), fr.to_w(z_back)))   # region in w
         margin = nr_eff + la + max(clr_a, 0.5) + 2 * dw
+        if "open" in ends.values():   # an open end may remove stock past it, up to the stock end
+            margin = max(margin, pf(op, "open_reach", 25.0))
         hf = HeightField(wa - margin, wb + margin, dw)
         mat = [stock_fn(fr.h * w) for w in hf.ws]
         prof = profile_u(hf, fr, pls)
@@ -114,7 +147,7 @@ class RoughTurn(Planner):
         floor_raw = [prof[i] if (in_region[i] and prof[i] is not None) else NEG for i in range(hf.n)]
         floor = hf.dilate_box(floor_raw, la)
         floor = [(v + lr) if v > NEG / 2 else v for v in floor]
-        floor = [floor[i] if in_region[i] else mat[i] for i in range(hf.n)]
+        floor = _region_floor(hf, fr, floor, mat, in_region, z_front, z_back, ends)
         pad = 0.005      # covers chord and grid discretization of the envelope
         env = [e + pad if e > NEG / 2 else e for e in hf.dilate_disk(floor, nr_eff)]
         if fr.s < 0:   # a bore bar cannot cross the axis
@@ -135,13 +168,26 @@ class RoughTurn(Planner):
         w_out = max(hf.ws[i] for i in work) + nr_eff + clr_a
         mb.rapid(w_out, H0, Purpose.APPROACH)
 
-        ctxp = _Pass(hf, mat, env, mb, nr_eff, clr_r, clr_a, feed, fr)
+        em = end_edge(tool)
+        ctxp = _Pass(hf, mat, env, mb, nr_eff, clr_r, clr_a, feed, fr, edge=em)
         if direction in ("x", "radial", "face"):
+            if doc > em.usable + 1e-9:
+                res.findings.append(info(op, "STEPOVER_LIMITED",
+                                         f"Axial step {doc:.3f} mm exceeds the usable end edge "
+                                         f"{em.usable:.3f} mm ({em.source}"
+                                         + (", assumed" if em.assumed else "") + "); stepping "
+                                         f"{em.usable:.3f} mm.", actions=["set end_edge on the tool",
+                                                                          "set the insert designation"]))
+                doc = max(em.usable, hf.dw)
             levels = ctxp.radial(work, doc, mode, min_doc, res)
         else:
             levels = ctxp.longitudinal(work, doc, mode, min_doc, res)
-        if cleanup:
-            ctxp.cleanup(work)
+        if cleanup != "off":
+            ran = ctxp.cleanup(work, cleanup)
+            if ran and _semi_finish_follows(op, ctx):
+                res.findings.append(info(op, "CLEANUP_REDUNDANT", "A semi-finish on the same profile follows; "
+                                         "the roughing cleanup pass may be redundant.",
+                                         actions=["skip cleanup", "keep"]))
 
         # final exit: lift clear and leave the region toward the front
         Hend = ctxp.height(range(hf.n))
@@ -155,7 +201,10 @@ class RoughTurn(Planner):
         self._residuals(op, res, hf, fr, mat, floor, in_region, nr_eff)
         res.stats.update({"levels": [round(x, 4) for x in levels], "direction": direction,
                           "side": side, "doc": doc, "depth_mode": mode,
-                          "leave_radial": lr, "leave_axial": la, "cleanup": cleanup})
+                          "leave_radial": lr, "leave_axial": la, "cleanup": cleanup,
+                          "region": [round(z_back, 4), round(z_front, 4)], "ends": ends,
+                          "end_edge": {"usable": round(em.usable, 3), "assumed": em.assumed,
+                                       "source": em.source}})
         return finish_result(res, mb)
 
     @staticmethod
@@ -163,6 +212,7 @@ class RoughTurn(Planner):
         tol = nr + 0.05
         bad = hf.runs(lambda i: in_region[i] and floor[i] > NEG / 2 and mat[i] - floor[i] > tol)
         worst = 0.0
+        regions = []
         for a, b in bad:
             if b - a < 2:      # a single grid cell at a region limit is discretization, not stock
                 continue
@@ -170,26 +220,33 @@ class RoughTurn(Planner):
             depth = mat[i] - floor[i]
             worst = max(worst, depth)
             z = fr.h * hf.ws[i]
+            regions.append({"z0": round(fr.h * hf.ws[a], 3), "z1": round(fr.h * hf.ws[b], 3),
+                             "max_excess": round(depth, 3), "at": (round(z, 3), round(fr.s * mat[i], 3))})
             res.findings.append(info(
-                op, "RESIDUAL_STOCK",
-                f"{depth:.3f} mm left above the leave between Z{fr.h * hf.ws[a]:.3f} and "
+                op, "INACCESSIBLE_STOCK",
+                f"{depth:.3f} mm of excess beyond the intended leave between Z{fr.h * hf.ws[a]:.3f} and "
                 f"Z{fr.h * hf.ws[b]:.3f}: the tool cannot reach it in this direction.",
                 location=(z, fr.s * mat[i]),
-                actions=["assign cleanup with a narrower tool", "add a groove operation", "accept"],
-                inputs={"z0": round(hf.ws[a], 3), "z1": round(hf.ws[b], 3), "depth": round(depth, 3)}))
+                actions=["highlight", "change tool", "create cleanup"],
+                inputs={"z0": round(hf.ws[a], 3), "z1": round(hf.ws[b], 3), "depth": round(depth, 3),
+                        "max_excess": round(depth, 3), "kind": "inaccessible"}))
         res.stats["residual_max"] = round(worst, 4)
+        res.stats["inaccessible"] = regions
 
 
 class _Pass:
     """Pass generation over a height field (cut frame, cut toward -w / -u)."""
 
-    def __init__(self, hf, mat, env, mb, nr, clr_r, clr_a, feed, fr):
+    def __init__(self, hf, mat, env, mb, nr, clr_r, clr_a, feed, fr, edge=None):
         self.hf, self.mat, self.env, self.mb = hf, mat, env, mb
         self.nr, self.clr_r, self.clr_a, self.feed, self.fr = nr, clr_r, clr_a, feed, fr
+        self.edge = edge
+        # an edge known from tool facts also clears ribs for link planning (W1-Q1)
+        self.edge_proven = edge is not None and not edge.assumed
         # ``mat`` is the physical prediction used to schedule passes (the end
-        # edge of a radial pass clears the slab behind it). ``safe`` ignores
-        # the end edge, as the section model does, and decides where rapids
-        # may go: a rapid is never planned through material either model keeps.
+        # edge of a radial pass clears the slab behind it). ``safe`` decides
+        # where rapids may go; it ignores an *assumed* end edge, so a rapid is
+        # never planned through a rib that only an assumed edge removed.
         self.safe = list(mat)
         self.refresh()
 
@@ -199,7 +256,7 @@ class _Pass:
 
     def sweep(self, pts, edge_fwd=0.0):
         self.hf.sweep(self.mat, pts, self.nr, edge_fwd=edge_fwd)
-        self.hf.sweep(self.safe, pts, self.nr)
+        self.hf.sweep(self.safe, pts, self.nr, edge_fwd=edge_fwd if self.edge_proven else 0.0)
 
     def height(self, idxs) -> float:
         vals = [self.top_safe[i] for i in idxs if self.top_safe[i] > NEG / 2]
@@ -278,7 +335,7 @@ class _Pass:
             wl -= d
             levels.append(wl)
             i = hf.idx(wl)
-            reach = d
+            reach = min(d, self.edge.usable) if self.edge is not None else d
             # the end edge spans back to the previous layer: keep it off the floor there
             u_floor = max(env[q] for q in hf.span(wl, wl + reach))
             self.refresh()
@@ -298,15 +355,39 @@ class _Pass:
         return levels
 
     # ---- cleanup along the envelope -----------------------------------------
-    def cleanup(self, work):
-        hf, env, mb = self.hf, self.env, self.mb
+    def cleanup(self, work, mode="continuous") -> bool:
+        """Cleanup along ``env``. Returns False when there was nothing to
+        clean (the empty pass is skipped)."""
+        hf, env = self.hf, self.env
         self.refresh()
-        idx = [i for i in range(min(work), max(work) + 1) if self.top[i] > env[i] + 1e-3]
-        if not idx:
-            return
-        ia, ib = min(idx), max(idx)
+        lo, hi = min(work), max(work)
+        left = [i for i in range(lo, hi + 1) if self.top[i] > env[i] + 1e-3]
+        if not left:
+            return False
+        if mode == "remaining":
+            # one pass per disjoint residual region, front first; widen each by
+            # the nose so the pass enters and leaves on the envelope
+            k = int(math.ceil(self.nr / hf.dw))
+            runs = hf.runs(lambda i: lo <= i <= hi and self.top[i] > env[i] + 1e-3)
+            merged = []
+            for a, b in runs:
+                a, b = max(lo, a - k), min(hi, b + k)
+                if merged and a <= merged[-1][1] + 1:
+                    merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+                else:
+                    merged.append((a, b))
+            for a, b in sorted(merged, key=lambda r: -r[1]):
+                self._envelope_pass(a, b)
+        else:
+            self._envelope_pass(min(left), max(left))
+        return True
+
+    def _envelope_pass(self, ia, ib):
+        hf, env, mb = self.hf, self.env, self.mb
         pts = [(hf.ws[i], env[i]) for i in range(ib, ia - 1, -1)]
         pts = simplify(pts, 0.002)
+        if len(pts) < 2:
+            return
         mb.new_pass()
         self.link_to(*pts[0])
         for w, u in pts[1:]:
@@ -316,6 +397,67 @@ class _Pass:
         mb.feed(w_end + min(self.clr_r, max(0.0, pts[0][0] - w_end)), u_end + self.clr_r,
                 self.feed, Purpose.EXIT)
         self.refresh()
+
+
+def _cleanup_mode(v) -> str:
+    if v is True or v is None:
+        return "continuous"
+    if v is False:
+        return "off"
+    v = str(v).lower()
+    if v in ("remaining", "remaining_only", "rest"):
+        return "remaining"
+    if v in ("off", "false", "no", "none", "0"):
+        return "off"
+    return "continuous"
+
+
+def _end_mode(v) -> str:
+    v = str(v or "auto").lower()
+    return "open" if v == "open" else "protected"   # Automatic = protected
+
+
+def _region_floor(hf, fr, floor, mat, in_region, z_front, z_back, ends):
+    """Outside the permitted region: protected ends keep the incoming
+    material as the floor (never cut); an open end continues the floor
+    level found at that end, so stock past it may be removed."""
+    idx_in = [i for i in range(hf.n) if in_region[i]]
+    out = list(floor)
+    if not idx_in:
+        return [mat[i] for i in range(hf.n)]
+    by_z = sorted(idx_in, key=lambda i: fr.h * hf.ws[i])
+    edge_val = {"back": floor[by_z[0]], "front": floor[by_z[-1]]}
+    for i in range(hf.n):
+        if in_region[i]:
+            continue
+        z = fr.h * hf.ws[i]
+        side = "front" if z > z_front else "back"
+        if ends[side] == "open" and edge_val[side] > NEG / 2 and mat[i] > NEG / 2:
+            out[i] = min(mat[i], edge_val[side])
+        else:
+            out[i] = mat[i]
+    return out
+
+
+def _semi_finish_follows(op, ctx) -> bool:
+    ops = list(getattr(ctx.job, "operations", []) or [])
+    try:
+        k = next(n for n, o in enumerate(ops) if o.id == op.id)
+    except StopIteration:
+        return False
+    mine = set(op.feature_ids)
+    for o in ops[k + 1:]:
+        if o.type != "finish" or not mine & set(o.feature_ids):
+            continue
+        prm = dict(o.params)
+        prm.update(getattr(o, "overrides", {}) or {})
+        try:
+            if int(prm.get("passes", 1) or 1) > 1 or float(prm.get("allowance", 0) or 0) > 0 \
+                    or prm.get("semi"):
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
 
 
 def _note(res, text):

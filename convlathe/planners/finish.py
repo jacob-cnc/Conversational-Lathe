@@ -14,11 +14,18 @@ are always nose-centre positions (contract). ``comp`` only tags the moves:
 * ``control``: the post emits the reference profile with G41/G42 and the
   lead moves as the compensation entry/exit.
 * ``off``: no compensation at all. The nose centre is placed so the
-  imaginary tip traces the programmed profile; tapers and arcs then carry
-  the usual nose-radius error, reported as an INFO finding.
+  imaginary tip traces the programmed profile (W1-Q6); the moves are the
+  physical nose-centre trajectory used for simulation. The predicted local
+  overcut and excess are measured from the swept nose edge against the
+  target, per profile element (straight, taper, blend), with locations:
+  ``COMP_OFF_OVERCUT`` (warning) and ``COMP_OFF_EXCESS`` (info). There is no
+  universal bound; estimates on tight blends or a centre-reference tip are
+  marked uncertain.
 """
 
 from __future__ import annotations
+
+import math
 
 from ..geometry.entities import Arc, Chain, Line, add, dot, left, mul, sub
 from ..geometry.features import feature_chain
@@ -99,7 +106,7 @@ class Finish(Planner):
             extra = allow * (npass - 1 - k) / npass if allow > 0 else 0.0
             offsets.append(leave + extra)
 
-        paths = []
+        paths, targets = [], []
         for off in offsets:
             path, problems = self._nose_path(chain, nr, off, air, comp, tool)
             for pr in problems:
@@ -111,11 +118,38 @@ class Finish(Planner):
                 res.findings.append(refuse(op, "OFFSET", "The finish path collapsed."))
                 return res
             paths.append(path)
+            targets.append(off)
         if any(f.severity.value == "refuse" for f in res.findings):
             return res
         if comp == "off":
-            res.findings.append(info(op, "COMP_OFF", f"Compensation off: tapers and arcs are off by up to "
-                                     f"{nr * 0.415:.3f} mm normal to the profile (nose radius {nr:.3f})."))
+            # the last pass decides the finished surface
+            target = offset_chain(chain, _side_sign(chain, air) * targets[-1])[0] if targets[-1] > 0 else chain
+            ref_path = offset_chain(target, _side_sign(target, air) * nr)[0]
+            dev = comp_off_deviation(target, paths[-1], nr, air, tool, reference=ref_path)
+            worst_o = max([d["max_overcut"] for d in dev] + [0.0])
+            worst_e = max([d["max_excess"] for d in dev] + [0.0])
+            unc = any(d["uncertain"] for d in dev)
+            res.findings.append(info(op, "COMP_OFF", "Compensation off: the imaginary tip follows the profile. "
+                                     f"Predicted overcut up to {worst_o:.3f} mm and excess up to {worst_e:.3f} mm "
+                                     "from the swept nose edge" + (" (some estimates uncertain)" if unc else "")
+                                     + ".", inputs={"elements": dev}))
+            for d in dev:
+                tag = " (estimate uncertain)" if d["uncertain"] else ""
+                if d["max_overcut"] > DEV_TOL:
+                    res.findings.append(warn(op, "COMP_OFF_OVERCUT",
+                                             f"{d['max_overcut']:.3f} mm overcut on the {d['kind']} at "
+                                             f"Z{d['overcut_at'][0]:.3f} with compensation off{tag}.",
+                                             location=tuple(d["overcut_at"]),
+                                             actions=["highlight", "use computer compensation", "accept"],
+                                             inputs=d))
+                if d["max_excess"] > DEV_TOL:
+                    res.findings.append(info(op, "COMP_OFF_EXCESS",
+                                             f"{d['max_excess']:.3f} mm left on the {d['kind']} at "
+                                             f"Z{d['excess_at'][0]:.3f} with compensation off{tag}.",
+                                             location=tuple(d["excess_at"]),
+                                             actions=["highlight", "use computer compensation", "accept"],
+                                             inputs=d))
+            res.stats["comp_off"] = dev
 
         # heights for retract: above the path and any known material
         mb = MoveBuilder(Frame(1, 1), op.id, comp)
@@ -212,3 +246,87 @@ def _range(a, b, step):
         out.append(x)
         x += step
     return out or [a]
+
+
+DEV_TOL = 0.002   # mm; below this a deviation is not reported
+
+
+def comp_off_deviation(target: Chain, centre: Chain, nr: float, air: float, tool,
+                       reference: Chain = None) -> list:
+    """Overcut and excess of the swept nose disk against ``target``, per
+    profile element. For each target sample P with air-side normal n, the
+    nearest nose-centre point C at distance d gives: excess d - nr when C is
+    on the air side and d > nr, overcut nr - d (air side, d < nr) or
+    nr + d (C on the material side). This is the distance to the swept
+    edge, a close estimate of the normal deviation except on blends tighter
+    than about two nose radii, which are marked uncertain, as is any
+    estimate for a tool whose tip has no corner direction (Q0/Q9).
+
+    ``reference`` is the compensated nose-centre path: excess it leaves too
+    (a nose fillet in an inside corner) is not caused by compensation Off and
+    is subtracted. Samples within a nose radius of the chain ends are skipped
+    (lead moves, not the profile, finish there)."""
+    rsegs = None
+    if reference is not None and len(reference):
+        rp = reference.polyline(0.002)
+        rsegs = list(zip(rp, rp[1:]))
+    ends = (target.start, target.end)
+    cpts = centre.polyline(0.002)
+    csegs = list(zip(cpts, cpts[1:]))
+    sgn = _side_sign(target, air)
+    tz, tr = tool.tip_dir() if hasattr(tool, "tip_dir") else (0.0, 0.0)
+    centre_tip = abs(tz) < 1e-9 and abs(tr) < 1e-9
+    out = []
+    for seg in target.segs:
+        if isinstance(seg, Arc):
+            kind = "blend"
+            uncertain = seg.radius < 2 * nr + 1e-9
+        else:
+            t = seg.tangent_at_start()
+            kind = "straight" if (abs(t[0]) < 1e-6 or abs(t[1]) < 1e-6) else "taper"
+            uncertain = False
+        L = seg.length
+        n = max(2, int(math.ceil(L / 0.05)))
+        best_o, best_e = (0.0, seg.point_at(0.5)), (0.0, seg.point_at(0.5))
+        for k in range(1, n):            # interior samples: corners belong to the blend
+            P = seg.point_at(k / n)
+            if min(math.hypot(P[0] - q[0], P[1] - q[1]) for q in ends) < nr:
+                continue
+            tg = seg._tangent(P) if isinstance(seg, Arc) else seg.tangent_at_start()
+            nv = mul(left(tg), sgn)
+            d, C = _nearest(P, csegs)
+            if dot(sub(C, P), nv) >= 0:
+                e = d - nr
+            else:
+                e = -(d + nr)
+            if rsegs is not None and e > 0:
+                dr_, Cr = _nearest(P, rsegs)
+                e_ref = dr_ - nr if dot(sub(Cr, P), nv) >= 0 else -(dr_ + nr)
+                e = max(0.0, e - max(e_ref, 0.0))
+            if e < -best_o[0]:
+                best_o = (-e, P)
+            if e > best_e[0]:
+                best_e = (e, P)
+        out.append({"kind": kind, "start": [round(seg.start[0], 4), round(seg.start[1], 4)],
+                    "end": [round(seg.end[0], 4), round(seg.end[1], 4)],
+                    "max_overcut": round(best_o[0], 4),
+                    "overcut_at": [round(best_o[1][0], 4), round(best_o[1][1], 4)],
+                    "max_excess": round(best_e[0], 4),
+                    "excess_at": [round(best_e[1][0], 4), round(best_e[1][1], 4)],
+                    "uncertain": bool(uncertain or centre_tip)})
+    return out
+
+
+def _nearest(P, segs):
+    best, bc = math.inf, None
+    for a, b in segs:
+        if min(a[0], b[0]) - best > P[0] or max(a[0], b[0]) + best < P[0]:
+            continue
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        L2 = dx * dx + dy * dy
+        u = 0.0 if L2 == 0 else max(0.0, min(1.0, ((P[0] - a[0]) * dx + (P[1] - a[1]) * dy) / L2))
+        c = (a[0] + u * dx, a[1] + u * dy)
+        d = math.hypot(P[0] - c[0], P[1] - c[1])
+        if d < best:
+            best, bc = d, c
+    return best, bc

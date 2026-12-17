@@ -24,7 +24,7 @@ not started. No machine qualification is implied by any of this.
 |---|---|---|
 | L1 mm internally | done (existing) | Expression preservation not started. |
 | L2 explicit reference points | partial | `Move.ref` tip/centre exists; post never reconstructs contours (L-W3.1 change). |
-| L4 index-relative starts | open | Needs G33 qualification on the machine first. |
+| L4 index-relative starts | proposed default, in code | See "Open items settled" below. Phase datum, per-pass checks and `MULTISTART_UNQUALIFIED`; still needs G33 then G76 machine qualification. |
 | L6 0.001 mm sampling | done | Benchmark (this container, 1 core): journal 47 mm 0.2 s at 0.05, 10 s at 0.001; sleeve 85 mm 0.9 s vs 51 s. So 0.05 stays default and a "High resolution (0.001 mm)" View toggle refines the visible window (≤ 10 mm) for display only; status bar shows the spacing. |
 | L7 simple planners, thread data provenance | done (existing) | P1b engine comparison still open. |
 | L8 unchecked vs impossible | done (existing) | RAPID_UNCHECKED warns; confirmed interference refuses. Back-bored shoulder withdrawal check open. |
@@ -43,12 +43,12 @@ not started. No machine qualification is implied by any of this.
 | G3 stock band | done (existing) | |
 | G4 one material history | done | GUI uses the planner's published incoming/outgoing sections; fallback re-sweep uses the same `swept_moves`. |
 | G5 missing services | done (existing) | Acknowledgment invalidation on evidence change open. |
-| W1-Q1 shared edge model | partial | End edge in the cutter; trailing edge side now from Q. Usable-edge check for X-roughing stepover open. |
-| W1-Q2 holder during facing | partial | Trailing holder done; ordered contact evaluation open. |
+| W1-Q1 shared edge model | proposed default, in code | Usable end edge from tool facts / insert designation (`tools/edges.py`), shared by cutter and planner; X stepover checked. See below. |
+| W1-Q2 holder during facing | proposed default, in code | Ordered holder contact replaces the centroid heuristic. See below. |
 | W1-Q3 finish side | done (existing) | |
-| W1-Q4 roughing limits | open | Protected / permitted / travel regions. |
-| W1-Q5 cleanup default | open | |
-| W1-Q6 comp off overcut | open | |
+| W1-Q4 roughing limits | proposed default, in code | Region ends protected/open with extend/trim; inaccessible excess reported separately. See below. |
+| W1-Q5 cleanup default | proposed default, in code | Continuous on, remaining-only mode, redundancy offer. See below. |
+| W1-Q6 comp off overcut | proposed default, in code | Swept-edge overcut/excess per element replaces the 0.415 × nr bound. See below. |
 | W1-Q9 face grooves, corners | partial | Plunge-only blades no longer get automatic diagonal chamfers (groove top chamfers and parting back chamfer): `CHAMFER_RESIDUAL` with Change tool / Cleanup / Accept / Allow diagonal. Accessibility highlighting open. |
 
 ## Follow-up round (PR 2 comment 7819264822)
@@ -60,3 +60,18 @@ not started. No machine qualification is implied by any of this.
 | Thread side | done | An `id` thread feature is internal without a separate `internal` param (found while building the ID fixtures). |
 | Qualification policy | done | `docs/build/qualification.md`, `convlathe/qualification.py`. |
 | Q0 on import | done | Tool-table `orientation` is None only when the Q word is absent; explicit Q0 is kept (no tip shift). Round-trip test table -> project -> catalog JSON -> project for Q0 and missing Q. |
+
+## Open items settled with proposed defaults (2026-12-17, for Jacob and Codex to confirm)
+
+Each default is in code with a light test (`tests/planners/test_open_items.py`).
+None of them qualifies anything on the machine. Change any of them by
+replying on the PR or in `agent-sync/codex-lathe.md`.
+
+| Item | Proposed default | Where |
+|---|---|---|
+| W1-Q1 usable edge | The usable end edge comes from, in order: the tool's `extra["end_edge"]`/`end_angle` (tool fact); the ISO insert designation (shape letter + IC code, e.g. `CNMG120408`, `CNMG432`) with mounting entering angle `extra["kappa"]` (default 95°), usable = half the edge length minus the nose radius, end angle = 180 − κ − ε; else 3 mm at 3° marked **assumed**. The cutter and the planner use the same model. X-roughing axial step is limited to the usable edge (`STEPOVER_LIMITED`, INFO). With a derived (not assumed) edge the rib bookkeeping for rapids uses the end edge too (duplicate bookkeeping retired); with an assumed edge rapids are still planned against nose-only material. | `tools/edges.py`, `material/cutter.py`, `planners/rough.py` |
+| W1-Q2 ordered holder contact | On a cutting move the holder is first tested against the material as it was. If it meets any, the move is replayed in one-column sub-steps over just those columns, cutting first and then testing the holder at the same sub-step, so each holder corner is judged where it is (leading or trailing). The centroid "trailing" heuristic is gone. Assumed holder contacts stay advisory. Tests: shallow face (no holder contact), a holder whose centroid trails but whose corner leads (reported along the whole move), ID shoulder skim. | `material/section.py` |
+| W1-Q4 roughing limits | Region = chain Z extent, moved by `extend_front`/`extend_back` (mm, negative trims). Each end is `front_end`/`back_end` = `auto` (= protected) or `open`. Protected: material beyond is never cut, air beyond is travel space. Open: stock beyond may be removed down to the profile level at that end. The nose reference may pass an end when the swept nose respects protected material (protection is in the envelope). Unknown space is never taken as a clear entry: rapids through it stay `RAPID_UNCHECKED` (L8). Inaccessible excess is reported as `INACCESSIBLE_STOCK` (INFO) with Z range, location and max excess beyond the intended leave, actions Highlight / Change tool / Create cleanup; stats `inaccessible`. Feature geometry is never modified. | `planners/rough.py` |
+| W1-Q5 cleanup default | `cleanup` = `continuous` (default, also `true`): one envelope pass over the residual span. `remaining`: one pass per disjoint residual region (widened by the nose), linked by the normal lifted links. `off`/`false`: pure staircase. An empty cleanup pass is skipped. When a later finish on the same features has `passes > 1`, `allowance > 0` or `semi`, `CLEANUP_REDUNDANT` (INFO) offers Skip cleanup. Radial and axial leaves stay independent. | `planners/rough.py` |
+| W1-Q6 comp off | The imaginary tip follows the profile; moves stay the physical nose-centre path. For each profile element (straight, taper, blend) the swept nose edge is compared with the target: `COMP_OFF_OVERCUT` (WARNING) and `COMP_OFF_EXCESS` (INFO) give the maximum and its location. Excess that a compensated path leaves too (inside-corner nose fillet) is subtracted; samples within a nose radius of the chain ends are skipped. Blends tighter than 2 × nose radius and tools with a centre tip (Q0/Q9) are marked uncertain. The 0.415 × nr bound is removed. On a 1:2 taper with a 0.8 mm nose the reported excess matches nr(cos θ + sin θ − 1) = 0.273 mm. | `planners/finish.py` |
+| L4 multi-start | Starts are defined by phase at a common Z datum (the work front or thread front, whichever is further out, `stats["phase_datum_z"]`), realized as k × pitch displacement. Every synchronized pass of every start is checked: phase = displacement, entry after compound shift outside the work (`SYNC_DISPLACEMENT_IN_WORK` refuses), entry ≥ the distance to reach thread speed (`SYNC_SHORT_ENTRY`), the final pass reaches the thread end (`START_SHORT_SPAN`), and total synchronized travel within the Z travel span (`START_TRAVEL`). Taper follows each pass's own start Z. Until G33 is qualified, multi-start output carries `MULTISTART_UNQUALIFIED` (WARNING); automatic G76 for more than one start needs both G33 and G76 qualified (G33 first). | `threads/sync.py`, `planners/thread.py` |

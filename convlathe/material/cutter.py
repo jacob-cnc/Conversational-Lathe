@@ -15,7 +15,9 @@ Components are disks or convex polygons. Optional per-tool overrides live in
 ``ProjectTool.extra``:
 
     "edge_length": mm of insert body beyond the nose centre (default 12.7)
-    "end_edge", "end_angle": trailing end edge of turning tools (3 mm, 3 deg)
+    "end_edge", "end_angle": trailing end edge of turning tools; when absent it
+              is derived from the insert designation and "kappa"
+              (tools/edges.py), else 3 mm at 3 deg (assumed)
     "holder": {"z0": .., "z1": .., "r0": .., "r1": ..}   relative to the nose
               centre, r measured outward for OD tools and inward for ID tools
     "ref_corner": "back" | "front"   which blade corner the plan's nose
@@ -145,8 +147,10 @@ def _end_edge(tool, nr, L, sgn, extra) -> Component:
     """Trailing end (minor) edge: runs from the bottom of the nose away from
     the cutting direction, rising at the end-cutting-edge angle. It is what
     clears the slab between radial (X) roughing layers (W1-Q1)."""
-    E = float(extra.get("end_edge", DEFAULT_END_EDGE))
-    ang = math.radians(float(extra.get("end_angle", DEFAULT_END_ANGLE)))
+    from ..tools.edges import end_edge       # one usable-edge model for planning and removal
+    em = end_edge(tool)
+    E = em.usable
+    ang = math.radians(em.angle)
     # the edge trails opposite the tip's Z sign, from Q (L3: no hand logic)
     tz = tool.tip_dir()[0] if hasattr(tool, "tip_dir") else -1.0
     trail = -1.0 if tz > 0 else 1.0

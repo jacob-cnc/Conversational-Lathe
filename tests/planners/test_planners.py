@@ -100,7 +100,8 @@ def test_narrow_recess_reported_as_residual():
     v = OD[:-1] + [{"z": -40, "d": 40}, {"z": -40, "d": 36}, {"z": -41, "d": 36},
                    {"z": -41, "d": 40}, {"z": -50, "d": 40}]
     res, _ = run(job(v), Operation("r", "rough_turn", tool_id="t1", feature_ids=["f1"], params={"doc": 1.5}))
-    assert any(f.code == "RESIDUAL_STOCK" for f in res.findings)
+    f = next(f for f in res.findings if f.code == "INACCESSIBLE_STOCK")
+    assert f.inputs["max_excess"] > 0.5 and "create cleanup" in f.actions and f.location
 
 
 def test_rough_id_needs_pilot_and_bores_with_one():

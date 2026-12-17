@@ -6,6 +6,16 @@ displaced k x pitch ahead of the work at the common Z datum (equal usable
 extent; no shift of the designed thread boundaries). Tapered threads (NPT)
 and ``native: False`` use explicit G33 passes with K corrected for the taper.
 
+Multi-start (L4): starts are defined by phase at a common Z datum and
+realized by index-relative displacement, which is accepted subject to proof.
+Every pass of every start is checked (threads.sync.check_starts). Until G33
+is qualified on the target, multi-start output carries
+``MULTISTART_UNQUALIFIED``; automatic G76 for more than one start needs both
+G33 and G76 qualified (G33 first, then G76 equivalence).
+
+Tapered threads (NPT)
+and ``native: False`` use explicit G33 passes with K corrected for the taper.
+
 Thread moves are given at the tool point (``ref="tip"``): the form centre at
 the cutting tip, which is how threading tools are touched off.
 """
@@ -19,7 +29,7 @@ from ..model.document import Operation
 from ..plan.moves import Move, MoveKind, OpResult, Purpose
 from ..threads.g76 import g76_motion
 from ..threads import thread_data as td
-from ..threads.sync import check_sync, path_k, start_offsets, start_phases
+from ..threads.sync import check_starts, check_sync, path_k, start_offsets, start_phases
 from ..units import MM_PER_IN
 from ..validation.findings import Finding, Severity
 from .base import PlanContext, Planner, register
@@ -151,6 +161,8 @@ class ThreadPlanner(Planner):
             use_g76 = False
         else:
             use_g76 = taper == 0 and (prof.qualified("g76") if hasattr(prof, "qualified") else prof.can("g76"))
+            if use_g76 and t["starts"] > 1 and hasattr(prof, "qualified") and not prof.qualified("g33"):
+                use_g76 = False        # L4: G33 multi-start is proven before G76 equivalence
         if native is True and taper:
             res.findings.append(Finding("THREAD_NATIVE_TAPER", Severity.INFO,
                                         "G76 E/L do not define a body taper; using explicit G33 passes",
@@ -191,6 +203,29 @@ class ThreadPlanner(Planner):
                 zs = z0 + approach + off
                 moves += self._passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, dr_dz, k)
         res.moves = moves
+        # L4: per-pass multi-start checks at the common Z datum
+        z_work = z0
+        mat = getattr(ctx, "material", None)
+        if mat is not None and hasattr(mat, "z_front"):
+            zf = mat.z_front()
+            if zf is not None:
+                z_work = max(z_work, zf) if z1 < z0 else min(z_work, zf)
+        zl = getattr(prof, "z_limits_mm", None)
+        for c in check_starts(moves, z_work, z1, sync.accel_distance, t["pitch"], t["starts"],
+                              (zl[1] - zl[0]) if zl else None):
+            if c["code"] == "SYNC_SHORT_ENTRY" and t["starts"] == 1 and approach < sync.accel_distance:
+                continue                     # already reported for the approach
+            res.findings.append(Finding(c["code"], Severity(c["severity"]), c["message"], op_id=op.id,
+                                        inputs=c["inputs"],
+                                        actions=["lengthen approach"] if "ENTRY" in c["code"] else []))
+        if t["starts"] > 1 and not (hasattr(prof, "qualified") and prof.qualified("g33")):
+            res.findings.append(Finding(
+                "MULTISTART_UNQUALIFIED", Severity.WARNING,
+                f"{t['starts']}-start thread by index-relative displacement (k x pitch at Z{z_work:.3f}): "
+                "phase is not yet proven on this target. Qualify G33 multi-start first.",
+                op_id=op.id, inputs={"phases": start_phases(t["starts"]),
+                                     "offsets": start_offsets(t["pitch"], t["starts"])}))
+        res.stats["phase_datum_z"] = z_work
         res.start = moves[0].end if moves else None
         # L5: the operation ends where its last motion ends (G76: cycle endpoint)
         res.end = moves[-1].end if moves else None
