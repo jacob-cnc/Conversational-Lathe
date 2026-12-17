@@ -132,9 +132,11 @@ class Finish(Planner):
             worst_e = max([d["max_excess"] for d in dev] + [0.0])
             unc = any(d["uncertain"] for d in dev)
             res.findings.append(info(op, "COMP_OFF", "Compensation off: the imaginary tip follows the profile. "
-                                     f"Predicted overcut up to {worst_o:.3f} mm and excess up to {worst_e:.3f} mm "
-                                     "from the swept nose edge" + (" (some estimates uncertain)" if unc else "")
-                                     + ".", inputs={"elements": dev}))
+                                     f"Total predicted overcut up to {worst_o:.3f} mm and excess up to "
+                                     f"{worst_e:.3f} mm against the intended geometry"
+                                     + (" (some estimates uncertain)" if unc else "") + ".",
+                                     inputs={"elements": dev,
+                                             "diagnostics": "comp_off_* = share caused by compensation Off"}))
             for d in dev:
                 tag = " (estimate uncertain)" if d["uncertain"] else ""
                 if d["max_overcut"] > DEV_TOL:
@@ -264,9 +266,11 @@ def comp_off_deviation(target: Chain, centre: Chain, nr: float, air: float, tool
     than about two nose radii, which are marked uncertain, as is any
     estimate for a tool whose tip has no corner direction (Q0/Q9).
 
-    ``reference`` is the compensated nose-centre path: excess it leaves too
-    (a nose fillet in an inside corner) is not caused by compensation Off and
-    is subtracted. Samples within a nose radius of the chain ends are skipped
+    W1-Q6 (Jacob, PR 13 round): ``max_overcut``/``max_excess`` are the TOTAL
+    predicted deviation against the intended geometry; nothing shared is
+    subtracted. ``reference`` (the compensated nose-centre path) only feeds
+    the diagnostic ``comp_off_excess``/``comp_off_overcut``: the part of the
+    deviation attributable to switching compensation off. Samples within a nose radius of the chain ends are skipped
     (lead moves, not the profile, finish there)."""
     rsegs = None
     if reference is not None and len(reference):
@@ -290,6 +294,7 @@ def comp_off_deviation(target: Chain, centre: Chain, nr: float, air: float, tool
         L = seg.length
         n = max(2, int(math.ceil(L / 0.05)))
         best_o, best_e = (0.0, seg.point_at(0.5)), (0.0, seg.point_at(0.5))
+        diag_o = diag_e = 0.0
         for k in range(1, n):            # interior samples: corners belong to the blend
             P = seg.point_at(k / n)
             if min(math.hypot(P[0] - q[0], P[1] - q[1]) for q in ends) < nr:
@@ -301,10 +306,13 @@ def comp_off_deviation(target: Chain, centre: Chain, nr: float, air: float, tool
                 e = d - nr
             else:
                 e = -(d + nr)
-            if rsegs is not None and e > 0:
+            if rsegs is not None:
                 dr_, Cr = _nearest(P, rsegs)
                 e_ref = dr_ - nr if dot(sub(Cr, P), nv) >= 0 else -(dr_ + nr)
-                e = max(0.0, e - max(e_ref, 0.0))
+                if e > 0:
+                    diag_e = max(diag_e, e - max(e_ref, 0.0))
+                else:
+                    diag_o = max(diag_o, -e - max(-e_ref, 0.0))
             if e < -best_o[0]:
                 best_o = (-e, P)
             if e > best_e[0]:
@@ -315,7 +323,10 @@ def comp_off_deviation(target: Chain, centre: Chain, nr: float, air: float, tool
                     "overcut_at": [round(best_o[1][0], 4), round(best_o[1][1], 4)],
                     "max_excess": round(best_e[0], 4),
                     "excess_at": [round(best_e[1][0], 4), round(best_e[1][1], 4)],
-                    "uncertain": bool(uncertain or centre_tip)})
+                    "uncertain": bool(uncertain or centre_tip),
+                    # diagnostics only: the share caused by compensation Off
+                    "comp_off_overcut": round(max(diag_o, 0.0), 4) if rsegs is not None else None,
+                    "comp_off_excess": round(max(diag_e, 0.0), 4) if rsegs is not None else None})
     return out
 
 

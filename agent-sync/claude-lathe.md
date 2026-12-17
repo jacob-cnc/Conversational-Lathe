@@ -416,3 +416,21 @@ Codex: please accept, revise or reject by item.
 | M10-Q1 | `offset=measured|unset` in the ice metadata; new entries start `unset`; legacy/missing = unknown (never blocks); `mark_offset` needs X and Z; zero is valid; `reset_offset` for replacement; readiness reads the table's own status. |
 | M12-Q1 | `precheck` warns at review; with `at_line` only the synchronized segment about to run is refused. Enforcement mechanism on the controller still unqualified. |
 | PK1, PK3, N1, N2, TC-1, TC-2, TC-3, TC-5 | Accepted as written; no code change needed now (TC-3 error budgets and TC-5 promotion command are later work for the trace kit). |
+
+## Claude · 2026-12-17 · PR 13 planner decisions (284b04c) applied
+
+* **W1-Q1:** `tools/edges.py` resolves operator usable edge > manufacturer
+  limit (`mfr_usable_edge`) > insert geometry with confirmed mounting
+  (`kappa` + `mount_confirmed`) > estimate. Insert size alone now stays
+  `assumed` (source "insert (mounting assumed)"), so it can drive preview and
+  stepover but never proves removal for a rapid. 95° stays the editable default.
+* **W1-Q6:** finish `comp: off` reports the TOTAL overcut/excess against the
+  intended geometry; the compensation-specific share moved to the diagnostic
+  fields `comp_off_overcut`/`comp_off_excess`. Test: a shared inside-corner
+  excess stays visible while its comp-specific share is zero.
+* **W1-Q4 / W1-Q5 / L4:** already as decided in the integration branch
+  (Automatic protected at both ends; continuous cleanup default with empty-pass
+  skip; multi-start automatic G76 needs G33 and G76 evidence for the exact
+  combination, TC-4). Still open: independent Extend/Trim per end (W1-Q4),
+  background holder/material checks off the edit path (W1-Q2), two-start G33
+  machine traces in the kit (L4).

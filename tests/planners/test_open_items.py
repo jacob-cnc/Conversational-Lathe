@@ -26,7 +26,13 @@ def codes(res):
 def test_end_edge_from_insert_and_default():
     t = ProjectTool("a", 1, insert="CNMG120408", nose_radius=0.8)
     em = end_edge(t)
-    assert not em.assumed and abs(em.usable - (6.0 - 0.8)) < 1e-9 and abs(em.angle - 5.0) < 1e-9
+    # insert size alone: geometry derived, but mounting not confirmed -> assumed (W1-Q1)
+    assert em.assumed and abs(em.usable - (6.0 - 0.8)) < 1e-9 and abs(em.angle - 5.0) < 1e-9
+    conf = end_edge(ProjectTool("a2", 1, insert="CNMG120408", nose_radius=0.8,
+                                extra={"kappa": 95, "mount_confirmed": True}))
+    assert not conf.assumed and conf.source == "insert+mounting"
+    mfr = end_edge(ProjectTool("a3", 1, insert="CNMG120408", nose_radius=0.8, extra={"mfr_usable_edge": 4.0}))
+    assert not mfr.assumed and mfr.source == "manufacturer" and mfr.usable == 4.0
     assert end_edge(ProjectTool("b", 2, insert="CNMG432", nose_radius=0.8)).usable > 5
     d = end_edge(ProjectTool("c", 3, nose_radius=0.8))
     assert d.assumed and d.usable == 3.0
@@ -178,3 +184,13 @@ def test_multistart_entry_inside_work_refused():
     j, op = _thread_job(2, approach=0.2)          # compound shift pulls the entry into the work
     res, _ = run(j, op)
     assert "SYNC_DISPLACEMENT_IN_WORK" in codes(res)
+
+
+def test_comp_off_total_deviation_keeps_shared_excess():
+    """W1-Q6: the main value is the total; a shared excess (inside-corner nose
+    fillet left by both paths) stays visible while the comp-specific share is 0."""
+    v = [{"z": 0, "d": 30}, {"z": -20, "d": 30}, {"z": -20, "d": 40}, {"z": -50, "d": 40}]
+    res, _ = run(job(v), Operation("f", "finish", tool_id="t1", feature_ids=["f1"], params={"comp": "off"}))
+    els = res.stats["comp_off"]
+    shared = [e for e in els if e["max_excess"] > 0.05 and (e["comp_off_excess"] or 0.0) < 0.01]
+    assert shared, els
