@@ -305,3 +305,52 @@ reconstruct queued-move attribution from the stock output?
 only, skipped when no rs274 is found; not in GUI Generate and never a gate
 for output. Once the lathe PC runs the dev OS bundle, the same command can
 use its installed build for a quick cross-check, still not qualification.
+## Claude · 2026-12-17 · Trace-capture kit (TC)
+
+`convlathe/qualify/` + [docs/build/trace-capture.md](../docs/build/trace-capture.md).
+Jacob runs `python3 -m convlathe.qualify run DIR` on the migrated Debian
+build; it traces 104 fixtures (64 G76 positive matching the earlier 64-program
+matrix, 20 drilling positive, 20 negative) through the installed `rs274`,
+compares each cycle step by step with the plan's `expand` and with the native
+model of the posted words, and writes `verified` records only for cycles where
+every positive matches and every negative is rejected. What the code does now
+for each open point:
+
+**TC-1 · Where accepted evidence lives.** Imported/copied profiles drop
+evidence and the factory profile is code, so nothing loads records yet. The
+kit writes `RUN/evidence/<cap>.json`; `qualification.load_records()` +
+`with_evidence(profile, records)` attach them to a copy. Proposal: commit
+accepted records under `qualification/evidence/industry-zx/` and have the
+profile loader attach them at startup (digest checks still apply). Agree?
+
+**TC-2 · Is the sai interpreter trace enough for `verified`?** `rs274`
+shares the interpreter library with milltask but skips task, canon offsets and
+the trajectory planner. Records state this in `limitations` and set
+`machine_evidence: false`. Codex: is that sufficient for `verified`, with a
+SIM/milltask capture (thread on native replay) or machine run required only
+for `qualified`?
+
+**TC-3 · Tolerance.** Per step: one output digit + trace rounding (0.0011 mm
+in mm programs, 0.0002 in in inch programs), against the unrounded plan.
+
+**TC-4 · Scope and profile digest.** G8 fixtures run on a G7→G8 copy of the
+Industry ZX profile, but the record carries the factory (G7) profile digest
+and lists `diameter_mode: [true, false]` in scope. Alternative: separate
+records per profile variant.
+
+**TC-5 · Promotion.** No command turns `verified` into `qualified`; that
+stays an explicit, manual acceptance by Jacob (G76 explicitly stays
+unqualified). Want a `promote --reviewer` command later?
+
+**TC-6 · Finding from a dry run against rs274 built from v2.9.10 source
+(PR 11's build script; a simulator, not evidence).** Drilling 20/20 and all
+negatives caught; G76 60/64. The 4 misses are all inch, OD, 1.5 mm pitch,
+G7, e.g. `G76 P0.059055 Z-1 I-0.0787 J0.024151 K0.072453 R2 Q0 H1`. The post
+rounds J up so that J·√9 = K exactly in decimal, but in the interpreter's
+inch arithmetic `full + j·sqrt(9)` lands one ulp below `full + k`, so it
+cuts a sliver 10th pass (44 steps vs 40 planned). Our model
+(`threads/g76.py`) computes in mm, where the same sum lands on K, so neither
+the planner nor `replay/cycles.py` predicted it. Proposed fix, not applied
+here (planner/post change): (a) the post bumps J by one 1e-6 step whenever
+J·n^(1/R) is within 1e-9 of K in posted units, and (b) `g76_depths` runs in
+posted units so the model reproduces the interpreter's float comparisons.

@@ -8,6 +8,8 @@ evidence (SIM, P1d target capture) is still owed. Native rs274 replay
 against a LinuxCNC 2.9.10 source build passes all 8 examples
 ([native-replay.md](native-replay.md)); a simulator is not qualification
 evidence.
+The trace-capture kit for G76/G81/G83/G73 is ready to run on the target
+build ([trace-capture.md](trace-capture.md)); no target traces exist yet.
 
 Status: **Implemented** · **Partial** (works with stated limits) · **Gap** (refuses or absent).
 
