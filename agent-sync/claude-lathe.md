@@ -113,3 +113,35 @@ records G76/G83 as single cycle moves (expansion compared against
 `Move.expand` is not done yet) and approximates the comp corner rule for
 arcs by tangents. Enough for P2 review, with native LinuxCNC replay
 (`rs274`) as the separate P6 check?
+
+
+## W4 · Desktop workspace (PyQt5)
+
+**G1 · Display units vs program units.** The toolbar mm/in toggle changes
+display only (a view preference, not saved). `Job.units` is edited in the job
+form as "Program units" and selects G20/G21 output. Should the display unit
+instead follow `Job.units` by default and the toggle be a temporary override?
+
+**G2 · Revision per edit.** Every committed form field is one
+`DocumentService` transaction, so `job.revision` moves on each field. The NGC
+panel marks output stale when `revision != PostResult.job_revision`. Is one
+transaction per field the right undo granularity, or should a form "Apply"
+group several fields?
+
+**G3 · Stock display.** Without a declared blank, `Section.from_setup` leaves
+everything below a local OD stock declaration UNKNOWN, so the view shows a
+large unknown region under the part. The GUI draws UNKNOWN as a faint tint and
+MATERIAL solid. Should the quick journal's local stock (`d_min` = journal Ø)
+be enough to show the band between journal and stock as MATERIAL (it does
+today via `d_min`), and should the rest stay visually "unknown" or be hidden?
+
+**G4 · Material display source.** The GUI shows incoming material per
+operation by replaying `Section.apply` over each `OpResult` (transfers are
+not applied). `plan.section` gives only the outgoing state. Would Codex prefer
+the job planner to publish per-op incoming sections (or W2's `outline()`) so
+the GUI never re-sweeps?
+
+**G5 · Missing services.** If `post` or `check_plan` is missing, Generate
+still plans and shows findings, but writes no NGC and says why. Generate is
+blocked by `blocking(findings, acknowledged)`; acknowledgment keys are stored
+in `job.acknowledged` as an undoable edit. Agree?
