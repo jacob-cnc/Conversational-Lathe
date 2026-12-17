@@ -12,6 +12,8 @@ feature. Op params: ``strategy`` plunge|progressive|staggered, ``step``
 (default: blade flat width), ``peck`` (0 = continuous), ``retract``
 full|chip_break, ``leave_wall``, ``leave_floor``, ``finish`` (bool),
 ``feed``, ``rpm``. Lateral cuts are used only when ``tool.lateral``.
+A ``profile`` or the trapezoid shorthand (``wall_angle``, ``floor_corner``,
+``top_corner``) makes it a profile groove (G05, ``profile_groove.py``).
 """
 
 from __future__ import annotations
@@ -119,6 +121,9 @@ class Groove(Planner):
             res.findings.append(refuse(op, "TOOL_SIDE", f"T{tool.number} is an internal tool."))
             return res
         bl = Blade(tool)
+        from .profile_groove import is_profile_groove, plan_profile_groove
+        if is_profile_groove(g):
+            return plan_profile_groove(op, ctx, tool, feat, res, bl, side, _top_r)
         width = float(g["width"])
         ref = g.get("ref_edge", "front")
         zr = float(g["z_ref"])
