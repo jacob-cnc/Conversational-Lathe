@@ -1,0 +1,219 @@
+"""Job planner (architecture A5, Q9, Q13; J1).
+
+Resolves the job in execution order: incoming material -> operation planner
+-> transfers -> material update -> next. Supplies everything the operation
+planners must not: first-tool setup, offset activation before dependent
+motion, manual tool changes only between adjacent enabled toolpaths with
+different T numbers, transfers between operations and the final park.
+Every move gets a stable ``move_id``.
+"""
+
+from __future__ import annotations
+
+from typing import List, Optional, Tuple
+
+from ..model.document import Job, Operation, ProjectTool
+from ..planners import get_planner, PlanContext
+from ..profiles import MachineProfile, get_profile
+from ..validation.findings import Finding, Severity
+from .moves import Move, MoveKind, OpResult, Plan, Purpose
+
+Pt = Tuple[float, float]
+
+EVENT_TYPES = {"event", "quick_moves"}   # do not need a tool change of their own
+
+
+def _load_planners() -> None:
+    # Import side effects register planners. Missing modules are tolerated so
+    # the job planner works while workstreams land.
+    import importlib
+    import pkgutil
+    from .. import planners as pkg
+    for m in pkgutil.iter_modules(pkg.__path__):
+        if m.name != "base":
+            try:
+                importlib.import_module(f"{pkg.__name__}.{m.name}")
+            except Exception as exc:  # pragma: no cover - surfaced as finding later
+                _LOAD_ERRORS[m.name] = repr(exc)
+
+
+_LOAD_ERRORS: dict = {}
+
+
+def _pose(d: Optional[dict], fallback: dict) -> Pt:
+    d = d or fallback
+    return (float(d["z"]), float(d["d"]) / 2.0)
+
+
+def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -> Plan:
+    _load_planners()
+    profile = profile or get_profile(job.machine)
+    plan = Plan(job_revision=job.revision)
+    for name, err in _LOAD_ERRORS.items():
+        plan.findings.append(Finding("PLANNER_IMPORT", Severity.WARNING,
+                                     f"planner module {name} failed to load: {err}"))
+    if section is None:
+        try:
+            from ..material.section import Section
+            section = Section.from_setup(job)
+        except Exception as exc:  # pragma: no cover
+            plan.findings.append(Finding("MATERIAL_UNAVAILABLE", Severity.WARNING, str(exc)))
+            section = None
+
+    start = _pose(job.setup.start_pose, profile.defaults["start"])
+    park = _pose(job.setup.park, profile.defaults["park"])
+    pos: Pt = start
+    pos_internal = False
+    current_tool: Optional[ProjectTool] = None
+    first_setup_done = False
+    out: List[Move] = []
+
+    for op in job.operations:
+        if not op.enabled:
+            continue
+        tool = job.tool(op.tool_id) if op.tool_id else None
+        planner = get_planner(op.type)
+        if planner is None:
+            plan.findings.append(Finding("UNIMPLEMENTED", Severity.REFUSE,
+                                         f"{op.name or op.type}: no planner for operation type {op.type!r}",
+                                         op_id=op.id))
+            continue
+        if op.type not in EVENT_TYPES and tool is None:
+            plan.findings.append(Finding("NO_TOOL", Severity.REFUSE,
+                                         f"{op.name or op.type}: no tool assigned", op_id=op.id,
+                                         actions=["assign tool"]))
+            continue
+        ctx = PlanContext(job=job, profile=profile, material=section.copy() if section else None,
+                          tool=tool or current_tool, extra={"pos": pos})
+        try:
+            res: OpResult = planner.plan(op, ctx)
+        except Exception as exc:
+            plan.findings.append(Finding("PLANNER_ERROR", Severity.REFUSE,
+                                         f"{op.name or op.type}: planner failed: {exc!r}", op_id=op.id))
+            continue
+        for f in res.findings:
+            if getattr(f, "op_id", None) is None:
+                f.op_id = op.id
+        plan.findings.extend(res.findings)
+        motion = [m for m in res.moves if m.is_motion() or m.kind is MoveKind.CYCLE]
+        if not res.moves:
+            plan.ops.append(res)
+            continue
+
+        local: List[Move] = []
+        # ---- tool setup / change (Q9, J1) -------------------------------
+        if tool is not None and (current_tool is None or tool.number != current_tool.number):
+            if motion:
+                if current_tool is not None:
+                    local += _transfer(pos, park, pos_internal, False, section, profile, Purpose.TOOL_CHANGE)
+                    pos, pos_internal = park, False
+                    plan.tool_changes += 1
+                    local.append(Move(MoveKind.EVENT, purpose=Purpose.TOOL_CHANGE,
+                                      event={"type": "tool_change", "tool": tool.number,
+                                             "description": tool.description, "previous": current_tool.number}))
+                else:
+                    local.append(Move(MoveKind.EVENT, purpose=Purpose.SETUP,
+                                      event={"type": "first_tool", "tool": tool.number,
+                                             "description": tool.description}))
+                    first_setup_done = True
+                current_tool = tool
+        if res.spindle:
+            local.append(Move(MoveKind.EVENT, purpose=Purpose.EVENT,
+                              event={"type": "spindle", **res.spindle}))
+        # ---- transfer to the op's first pose -------------------------------
+        first = res.start or next((m.end for m in res.moves if m.is_motion() and m.end), None)
+        op_internal = bool(tool and tool.internal) or bool(op.params.get("side") == "id")
+        if first is not None and motion:
+            local += _transfer(pos, first, pos_internal, op_internal, section, profile, Purpose.TRANSFER)
+        local += res.moves
+        last = res.end or next((m.end for m in reversed(res.moves) if m.is_motion() and m.end), None)
+        if last is not None:
+            pos, pos_internal = last, op_internal
+        for m in local:
+            if m.op_id is None:
+                m.op_id = op.id
+        if section is not None and motion:
+            try:
+                section.apply([m for m in local if m.is_motion()], current_tool)
+            except Exception as exc:  # pragma: no cover
+                plan.findings.append(Finding("MATERIAL_UPDATE", Severity.WARNING, repr(exc), op_id=op.id))
+        out += local
+        plan.ops.append(res)
+
+    if out:
+        out += _transfer(pos, park, pos_internal, False, section, profile, Purpose.PARK)
+    # stable move ids
+    counters: dict = {}
+    for m in out:
+        key = m.op_id or "job"
+        counters[key] = counters.get(key, 0) + 1
+        m.move_id = f"{key}:{counters[key]}"
+    plan.moves = out
+    plan.section = section  # final predicted material, for display and checks
+    if not first_setup_done and any(m.is_motion() for m in out):
+        plan.findings.append(Finding("NO_FIRST_TOOL", Severity.REFUSE,
+                                     "motion without a confirmed first tool"))
+    try:
+        from ..validation.checks import check_plan  # W2
+        plan.findings += check_plan(plan, job, profile, section)
+    except ImportError:
+        pass
+    return plan
+
+
+def _safe_radius(section, profile, *rs) -> float:
+    clear = float(profile.defaults.get("clear_radial_mm", 1.0))
+    r = max(rs)
+    if section is not None:
+        top = None
+        for z0, z1, ivs in section.bands():
+            for a, b, s in ivs:
+                if s.value == "material":
+                    top = b if top is None else max(top, b)
+        if top is not None:
+            r = max(r, top + clear)
+    return r
+
+
+def _front_z(section, profile) -> Optional[float]:
+    if section is None:
+        return None
+    front = None
+    for z0, z1, ivs in section.bands():
+        if any(s.value == "material" for _, _, s in ivs):
+            front = z1 if front is None else max(front, z1)
+    return front
+
+
+def _transfer(a: Pt, b: Pt, a_int: bool, b_int: bool, section, profile, purpose: Purpose) -> List[Move]:
+    """Rapid route between two poses that stays clear of known material.
+
+    OD: lift to a safe radius, traverse Z, drop. ID: withdraw along Z out of
+    the bore mouth first, and enter along Z last. Unknown material is not
+    treated as clear: the material checks flag any rapid crossing it.
+    """
+    if abs(a[0] - b[0]) < 1e-9 and abs(a[1] - b[1]) < 1e-9:
+        return []
+    clear_ax = float(profile.defaults.get("clear_axial_mm", 1.0))
+    front = _front_z(section, profile)
+    z_out = max(a[0], b[0]) if front is None else max(front + clear_ax, a[0] if not a_int else -1e9,
+                                                       b[0] if not b_int else -1e9)
+    moves: List[Move] = []
+
+    def rapid(p):
+        moves.append(Move(MoveKind.RAPID, p, purpose=purpose, removes=False))
+
+    if a_int:
+        rapid((z_out, a[1]))                    # leave the bore along Z
+        a = (z_out, a[1])
+    if b_int:
+        rapid((z_out, b[1]))                    # radial at the mouth
+        rapid(b)                                # enter along Z
+        return moves
+    r_safe = _safe_radius(section, profile, a[1], b[1])
+    if a[1] < r_safe - 1e-9:
+        rapid((a[0], r_safe))
+    rapid((b[0], r_safe))
+    if b[1] < r_safe - 1e-9:
+        rapid(b)
+    return moves
