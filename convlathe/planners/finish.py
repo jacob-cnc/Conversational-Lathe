@@ -132,11 +132,25 @@ class Finish(Planner):
             t1 = path.segs[-1].tangent_at_end()
             p_in = add(path.start, mul(t0, -lead_in))
             p_out = add(path.end, mul(t1, lead_out))
-            # approach: clear radius, then over the lead-in point, then onto it
+            if side == "od":                      # never lead past the axis
+                p_in = (p_in[0], max(p_in[1], 0.0))
+                p_out = (p_out[0], max(p_out[1], 0.0))
+            sgn = 1.0 if side == "od" else -1.0
+            # A path that starts by climbing a face (moving away from the part
+            # radially) is approached along Z from the front, not by dropping
+            # down the face it is about to cut; that would also reverse the
+            # direction inside a controller-compensated span.
+            axial = sgn * t0[1] > 0.5
+            pur = Purpose.LINK if k else Purpose.APPROACH
             if k == 0:
                 mb.rapid(z_out, r_safe, Purpose.APPROACH)
-            mb.rapid(p_in[0], r_safe, Purpose.LINK if k else Purpose.APPROACH)
-            mb.rapid(p_in[0], p_in[1], Purpose.LINK if k else Purpose.APPROACH)
+            if axial:
+                mb.rapid(z_out, r_safe, pur)
+                mb.rapid(z_out, p_in[1], pur)
+                mb.rapid(p_in[0], p_in[1], pur)
+            else:
+                mb.rapid(p_in[0], r_safe, pur)
+                mb.rapid(p_in[0], p_in[1], pur)
             mb.feed(path.start[0], path.start[1], feed, Purpose.ENTRY)
             for s in path.segs:
                 if isinstance(s, Arc):
