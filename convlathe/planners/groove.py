@@ -22,6 +22,7 @@ from typing import List
 from ..plan.moves import OpResult, Purpose
 from ._common import (Frame, MoveBuilder, clearances, defaults, finish_result, info, p, pf,
                       refuse, spindle_for, tool_for, warn)
+from ..validation.findings import Finding, Severity
 from .base import Planner, register
 
 
@@ -214,7 +215,18 @@ class Groove(Planner):
             mb.feed(zf_lo, u_fin, ffeed, Purpose.CUT)
             mb.feed(mid, u_fin, ffeed, Purpose.CUT)
             mb.rapid(mid, u_start + clr_r, Purpose.EXIT)
-        if top_ch > 1e-9:
+        diag_ok = lateral or bool(p(op, "chamfer_diagonal", False))
+        if top_ch > 1e-9 and not diag_ok:
+            # W1-Q9: no automatic diagonal moves with a plunge-only blade; the
+            # requested chamfer stays in the geometry as a reported residual
+            res.findings.append(Finding(
+                "CHAMFER_RESIDUAL", Severity.WARNING,
+                f"T{tool.number} is plunge-only, so the {top_ch:g} mm top chamfers are not cut and "
+                "remain as residual material.", op_id=op.id,
+                location=(z_hi, r_top), feature_id=feat.id,
+                actions=["Change tool (lateral-rated blade or turning tool)", "Create cleanup operation",
+                         "Accept residual", "Allow diagonal blade move (chamfer_diagonal)"]))
+        if top_ch > 1e-9 and diag_ok:
             # Edge preparation (Q17): 45 deg chamfers on both top edges, cut by
             # the blade corner on that side. The groove is already open, so
             # each chamfer is a short combined Z/X feed into air plus the edge.
@@ -241,7 +253,7 @@ class Groove(Planner):
             mb.rapid(refb(zb1), u_start + clr_r, Purpose.EXIT)
             if not lateral:
                 res.findings.append(info(op, "CHAMFER_LATERAL", f"T{tool.number} cuts the {top_ch:g} mm edge "
-                                         "chamfers with a light combined move; check the blade allows it."))
+                                         "chamfers with a light combined move, as requested."))
         res.stats.update({"plunges": len(order), "strategy": strategy, "z_lo": z_lo, "z_hi": z_hi,
                           "leave_wall": lw, "leave_floor": lf, "finish": want_finish})
         return finish_result(res, mb)
@@ -338,6 +350,14 @@ class Part(Planner):
         mb = MoveBuilder(fr, op.id, "computer")
         r_start = r_top + bl.nr
         mb.rapid(zc, r_start + clr_r, Purpose.APPROACH)
+        if ch > 0 and not (tool.lateral or p(op, "chamfer_diagonal", False)):
+            res.findings.append(Finding(
+                "CHAMFER_RESIDUAL", Severity.WARNING,
+                f"T{tool.number} is plunge-only, so the {ch:g} mm back-edge chamfer is not cut and "
+                "remains on the part.", op_id=op.id, location=(zc, r_start),
+                actions=["Change tool", "Create cleanup operation", "Accept residual",
+                         "Allow diagonal blade move (chamfer_diagonal)"]))
+            ch = 0.0
         if ch > 0:
             # pre-groove a little deeper than the chamfer, then cut the chamfer
             # with the blade's +Z corner moving diagonally onto the part edge
@@ -349,7 +369,7 @@ class Part(Planner):
             mb.rapid(zc, r_start + clr_r, Purpose.LINK)
             if not tool.lateral:
                 res.findings.append(info(op, "CHAMFER_DIAGONAL", "The chamfer is cut with a diagonal "
-                                         "blade move; confirm the blade allows it."))
+                                         "blade move, as requested."))
         mb.new_pass()
         r_red = float(rd) / 2.0 + bl.nr if rd else None
         segments = []

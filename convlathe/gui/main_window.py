@@ -47,6 +47,7 @@ class MainWindow(QMainWindow):
         self.settings = settings or QSettings(APP_ORG, APP_NAME)
         self.doc = Document(self)
         self.units = Units.MM
+        self.units_override: Optional[Units] = None   # G1: toolbar = temporary display override
         self.result: Optional[api.GenerateResult] = None
         self.result_rev = -1
         self.post_rev = -1
@@ -183,8 +184,9 @@ class MainWindow(QMainWindow):
         self.unit_actions = {}
         for u in (Units.MM, Units.INCH):
             a = QAction(u.value, self, checkable=True)
-            a.setToolTip("Display units (does not change the job)")
-            a.triggered.connect(lambda _=False, u=u: self.set_units(u))
+            a.setToolTip("Temporary display units (follows the program units by default; "
+                          "does not change the job)")
+            a.triggered.connect(lambda _=False, u=u: self.override_units(u))
             grp.addAction(a)
             vm.addAction(a)
             tb.addAction(a)
@@ -250,12 +252,21 @@ class MainWindow(QMainWindow):
         self.tree.populate(job, keep=self.sel)
         self.form.show_item(*self.sel)
         self.view.job = job
+        want = self.units_override or job.units      # G1: follow program units
+        if want != self.units:
+            self.set_units(want)
         self.ngc.mark_stale(self.post_rev >= 0 and self.post_rev != job.revision)
         self._preview_timer.start()
 
     def _update_title(self) -> None:
         name = self.doc.path.name if self.doc.path else "Untitled"
         self.setWindowTitle(f"{name}{' *' if self.doc.dirty else ''} — Conversational Lathe")
+
+    def override_units(self, units: Units) -> None:
+        """Toolbar choice: a temporary display override; choosing the program
+        units again returns to following them (G1)."""
+        self.units_override = None if units == self.doc.job.units else units
+        self.set_units(units)
 
     def set_units(self, units: Units) -> None:
         self.units = units
@@ -563,6 +574,7 @@ class MainWindow(QMainWindow):
 
     def _reset_after_load(self) -> None:
         self.sel = ("job", None)
+        self.units_override = None
         self.result, self.post_rev = None, -1
         self.ngc.set_result(None)
         self.view._fitted = False
