@@ -496,3 +496,14 @@ Codex: is 3 mm the right default chuck clearance for Industry?
   drilling 20/20 + 8/8. Worst G76 words → trace 0.00127 mm (= half a printer
   digit in inch), plan → words 0.00166 mm. Separate from the 96-block offline
   result.
+
+## Claude · 2026-12-17 · W1-Q4 chuck clearance ruling applied
+
+Per Jacob (PR 2 comment 7823517310): Industry ZX `chuck_clear_mm` = 0.125 in
+(3.175 mm), operation override `chuck_clearance`. An Open back end uses an
+explicit `open_limit_back` as is; otherwise only an operator-defined
+`chuck_face_z` (operation or setup) gives the limit, face + allowance. The
+stock/blank/held_z fallback is removed, so a blank alone no longer bounds an
+Open back end (`OPEN_UNBOUNDED`, actions: set a back limit, set the chuck face,
+protect the end). Protected ends need no chuck entry. The allowance is a
+machining boundary, not a collision-clearance claim.

@@ -38,9 +38,12 @@ independent settings:
   alone never authorizes cutting it. Open: stock beyond the end may be
   removed down to the profile level at that end, but only up to the
   established machining limit: ``open_limit_<end>`` (a Z) when given, else
-  the known end of the material (front) or the held face plus a chuck
-  clearance (back: ``held_z`` + ``chuck_clearance``, default 3 mm or the
-  profile's ``chuck_clear_mm``). Either is further bounded by the machine
+  the known end of the material (front) or, at the back, the chuck face
+  only when the operator defines it (``chuck_face_z`` on the operation or
+  setup) plus ``chuck_clearance`` (profile ``chuck_clear_mm``, Industry
+  0.125 in). Stock, blank, held side and held_z never establish the chuck
+  face. The allowance is a machining boundary, not a collision-clearance
+  claim. Either is further bounded by the machine
   profile's Z limits. An open end with no established limit is refused
   (``OPEN_UNBOUNDED``).
 
@@ -157,11 +160,15 @@ class RoughTurn(Planner):
                 continue
             lim = _open_limit(op, ctx, end)
             if lim is None:
-                res.findings.append(refuse(op, "OPEN_UNBOUNDED", f"The {end} end is Open but no machining limit "
-                                           f"is established beyond it (no material end"
-                                           + (" or held face" if end == "back" else "")
-                                           + f"). Set open_limit_{end} or declare the stock.",
-                                           actions=[f"set open_limit_{end}", "declare a blank", "protect the end"]))
+                if end == "back":
+                    msg = ("The back end is Open but no machining limit is established beyond it. "
+                           "Set a back machining limit (or the chuck face Z), or protect the end.")
+                    acts = ["set open_limit_back", "set chuck_face_z", "protect the end"]
+                else:
+                    msg = ("The front end is Open but no machining limit is established beyond it "
+                           "(no material end). Set open_limit_front or protect the end.")
+                    acts = ["set open_limit_front", "declare the stock", "protect the end"]
+                res.findings.append(refuse(op, "OPEN_UNBOUNDED", msg, actions=acts))
                 return res
             if (end == "front" and lim <= z_front) or (end == "back" and lim >= z_back):
                 ends[end] = "protected"       # nothing beyond the end inside the limit
@@ -477,10 +484,14 @@ def _end_mode(v) -> str:
     return "open" if v == "open" else "protected"   # Automatic = protected
 
 
+CHUCK_CLEAR_MM = 0.125 * 25.4   # boundary allowance only; no collision-clearance claim
+
+
 def _open_limit(op, ctx, end) -> Optional[float]:
     """Established machining limit beyond an open end: an explicit
-    ``open_limit_<end>``, else the known material end (front) or the held
-    face (back). None when nothing is established."""
+    ``open_limit_<end>`` (used as is), else the known material end (front)
+    or the operator-defined chuck face + allowance (back). None when nothing
+    is established."""
     lim = None
     v = p(op, f"open_limit_{end}")
     if v is not None:
@@ -491,15 +502,20 @@ def _open_limit(op, ctx, end) -> Optional[float]:
     setup = ctx.job.setup
     mat = ctx.material
     if lim is None and end == "back":
-        held = getattr(mat, "held_z", None) if mat is not None else None
-        if held is None and str(getattr(setup, "held_side", "chuck")) == "chuck":
-            zs = [(setup.blank or {}).get("z_back")] + [st.get("z_back") for st in setup.stock]
-            zs = [float(z) for z in zs if z is not None]
-            held = min(zs) if zs else None
-        if held is None:
+        # Jacob, PR 2 comment 7823517310: only an operator-defined chuck face
+        # establishes the back limit (face + allowance, chuck toward -Z).
+        # Stock, blank, held side and held_z never imply it.
+        face = p(op, "chuck_face_z")
+        if face is None:
+            face = (getattr(setup, "extra", None) or {}).get("chuck_face_z")
+        if face is None:
             return None
-        clear = pf(op, "chuck_clearance", defaults(ctx).get("chuck_clear_mm", 3.0))
-        lim = held + clear
+        try:
+            face = float(face)
+        except (TypeError, ValueError):
+            return None
+        clear = pf(op, "chuck_clearance", defaults(ctx).get("chuck_clear_mm", CHUCK_CLEAR_MM))
+        lim = face + clear
     elif lim is None:
         if mat is not None and hasattr(mat, "z_front") and mat.z_front() is not None:
             lim = float(mat.z_front())

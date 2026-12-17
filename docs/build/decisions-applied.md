@@ -46,7 +46,7 @@ not started. No machine qualification is implied by any of this.
 | W1-Q1 shared edge model | proposed default, in code | Usable end edge from tool facts / insert designation (`tools/edges.py`), shared by cutter and planner; X stepover checked. See below. |
 | W1-Q2 holder during facing | proposed default, in code | Ordered holder contact replaces the centroid heuristic. See below. |
 | W1-Q3 finish side | done (existing) | |
-| W1-Q4 roughing limits | done (approved) | Automatic protected at both ends; independent Open, Extend and Trim per end; Open bounded by material end / held face + chuck clearance and the profile Z limits. See "W1-Q4 Extend and Trim" below. |
+| W1-Q4 roughing limits | done (approved) | Automatic protected at both ends; independent Open, Extend and Trim per end; Open bounded by an explicit limit, the material end (front) or an operator-set chuck face + 0.125 in (back), and the profile Z limits. See "W1-Q4 Extend and Trim" below. |
 | W1-Q5 cleanup default | proposed default, in code | Continuous on, remaining-only mode, redundancy offer. See below. |
 | W1-Q6 comp off overcut | proposed default, in code | Swept-edge overcut/excess per element replaces the 0.415 × nr bound. See below. |
 | W1-Q9 face grooves, corners | partial | Plunge-only blades no longer get automatic diagonal chamfers (groove top chamfers and parting back chamfer): `CHAMFER_RESIDUAL` with Change tool / Cleanup / Accept / Allow diagonal. Accessibility highlighting open. |
@@ -90,7 +90,7 @@ machining limits.
 | `front_trim`, `back_trim` | mm ≥ 0, moves that end inward. May be combined with Extend; net = extend − trim. Both reported in `stats["bounds"]`. |
 | `extend_front`, `extend_back` | Legacy signed fields, still accepted: positive adds to Extend, negative to Trim. |
 | `front_end`, `back_end` | `auto` (= protected) or `open`. |
-| Open limit | `open_limit_<end>` if given, else the known material front (front) or `held_z` + `chuck_clearance` (back; default 3 mm or profile `chuck_clear_mm`), then clamped to the profile's `z_limits_mm`. No established limit → `OPEN_UNBOUNDED` (refuse). A limit not beyond the end → treated as protected (`OPEN_NOTHING_BEYOND`). |
+| Open limit | `open_limit_<end>` if given (used directly, no second allowance). Else front: the known material front. Else back: only an operator-defined chuck face (`chuck_face_z` on the operation, or `setup.extra["chuck_face_z"]`) + `chuck_clearance` (profile `chuck_clear_mm`, Industry 0.125 in = 3.175 mm, operation override). Stock, blank, held side and `held_z` never establish the chuck face (Jacob, PR 2 comment 7823517310). Then clamped to the profile's `z_limits_mm`. No established limit → `OPEN_UNBOUNDED` (refuse; actions: set a back limit, set the chuck face, protect the end). A limit not beyond the end → treated as protected (`OPEN_NOTHING_BEYOND`). Protected ends need no chuck entry. The allowance is a machining boundary only, not a collision-clearance claim. |
 | Extended region | The profile level at the chain end continues into the extension (before, an extension past the chain had no floor). |
 
-Tests: `test_independent_extend_and_trim_per_end`, `test_open_back_bounded_by_held_face_and_clearance`, plus the earlier open-front and legacy trim tests.
+Tests: `test_independent_extend_and_trim_per_end`, `test_open_back_needs_operator_chuck_face`, plus the earlier open-front and legacy trim tests.

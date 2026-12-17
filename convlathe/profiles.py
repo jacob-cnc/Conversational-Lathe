@@ -110,6 +110,7 @@ INDUSTRY_ZX = MachineProfile(
     defaults={
         "comp_rough": "computer", "comp_finish": "auto",
         "clear_radial_mm": 1.0, "clear_axial_mm": 1.0,
+        "chuck_clear_mm": 0.125 * IN,     # W1-Q4: boundary allowance from an operator-set chuck face
         "park": {"z": 2.0 * IN, "d": 4.0 * IN},
         "start": {"z": 2.0 * IN, "d": 4.0 * IN},
         "rapid_feed_mm_min": 0.75 * IN * 60,

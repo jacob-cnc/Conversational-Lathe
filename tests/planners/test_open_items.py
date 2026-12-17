@@ -127,15 +127,26 @@ def test_independent_extend_and_trim_per_end():
     assert legacy.stats["bounds"]["front"]["trim"] == 0.5
 
 
-def test_open_back_bounded_by_held_face_and_clearance():
+def test_open_back_needs_operator_chuck_face():
     v = [{"z": 0, "d": 30}, {"z": -30, "d": 30}]
     j = job(v, blank={"d_outer": 44, "d_inner": 0, "z_front": 0.5, "z_back": -40})
+    # A blank alone never establishes the chuck face (no stock-derived fallback).
+    assert "OPEN_UNBOUNDED" in codes(_rough(j, back_end="open"))
+    j.setup.extra["chuck_face_z"] = -40.0
     r = _rough(j, back_end="open", chuck_clearance=4.0)
     assert r.stats["bounds"]["back"]["open_limit"] == -36.0
     deepest = min(m.end[0] for m in r.moves if m.end and m.end[1] < 21.5)
-    assert deepest > -36.0                                 # never into the chuck clearance
+    assert deepest > -36.0                                 # never into the allowance
+    r = _rough(j, back_end="open")                         # Industry default 0.125 in
+    assert abs(r.stats["bounds"]["back"]["open_limit"] - (-40.0 + 3.175)) < 1e-9
+    r = _rough(j, back_end="open", open_limit_back=-38.0)  # explicit limit used as is
+    assert r.stats["bounds"]["back"]["open_limit"] == -38.0
+    r = _rough(j, back_end="open", chuck_face_z=-39.0, chuck_clearance=1.0)  # op override
+    assert r.stats["bounds"]["back"]["open_limit"] == -38.0
+    j.setup.extra.pop("chuck_face_z")
     j.setup.blank, j.setup.stock = None, []
     assert "OPEN_UNBOUNDED" in codes(_rough(j, back_end="open", stock_d=44))
+    assert "OPEN_UNBOUNDED" not in codes(_rough(j))         # protected needs no chuck entry
 
 
 # ---- W1-Q5 cleanup modes -------------------------------------------------------
