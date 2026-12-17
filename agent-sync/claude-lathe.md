@@ -230,6 +230,82 @@ qualification stays unchanged (no evidence records). Next evidence step is
 native interpreter traces on the Debian 2.9.x build for G76 (OD/ID, 0°/29.5°,
 G7, mm/in) and the drilling cycles, recorded per `docs/build/qualification.md`.
 
+## Claude · 2026-12-17 · Install packaging (branch `claude/project-thread-b9k4ax`)
+
+Scope: `pyproject.toml`, `packaging/`, `docs/install.md`, new
+`convlathe/environment.py` + `convlathe doctor` / `--version` in the CLI.
+No planner, post or GUI behaviour changes.
+
+* **PK1 · Controller install shape.** Per-user venv on `/usr/bin/python3` with
+  `--system-site-packages`; PyQt5 from apt (`python3-pyqt5`), never pip, so
+  LinuxCNC's `linuxcnc` module and Debian's Qt stay the ones in use. pip runs
+  `--no-deps --no-index`. Debian 12 and 13 mark the system Python externally managed
+  (PEP 668), which is why the old `pip install --user` draft no longer works.
+  Any objection to the venv rather than a `.deb`?
+* **PK2 · Runtime inventory.** `convlathe doctor --json` (interpreter, PyQt5/Qt,
+  linuxcnc version, package version and git revision) is proposed as the
+  environment block of qualification evidence records. Should
+  `qualification.new_record` embed it automatically?
+* **PK3 · Windows interpreter.** Installer prefers 3.13, accepts 3.11/3.12 and
+  reports them as unqualified in `doctor`. GUI launcher is a gui-script (no
+  console window).
+
+## Claude · 2026-12-17 21:30 UTC · G05 profile grooves, M10 readiness, M12 messages
+
+Scope (branch `claude/project-thread-qpe1hi`, PR into the integration
+branch): `convlathe/planners/profile_groove.py`, `convlathe/controller/`,
+tests, status rows G05/M10/M12. Industry-CAM-Engine is not touched; the GUI
+wiring is a later, coordinated change. Assumptions, open for Codex and Jacob:
+
+**G05-Q1 · Unreachable profile.** When no position of the blade reaches part
+of the profile (a 2 mm floor with a 3 mm blade), the operation is refused and
+offers reachable partial work; `accept_partial` plans it with a warning.
+Plunge-only blades plunge to size and report the stepped residual (measured
+radially). Agree that refusal, not a warning, is the default?
+
+**M10-Q1 · Setup records.** Readiness blocks on a required tool missing from
+the table or with a setup record of `unset`; zero offsets never block, and an
+unknown record does not block. Where should the Industry GUI keep "measured
+vs unset"? Proposal: an `ice` comment field `offset=measured|unset` written by
+touch-off. Restart also blocks when the known loaded tool differs from the
+tool the program expects at the restart line. OK to block there?
+
+**M12-Q1 · Signals.** `diagnose` expects `spindle.0.speed-in`,
+`spindle.0.index-enable`, `joint.N.f-errored`/`f-error`, the motion line and
+native error text. Which can the Industry GUI sample at what rate? Precheck
+blocks Cycle Start on excess demand at the measured RPM. Also: the factory
+profile has X acceleration 3.0 in/s²; the 2026-11-10 INI snapshot in
+Industry-CAM-Engine CLAUDE.md says X axis 10 in/s². Which is right?
+
+**Integration answer to the M12-Q1 acceleration question:** `industry-cam.ini`
+at Industry-CAM-Engine ff97050 has `[JOINT_0]` and `[AXIS_X]`
+`MAX_ACCELERATION = 3.0`, so the profile's 3.0 in/s² is right. The 10 in/s² in
+that repo's CLAUDE.md table is a stale 2026-11-10 snapshot (it says the INI is
+the source of truth). Re-check against the live INI before qualification.
+## Claude · 2026-12-17 · Native rs274 replay (simulator)
+
+`convlathe/replay/native.py` runs posted NGC through LinuxCNC 2.9.10's own
+rs274 (source build, `tools/native/build_rs274.sh`) and compares it with
+the plan and with our replay. All 8 examples pass in three variants
+(explicit; native G76/G83 in mm; in inch). Details and numbers:
+`docs/build/native-replay.md`. Simulator results are **not** qualification
+evidence.
+
+Changed: `replay/interp.py` G41/G42 lead-in now ends perpendicular to its
+own direction (2.9.10 `convert_straight_comp1`); it was 0.31 mm off at the
+bead examples' lead-in.
+
+**N1 · `#LINE` patch.** The stock SAI printer attributes moves queued under
+G41/G42 to the next line, so the native path patches `saicanon.cc` to print
+the true line (the interpreter is untouched). A packaged rs274 falls back to
+N labels. Codex: acceptable for a development check, or should we instead
+reconstruct queued-move attribution from the stock output?
+
+**N2 · Where native replay runs.** Proposed: tests and `convlathe native`
+only, skipped when no rs274 is found; not in GUI Generate and never a gate
+for output. Once the lathe PC runs the dev OS bundle, the same command can
+use its installed build for a quick cross-check, still not qualification.
+
 ## Claude · 2026-12-17 · Trace-capture kit (TC)
 
 `convlathe/qualify/` + [docs/build/trace-capture.md](../docs/build/trace-capture.md).

@@ -72,8 +72,63 @@ def cmd_sheet(a):
     return 0
 
 
+def cmd_doctor(a):
+    from . import environment as env
+    inv = env.inventory()
+    bad = env.problems(inv, need_gui=not a.headless)
+    if a.json:
+        print(json.dumps({"inventory": inv, "problems": bad, "notes": env.notes(inv)}, indent=2))
+    else:
+        print(env.format_inventory(inv))
+        for n in env.notes(inv):
+            print(f"note: {n}")
+        for b in bad:
+            print(f"PROBLEM: {b}")
+        print("ok" if not bad else f"{len(bad)} problem(s)")
+    return 1 if bad else 0
+
+def cmd_native(a):
+    """Replay through LinuxCNC's own interpreter (rs274) and compare."""
+    from .replay.native import check_job
+    rc = 0
+    for path in a.jobs:
+        job = io.load(path)
+        if a.native_cycles:
+            for op in job.operations:
+                if op.type in ("thread", "drill"):
+                    op.params["native"] = True
+                    op.params.pop("chip_break", None)
+        rep = check_job(job, units=a.units, rs274=a.rs274, ini=a.ini)
+        s = rep.summary()
+        if not rep.native.available:
+            print(f"{path}: {'; '.join(rep.native.problems)}", file=sys.stderr)
+            return 3
+        p, o = s["plan_vs_native"], s["ours_vs_native"]
+        print(f"{'OK  ' if rep.ok else 'FAIL'} {path} [{s['units']}]: {s['native_motions']} native moves; "
+              f"plan {p['checked']} checked, {len(p['mismatches'])} mismatches, max {p['max_error_mm']:.4f} mm; "
+              f"our replay {o['lines']} lines, {len(o['diffs'])} diffs")
+        for prob in s["problems"]:
+            print(f"     problem: {prob}")
+        for m in p["mismatches"][:a.show]:
+            print(f"     plan line {m['line']} {m['move_id']}: planned {m['planned']} native {m['replayed']}")
+        for d in o["diffs"][:a.show]:
+            print(f"     replay line {d['line']} {d['what']}: ours {d['ours']} native {d['native']}")
+        if a.json:
+            import os
+            out = a.json if len(a.jobs) == 1 else os.path.join(a.json, os.path.basename(path).rsplit(".", 1)[0] + ".native.json")
+            if len(a.jobs) > 1:
+                os.makedirs(a.json, exist_ok=True)
+            with open(out, "w", encoding="utf-8") as fh:
+                json.dump(s, fh, indent=1, default=str)
+        rc = rc or (0 if rep.ok else 1)
+    print("(simulator replay: not qualification evidence)")
+    return rc
+
+
 def main(argv=None):
+    from . import __version__
     ap = argparse.ArgumentParser(prog="convlathe", description="Conversational Lathe (headless)")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("plan", help="plan a job and list findings")
     p.add_argument("job")
@@ -98,6 +153,20 @@ def main(argv=None):
     p.add_argument("job")
     p.add_argument("-o", "--output")
     p.set_defaults(fn=cmd_sheet)
+    p = sub.add_parser("doctor", help="check this install and print runtime versions")
+    p.add_argument("--json", action="store_true", help="machine-readable output for evidence records")
+    p.add_argument("--headless", action="store_true", help="do not require PyQt5")
+    p.set_defaults(fn=cmd_doctor)
+
+    p = sub.add_parser("native", help="replay posted NGC through LinuxCNC's rs274 and compare")
+    p.add_argument("jobs", nargs="+")
+    p.add_argument("--units", choices=["mm", "in"])
+    p.add_argument("--native-cycles", action="store_true", help="request native G76/G8x for threads and drilling")
+    p.add_argument("--rs274", help="rs274 binary (default: $CONVLATHE_RS274, then PATH)")
+    p.add_argument("--ini", help="controller INI to use instead of the generated lathe INI")
+    p.add_argument("--json", help="write the summary here (a folder when several jobs)")
+    p.add_argument("--show", type=int, default=5, help="differences to print per job")
+    p.set_defaults(fn=cmd_native)
     a = ap.parse_args(argv)
     return a.fn(a)
 

@@ -4,9 +4,12 @@ Integration branch `claude/project-thread-nzq8j0` ([PR 2](https://github.com/jac
 Testing is intentionally light (46 pytest cases). **Nothing here is
 software-qualified against LinuxCNC or machine-verified.** "Implemented" means
 the code plans, posts and self-replays the case; the matrix's qualification
-evidence (native rs274 replay, SIM, P1d target capture) is still owed.
+evidence (SIM, P1d target capture) is still owed. Native rs274 replay
+against a LinuxCNC 2.9.10 source build passes all 8 examples
+([native-replay.md](native-replay.md)); a simulator is not qualification
+evidence.
 The trace-capture kit for G76/G81/G83/G73 is ready to run on the target
-build ([trace-capture.md](trace-capture.md)); no traces exist yet.
+build ([trace-capture.md](trace-capture.md)); no target traces exist yet.
 
 Status: **Implemented** · **Partial** (works with stated limits) · **Gap** (refuses or absent).
 
@@ -39,7 +42,7 @@ Status: **Implemented** · **Partial** (works with stated limits) · **Gap** (re
 | G01–G02 OD/ID groove | Implemented | Plunge, progressive, staggered, pecks, wall/floor leave, lateral finish, top-edge chamfers |
 | G03 Face groove | Implemented | First-cut diameter range check (`extra["first_cut_d"]`) |
 | G04 Relief/undercut | Partial | As grooves; dependency on a later thread not modelled |
-| G05 Profile groove | Gap | Rectangular only |
+| G05 Profile groove | Implemented | `profile` vertices (arcs, breaks, any chain) or trapezoid shorthand (`wall_angle`, `floor_corner`, `top_corner`). Exact blade-outline envelope; lateral-rated blades follow the profile, plunge-only blades go to size with stepped residual reported. Unreachable profile refused with partial work offered (`accept_partial`) |
 | G06–G07 Parting | Implemented | Datums, web, separation event and pause, detached body tracking |
 | S01–S04 Threads | Implemented | Vendored Industry thread data; G76 with pass-equivalence check |
 | S05 Tapered NPT | Implemented | Explicit G33, K = lead·√(1+(Δr/Δz)²) at 6 decimals |
@@ -59,9 +62,9 @@ Status: **Implemented** · **Partial** (works with stated limits) · **Gap** (re
 | M07 Library requests | Implemented (mock) | `integration.protocol.MockController`; real controller handler is lathe-GUI work |
 | M08 Controller review | Partial | Unit analysis of external NGC (`review.units`); no controller UI |
 | M09 Tool comments | Implemented | `CAM_TOOL_V1` write, parse, compare; advisory only |
-| M10 Setup readiness | Gap | Controller-side |
+| M10 Setup readiness | Implemented (library) | `convlathe.controller.readiness`: required tools from executable T/M6, M61, G43 H only; missing table entry or an `unset` setup record blocks, zero never does; restart checks the expected loaded tool. Not yet wired into the lathe GUI (M10-Q1) |
 | M11 Setup sheet, catalog | Implemented | HTML sheet (`convlathe sheet`), offline catalog without offsets |
-| M12 Spindle diagnostics | Partial | CAM-side Z/X rate and entry-distance warnings; controller messages owed |
+| M12 Spindle diagnostics | Partial | CAM-side warnings plus `convlathe.controller.spindle`: measured-RPM precheck per G33/G76 segment (limiting axis, highest usable RPM, short entry) and fault diagnosis (excess demand, tracking loss, missing index, stopped spindle, speed drop) with native errors kept. Signals and GUI wiring open (M12-Q1); SIM/P1d evidence owed |
 
 ## Cross-cutting
 
@@ -73,5 +76,6 @@ Status: **Implemented** · **Partial** (works with stated limits) · **Gap** (re
 * Desktop: PyQt5 workspace (tree, section, forms, findings, NGC with line sync,
   playback, quick journal). Offscreen smoke tests only.
 * Known limits: controller compensation falls back to computer with a
-  warning at cusp-like corners; no native `rs274` replay yet (L-W3.6);
+  warning at cusp-like corners; native `rs274` replay runs in a simulator
+  build only (`docs/build/native-replay.md`, not qualification evidence);
   holder geometry assumed unless given.
