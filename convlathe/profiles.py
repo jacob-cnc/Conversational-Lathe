@@ -1,0 +1,99 @@
+"""Machine profiles (architecture A10, Q3).
+
+The factory Industry ZX profile records facts from
+jacob-cnc/Industry-CAM-Engine industry-cam.ini @ ff97050. It is protected:
+user profiles are copies. Verification status lives per capability so a
+copied file cannot confer earned verification.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+from typing import Any, Dict, Optional
+
+from .units import Units
+
+
+@dataclass
+class MachineProfile:
+    id: str
+    name: str
+    base_units: Units
+    diameter_mode: bool = True              # G7
+    x_limits_mm: tuple = (-0.05 * 25.4 * 2, 5.95 * 25.4 * 2)  # diameter
+    z_limits_mm: tuple = (-5.0 * 25.4, 5.0 * 25.4)
+    max_vel_mm_s: Dict[str, float] = field(default_factory=dict)   # axis -> mm/s
+    max_acc_mm_s2: Dict[str, float] = field(default_factory=dict)
+    spindle: Dict[str, Any] = field(default_factory=dict)
+    capabilities: Dict[str, Any] = field(default_factory=dict)
+    defaults: Dict[str, Any] = field(default_factory=dict)
+    orientation_map: Dict[str, int] = field(default_factory=dict)  # tool kind -> LinuxCNC Q
+    factory: bool = False
+
+    def copy_as(self, new_id: str, name: str) -> "MachineProfile":
+        p = copy.deepcopy(self)
+        p.id, p.name, p.factory = new_id, name, False
+        for cap in p.capabilities.values():
+            if isinstance(cap, dict):
+                cap["verified"] = False
+        return p
+
+    def can(self, capability: str) -> bool:
+        c = self.capabilities.get(capability)
+        if isinstance(c, dict):
+            return bool(c.get("available"))
+        return bool(c)
+
+
+IN = 25.4
+
+INDUSTRY_ZX = MachineProfile(
+    id="industry-zx",
+    name="Industry ZX (LinuxCNC, manual spindle)",
+    base_units=Units.INCH,
+    diameter_mode=True,
+    x_limits_mm=(-0.05 * IN, 5.95 * IN),     # joint 0 limits are on X as programmed (diameter mode not assumed)
+    z_limits_mm=(-5.0 * IN, 5.0 * IN),
+    max_vel_mm_s={"x": 1.8 * IN, "z": 0.75 * IN},
+    max_acc_mm_s2={"x": 3.0 * IN, "z": 2.0 * IN},
+    spindle={
+        "manual_speed": True,      # S does not set actual speed (B1)
+        "encoder": True,
+        "index": True,
+        "min_rpm": 50, "max_rpm": 3000,
+        "default_rpm": 500,
+    },
+    capabilities={
+        "css": {"available": False, "reason": "manual spindle speed (B1)"},
+        "g33": {"available": True, "verified": False},
+        "g76": {"available": True, "verified": False},
+        "g83": {"available": True, "verified": False},
+        "g33_1_tapping": {"available": False, "reason": "no spindle reversal control"},
+        "control_comp": {"available": True, "verified": False},
+        "feed_per_rev": {"available": True, "verified": False},
+        "tool_change": "manual",
+    },
+    defaults={
+        "comp_rough": "computer", "comp_finish": "control",
+        "clear_radial_mm": 1.0, "clear_axial_mm": 1.0,
+        "park": {"z": 2.0 * IN, "d": 4.0 * IN},
+        "start": {"z": 2.0 * IN, "d": 4.0 * IN},
+        "rapid_feed_mm_min": 0.75 * IN * 60,
+        "feed_mode": "per_rev",
+        "separation_pause": True,
+        "tool_comments": True,
+    },
+    orientation_map={"turn_od:right": 2, "turn_od:left": 1, "bore:right": 3, "bore:left": 4,
+                     "groove_od": 2, "part": 2, "groove_id": 3, "thread_od": 2, "thread_id": 3,
+                     "drill": 7, "groove_face": 2, "form": 2, "custom": 9},
+    factory=True,
+)
+
+PROFILES: Dict[str, MachineProfile] = {INDUSTRY_ZX.id: INDUSTRY_ZX}
+
+
+def get_profile(pid: str) -> MachineProfile:
+    if pid in PROFILES:
+        return PROFILES[pid]
+    raise KeyError(f"unknown machine profile {pid!r}")
