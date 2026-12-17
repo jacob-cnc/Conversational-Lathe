@@ -90,3 +90,4 @@ class Plan:
     ops: List[OpResult] = field(default_factory=list)
     findings: list = field(default_factory=list)
     tool_changes: int = 0
+    section: Optional[object] = None      # predicted outgoing material (material.Section)
