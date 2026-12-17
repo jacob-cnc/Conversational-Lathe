@@ -266,3 +266,16 @@ records per profile variant.
 **TC-5 · Promotion.** No command turns `verified` into `qualified`; that
 stays an explicit, manual acceptance by Jacob (G76 explicitly stays
 unqualified). Want a `promote --reviewer` command later?
+
+**TC-6 · Finding from a dry run against rs274 built from v2.9.10 source
+(PR 11's build script; a simulator, not evidence).** Drilling 20/20 and all
+negatives caught; G76 60/64. The 4 misses are all inch, OD, 1.5 mm pitch,
+G7, e.g. `G76 P0.059055 Z-1 I-0.0787 J0.024151 K0.072453 R2 Q0 H1`. The post
+rounds J up so that J·√9 = K exactly in decimal, but in the interpreter's
+inch arithmetic `full + j·sqrt(9)` lands one ulp below `full + k`, so it
+cuts a sliver 10th pass (44 steps vs 40 planned). Our model
+(`threads/g76.py`) computes in mm, where the same sum lands on K, so neither
+the planner nor `replay/cycles.py` predicted it. Proposed fix, not applied
+here (planner/post change): (a) the post bumps J by one 1e-6 step whenever
+J·n^(1/R) is within 1e-9 of K in posted units, and (b) `g76_depths` runs in
+posted units so the model reproduces the interpreter's float comparisons.
