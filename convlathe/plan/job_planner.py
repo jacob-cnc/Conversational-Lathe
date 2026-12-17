@@ -57,7 +57,12 @@ def swept_moves(moves) -> list:
     return out
 
 
-def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -> Plan:
+def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None,
+             checks: bool = True) -> Plan:
+    """``checks=False`` is the interactive preview (W1-Q2): same toolpaths
+    and material removal, but no holder contact testing and no
+    ``check_plan``. The plan is marked ``checks_pending``; call
+    ``run_checks`` (in the background) and complete them before output."""
     _load_planners()
     profile = profile or get_profile(job.machine)
     plan = Plan(job_revision=job.revision)
@@ -73,6 +78,8 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
             section = None
 
     initial_section = section.copy() if section is not None else None  # check_plan replays from here
+    if section is not None and not checks:
+        section.check_holder = False
     start = _pose(job.setup.start_pose, profile.defaults["start"])
     park = _pose(job.setup.park, profile.defaults["park"])
     pos: Pt = start
@@ -179,12 +186,35 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
     if not first_setup_done and any(m.is_motion() for m in out):
         plan.findings.append(Finding("NO_FIRST_TOOL", Severity.REFUSE,
                                      "motion without a confirmed first tool"))
+    if not checks:
+        plan.checks_pending = True
+        if plan.section is not None:
+            plan.section.check_holder = True
+        for s in plan.incoming.values():
+            s.check_holder = True
+        return plan
+    plan.findings += run_checks(plan, job, profile, initial_section)
+    return plan
+
+
+def run_checks(plan: Plan, job: Job, profile: Optional[MachineProfile] = None, section=None,
+               cache=None) -> list:
+    """Detailed material and holder checks (W2 ``check_plan``) for a plan,
+    replayed from the pre-machining section. Safe to run on a worker thread
+    with a job snapshot: it reads the plan and works on its own section copy.
+    Returns the findings; does not modify the plan. ``cache`` is an optional
+    ``validation.checks.CheckCache`` reused across revisions."""
+    profile = profile or get_profile(job.machine)
     try:
         from ..validation.checks import check_plan  # W2
-        plan.findings += check_plan(plan, job, profile, initial_section)
     except ImportError:
-        pass
-    return plan
+        return []
+    if section is None:
+        from ..material.section import Section
+        section = Section.from_setup(job)
+    if cache is not None:
+        return check_plan(plan, job, profile, section, cache=cache)
+    return check_plan(plan, job, profile, section)
 
 
 def _safe_radius(section, profile, *rs) -> float:

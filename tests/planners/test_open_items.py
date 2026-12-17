@@ -26,7 +26,13 @@ def codes(res):
 def test_end_edge_from_insert_and_default():
     t = ProjectTool("a", 1, insert="CNMG120408", nose_radius=0.8)
     em = end_edge(t)
-    assert not em.assumed and abs(em.usable - (6.0 - 0.8)) < 1e-9 and abs(em.angle - 5.0) < 1e-9
+    # insert size alone: geometry derived, but mounting not confirmed -> assumed (W1-Q1)
+    assert em.assumed and abs(em.usable - (6.0 - 0.8)) < 1e-9 and abs(em.angle - 5.0) < 1e-9
+    conf = end_edge(ProjectTool("a2", 1, insert="CNMG120408", nose_radius=0.8,
+                                extra={"kappa": 95, "mount_confirmed": True}))
+    assert not conf.assumed and conf.source == "insert+mounting"
+    mfr = end_edge(ProjectTool("a3", 1, insert="CNMG120408", nose_radius=0.8, extra={"mfr_usable_edge": 4.0}))
+    assert not mfr.assumed and mfr.source == "manufacturer" and mfr.usable == 4.0
     assert end_edge(ProjectTool("b", 2, insert="CNMG432", nose_radius=0.8)).usable > 5
     d = end_edge(ProjectTool("c", 3, nose_radius=0.8))
     assert d.assumed and d.usable == 3.0
@@ -103,7 +109,33 @@ def test_open_front_end_removes_stock_past_the_region():
 def test_trim_and_inaccessible_excess():
     res, _ = run(job(), Operation("r", "rough_turn", tool_id="t1", feature_ids=["f1"],
                                   params={"doc": 1.5, "extend_back": -60}))
-    assert "REGION_EMPTY" in codes(res)
+    assert "REGION_EMPTY" in codes(res)                   # legacy signed field still trims
+
+
+def _rough(j, **prm):
+    return run(j, Operation("r", "rough_turn", tool_id="t1", feature_ids=["f1"], params=dict(doc=1.5, **prm)))[0]
+
+
+def test_independent_extend_and_trim_per_end():
+    r = _rough(job(), front_extend=2.0, front_trim=0.5, back_trim=10.0)
+    b = r.stats["bounds"]
+    assert b["front"]["extend"] == 2.0 and b["front"]["trim"] == 0.5 and abs(b["front"]["z"] - 1.5) < 1e-9
+    assert b["back"]["trim"] == 10.0 and abs(b["back"]["z"] - (-40.0)) < 1e-9
+    assert r.stats["region"] == [-40.0, 1.5]
+    assert "BOUNDARY_VALUE" in codes(_rough(job(), back_extend=-1.0))
+    legacy = _rough(job(), extend_front=-0.5)
+    assert legacy.stats["bounds"]["front"]["trim"] == 0.5
+
+
+def test_open_back_bounded_by_held_face_and_clearance():
+    v = [{"z": 0, "d": 30}, {"z": -30, "d": 30}]
+    j = job(v, blank={"d_outer": 44, "d_inner": 0, "z_front": 0.5, "z_back": -40})
+    r = _rough(j, back_end="open", chuck_clearance=4.0)
+    assert r.stats["bounds"]["back"]["open_limit"] == -36.0
+    deepest = min(m.end[0] for m in r.moves if m.end and m.end[1] < 21.5)
+    assert deepest > -36.0                                 # never into the chuck clearance
+    j.setup.blank, j.setup.stock = None, []
+    assert "OPEN_UNBOUNDED" in codes(_rough(j, back_end="open", stock_d=44))
 
 
 # ---- W1-Q5 cleanup modes -------------------------------------------------------
@@ -178,3 +210,13 @@ def test_multistart_entry_inside_work_refused():
     j, op = _thread_job(2, approach=0.2)          # compound shift pulls the entry into the work
     res, _ = run(j, op)
     assert "SYNC_DISPLACEMENT_IN_WORK" in codes(res)
+
+
+def test_comp_off_total_deviation_keeps_shared_excess():
+    """W1-Q6: the main value is the total; a shared excess (inside-corner nose
+    fillet left by both paths) stays visible while the comp-specific share is 0."""
+    v = [{"z": 0, "d": 30}, {"z": -20, "d": 30}, {"z": -20, "d": 40}, {"z": -50, "d": 40}]
+    res, _ = run(job(v), Operation("f", "finish", tool_id="t1", feature_ids=["f1"], params={"comp": "off"}))
+    els = res.stats["comp_off"]
+    shared = [e for e in els if e["max_excess"] > 0.05 and (e["comp_off_excess"] or 0.0) < 0.01]
+    assert shared, els

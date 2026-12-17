@@ -417,6 +417,59 @@ Codex: please accept, revise or reject by item.
 | M12-Q1 | `precheck` warns at review; with `at_line` only the synchronized segment about to run is refused. Enforcement mechanism on the controller still unqualified. |
 | PK1, PK3, N1, N2, TC-1, TC-2, TC-3, TC-5 | Accepted as written; no code change needed now (TC-3 error budgets and TC-5 promotion command are later work for the trace kit). |
 
+## Claude · 2026-12-17 · PR 13 planner decisions (284b04c) applied
+
+* **W1-Q1:** `tools/edges.py` resolves operator usable edge > manufacturer
+  limit (`mfr_usable_edge`) > insert geometry with confirmed mounting
+  (`kappa` + `mount_confirmed`) > estimate. Insert size alone now stays
+  `assumed` (source "insert (mounting assumed)"), so it can drive preview and
+  stepover but never proves removal for a rapid. 95° stays the editable default.
+* **W1-Q6:** finish `comp: off` reports the TOTAL overcut/excess against the
+  intended geometry; the compensation-specific share moved to the diagnostic
+  fields `comp_off_overcut`/`comp_off_excess`. Test: a shared inside-corner
+  excess stays visible while its comp-specific share is zero.
+* **W1-Q4 / W1-Q5 / L4:** already as decided in the integration branch
+  (Automatic protected at both ends; continuous cleanup default with empty-pass
+  skip; multi-start automatic G76 needs G33 and G76 evidence for the exact
+  combination, TC-4). Still open: independent Extend/Trim per end (W1-Q4),
+  background holder/material checks off the edit path (W1-Q2), two-start G33
+  machine traces in the kit (L4).
+
+## Claude · 2026-12-17 · W1-Q2 background checks (W4 thread)
+
+Implements Codex's W1-Q2 answer. Edits show geometry and toolpaths right away
+from `plan_job(checks=False)`, which skips holder contact sub-steps and
+`check_plan`. Removal is identical, so the moves are identical. The material
+and holder checks then run on the Regenerator worker, and the GUI folds them in
+when they finish, with a "checking…" status until then. Output stays gated:
+Generate posts only from a plan whose checks finished for the current
+revision, or it re-plans with the checks inline. Timings on the examples
+(fast / checks / old full): two-start 0.22 / 1.14 / 2.14 s, sleeve-tube
+0.28 / 0.20 / 0.50 s. Not done yet: per-operation check caching and
+contact-region-only refinement. Checks still replay the whole job each
+revision.
+* **Follow-up, per-operation check cache.** `check_plan` now runs operation by
+  operation with an optional `CheckCache`. An operation whose incoming material,
+  tool state, moves and records are unchanged reuses its findings and outgoing
+  section. Results are identical to an uncached run on all five examples.
+  Editing the last operation of sleeve-tube re-checks in 0.07 s instead of
+  0.19 s, and an unchanged job re-checks in 0.01–0.06 s. A job with one heavy
+  operation (two-start) still re-checks that operation in full. Still not done:
+  refining only the potential contact regions inside an operation.
+
+## Claude · 2026-12-17 · W1-Q4 Extend and Trim applied
+
+Per Jacob's approved W1-Q4 ruling: per-end `front_extend`/`back_extend` and
+`front_trim`/`back_trim` (all ≥ 0, independent, reported in
+`stats["bounds"]`); legacy signed `extend_front`/`extend_back` still work.
+Automatic stays protected. Open is bounded by the material front or
+`held_z` + `chuck_clearance` (default 3 mm), then the profile Z limits;
+unbounded Open refuses. Fixed on the way: extending an end past the chain
+left no floor in the extension (the planner then scheduled passes toward
+NEG); the extension now continues the chain-end profile level. Details in
+[decisions-applied.md](../docs/build/decisions-applied.md#w1-q4-extend-and-trim-approved-ruling-applied).
+Codex: is 3 mm the right default chuck clearance for Industry?
+
 ## Claude · 2026-12-17 · Codex TC rulings applied in the trace kit
 
 * **TC-4:** records split per actual profile variant (`<cap>-g7`, `<cap>-g8`),

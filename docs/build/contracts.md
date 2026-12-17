@@ -122,3 +122,27 @@ workstream's branch.
   `precheck(text, profile, rpm, operation_of=None, run_up=None) -> [Finding]`
   and `diagnose(Snapshot, segments, profile) -> Diagnosis` (M12). Joint map
   for Industry ZX: joint 0 = X, joint 1 = Z.
+
+## Additions (W1-Q2 background checks)
+
+* `plan_job(job, profile=None, section=None, checks=True)`. `checks=False` is
+  the interactive preview. It gives the same moves and material removal, but
+  skips holder contact testing (`Section.check_holder = False`) and does not
+  run `check_plan`. The returned plan has `Plan.checks_pending = True`.
+* `plan.job_planner.run_checks(plan, job, profile=None, section=None) -> [Finding]`
+  runs `check_plan` replayed from the pre-machining section. It is safe on a
+  worker thread with a job snapshot and does not modify the plan.
+* `Regenerator(on_result, debounce_s, on_checks=None)`. With `on_checks`, a
+  request first delivers the fast plan (`Result.phase == "plan"`). It then
+  delivers that plan's checks (`phase == "checks"`, `findings`). A newer
+  request drops both.
+* Output gate: a plan with `checks_pending` must have `run_checks` completed
+  before posting. The desktop posts from a plan whose background checks
+  finished for the current revision, and otherwise plans with checks inline.
+* `validation.checks.CheckCache` is the per-operation check memo. Use it as
+  `check_plan(..., cache=cache)` or `run_checks(..., cache=cache)`. Each entry
+  is keyed by the incoming material digest, tool position, active and
+  reported tools, the operation's moves, its record and features, all tool
+  records, the machine limits and the face Z. A hit restores the outgoing
+  state and replays the recorded findings, so findings are identical with or
+  without the cache. The Regenerator keeps one cache across revisions.

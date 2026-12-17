@@ -4,14 +4,17 @@ Q gives the tip direction only (L3); it cannot give edge lengths. The usable
 end (minor) edge that clears the slab between radial (X) roughing layers is
 derived here, in this order:
 
-1. ``extra["end_edge"]`` (mm) and ``extra["end_angle"]`` (deg) typed by the
-   user: a tool fact, ``assumed = False``.
-2. The ISO insert designation in ``ProjectTool.insert`` (shape letter and,
-   when present, the inscribed-circle code, e.g. ``CNMG432`` or
-   ``CNMG120408``) plus the mounting entering angle ``extra["kappa"]``
-   (deg, default 95): derived, ``assumed = False`` when the IC size is
-   known, else ``assumed = True``.
-3. Otherwise the editable default (3 mm at 3 deg): ``assumed = True``.
+1. ``extra["usable_edge"]`` / ``extra["end_edge"]`` (mm) typed by the
+   operator: ``assumed = False``, source "operator".
+2. ``extra["mfr_usable_edge"]``: the manufacturer's cutting limit for this
+   setup, source "manufacturer".
+3. The ISO insert designation in ``ProjectTool.insert`` (shape letter and
+   inscribed-circle code, e.g. ``CNMG432`` or ``CNMG120408``) plus the
+   entering angle ``extra["kappa"]`` (editable, default 95). Only when the
+   mounting is confirmed (``kappa`` given and ``extra["mount_confirmed"]``)
+   is it ``assumed = False``; the insert size alone confirms neither the
+   mounting angle nor the usable edge (Jacob, W1-Q1).
+4. Otherwise the editable default (3 mm at 3 deg): ``assumed = True``.
 
 Usable length is half the geometric edge length minus the nose radius (the
 conventional "no more than half the edge" rule), never below zero. An
@@ -44,7 +47,7 @@ class EdgeModel:
     angle: float         # end-cutting-edge angle, deg (rise away from the work)
     edge_length: Optional[float]   # geometric cutting-edge length, mm (None if unknown)
     assumed: bool
-    source: str          # "tool" | "insert" | "default"
+    source: str          # operator | manufacturer | insert+mounting | insert (mounting assumed) | default
 
 
 def _ic_mm(shape: str, rest: str) -> Optional[float]:
@@ -82,9 +85,16 @@ def _edge_from_ic(shape: str, ic: float) -> float:
 def end_edge(tool) -> EdgeModel:
     extra = dict(getattr(tool, "extra", {}) or {})
     nr = max(float(getattr(tool, "nose_radius", 0.0) or 0.0), 0.0)
-    if "end_edge" in extra:
-        return EdgeModel(float(extra["end_edge"]), float(extra.get("end_angle", DEFAULT_END_ANGLE)),
-                         None, False, "tool")
+    # W1-Q1 (Jacob, PR 13 round): operator > manufacturer > insert with
+    # confirmed mounting > conservative estimate. The insert size alone
+    # confirms neither the mounting angle nor the usable edge.
+    if "end_edge" in extra or "usable_edge" in extra:
+        val = extra.get("usable_edge", extra.get("end_edge"))
+        return EdgeModel(float(val), float(extra.get("end_angle", DEFAULT_END_ANGLE)),
+                         None, False, "operator")
+    if "mfr_usable_edge" in extra:
+        return EdgeModel(float(extra["mfr_usable_edge"]), float(extra.get("end_angle", DEFAULT_END_ANGLE)),
+                         None, False, "manufacturer")
     ins = str(getattr(tool, "insert", "") or "").strip().upper()
     shape = ins[:1]
     if shape in SHAPE_ANGLE and len(ins) >= 4:
@@ -95,6 +105,8 @@ def end_edge(tool) -> EdgeModel:
         if ic is None:
             return EdgeModel(DEFAULT_END_EDGE, ang, None, True, "insert")
         L = _edge_from_ic(shape, ic)
-        return EdgeModel(max(0.5 * L - nr, 0.0), ang, L, False, "insert")
+        confirmed = bool(extra.get("mount_confirmed")) and "kappa" in extra
+        return EdgeModel(max(0.5 * L - nr, 0.0), ang, L, not confirmed,
+                         "insert+mounting" if confirmed else "insert (mounting assumed)")
     return EdgeModel(DEFAULT_END_EDGE, float(extra.get("end_angle", DEFAULT_END_ANGLE)),
                      None, True, "default")
