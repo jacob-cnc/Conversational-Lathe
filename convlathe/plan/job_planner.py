@@ -146,7 +146,14 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
             plan.incoming[op.id] = section.copy()
         if section is not None and motion:
             try:
-                section.apply([m for m in local if m.is_motion()], current_tool, start=op_start_pos)
+                # native cycles remove material through their expansion (G4)
+                swept = []
+                for m in local:
+                    if m.kind is MoveKind.CYCLE:
+                        swept += [e for e in (m.expand or []) if e.is_motion()]
+                    elif m.is_motion():
+                        swept.append(m)
+                section.apply(swept, current_tool, start=op_start_pos)
             except Exception as exc:  # pragma: no cover
                 plan.findings.append(Finding("MATERIAL_UPDATE", Severity.WARNING, repr(exc), op_id=op.id))
         out += local

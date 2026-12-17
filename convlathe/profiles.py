@@ -37,13 +37,38 @@ class MachineProfile:
         for cap in p.capabilities.values():
             if isinstance(cap, dict):
                 cap["verified"] = False
+                cap["qualified"] = False
         return p
 
     def can(self, capability: str) -> bool:
+        """Available for development: may be chosen explicitly and inspected."""
         c = self.capabilities.get(capability)
         if isinstance(c, dict):
             return bool(c.get("available"))
         return bool(c)
+
+    def level(self, capability: str) -> str:
+        """unavailable | available | verified | qualified (Jacob, PR 2 check 2).
+
+        * available: the controller dialect has it; usable for development
+          and explicit selection, never promoted to an automatic default.
+        * verified: proven on a specific build (``verified_on`` names it).
+        * qualified: accepted for automatic machine-ready output.
+        """
+        c = self.capabilities.get(capability)
+        if not isinstance(c, dict):
+            return "available" if c else "unavailable"
+        if not c.get("available"):
+            return "unavailable"
+        if c.get("qualified"):
+            return "qualified"
+        if c.get("verified"):
+            return "verified"
+        return "available"
+
+    def qualified(self, capability: str) -> bool:
+        """May automatic selection use it for machine-ready output?"""
+        return self.level(capability) == "qualified"
 
 
 IN = 25.4
@@ -68,14 +93,16 @@ INDUSTRY_ZX = MachineProfile(
         "css": {"available": False, "reason": "manual spindle speed (B1)"},
         "g33": {"available": True, "verified": False},
         "g76": {"available": True, "verified": False},
+        "g81": {"available": True, "verified": False},
         "g83": {"available": True, "verified": False},
+        "g73": {"available": True, "verified": False},
         "g33_1_tapping": {"available": False, "reason": "no spindle reversal control"},
         "control_comp": {"available": True, "verified": False},
         "feed_per_rev": {"available": True, "verified": False},
         "tool_change": "manual",
     },
     defaults={
-        "comp_rough": "computer", "comp_finish": "control",
+        "comp_rough": "computer", "comp_finish": "auto",
         "clear_radial_mm": 1.0, "clear_axial_mm": 1.0,
         "park": {"z": 2.0 * IN, "d": 4.0 * IN},
         "start": {"z": 2.0 * IN, "d": 4.0 * IN},
@@ -120,6 +147,7 @@ def profile_from_dict(d: dict) -> MachineProfile:
     for cap in d.get("capabilities", {}).values():
         if isinstance(cap, dict):
             cap["verified"] = False   # copied files confer no earned verification
+            cap["qualified"] = False
     return MachineProfile(**d)
 
 

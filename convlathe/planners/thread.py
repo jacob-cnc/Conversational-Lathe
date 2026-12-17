@@ -141,7 +141,14 @@ class ThreadPlanner(Planner):
         sched += [t["depth"]] * int(p.get("spring_passes", 1))
         angle = math.radians(float(p.get("infeed_angle", t["entry"])))
         native = p.get("native", "auto")
-        use_g76 = (taper == 0 and native is not False and prof.can("g76"))
+        # automatic selection only promotes a qualified G76; an explicit
+        # request may use an available one for inspection (capability levels)
+        if native is True:
+            use_g76 = taper == 0 and prof.can("g76")
+        elif native is False:
+            use_g76 = False
+        else:
+            use_g76 = taper == 0 and (prof.qualified("g76") if hasattr(prof, "qualified") else prof.can("g76"))
         if native is True and taper:
             res.findings.append(Finding("THREAD_NATIVE_TAPER", Severity.INFO,
                                         "G76 E/L do not define a body taper; using explicit G33 passes",

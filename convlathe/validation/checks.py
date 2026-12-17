@@ -231,7 +231,34 @@ def check_plan(plan, job, profile, section: Optional[Section] = None) -> List[Fi
                         actions=["Declare stock", "Declare a blank"])
         pos = m.end
     finish_op(cur_op)
+    _control_comp(plan, job, profile, col)
     return col.list()
+
+
+def _control_comp(plan, job, profile, col) -> None:
+    """L-W3.1: explain a Control request that cannot be compensated before
+    the post sees it; never switch it to Computer silently."""
+    if not any(m.comp == "control" for m in plan.moves):
+        return
+    try:
+        from ..post.linuxcnc import control_comp_problems
+    except ImportError:          # post not installed: the post check withholds NGC (G5)
+        return
+    tools = {o.op_id: o.tool_number for o in plan.ops}
+
+    def tool_of(m):
+        n = tools.get(m.op_id)
+        return job.tool_by_number(n) if n is not None else None
+
+    if not profile.can("control_comp"):
+        col.add("COMP_UNAVAILABLE", Severity.REFUSE, "Controller compensation was requested but the "
+                "machine profile has none", actions=["Use Computer compensation", "Use Automatic"])
+        return
+    for m, reason in control_comp_problems(plan.moves, tool_of):
+        col.add("COMP_ENTRY_UNSUITABLE", Severity.REFUSE,
+                f"Controller compensation cannot start here: {reason}",
+                op_id=m.op_id, move_id=m.move_id, loc=_r(m.end),
+                actions=["Use Computer compensation", "Lengthen or straighten the lead-in"])
 
 
 # ---- residual stock ---------------------------------------------------------

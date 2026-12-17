@@ -27,3 +27,22 @@ def test_example(path):
     cmp = compare(plan, res, replay(res.text, prof, {t.number: t for t in job.tools}))
     assert cmp.checked > 0 and not cmp.mismatches
     assert not check_native_cycles(plan, res)
+
+
+@pytest.mark.parametrize("units", ["mm", "in"])
+@pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.stem)
+def test_example_native_cycles(path, units):
+    """Explicitly requested native cycles (available, not qualified) stay
+    equivalent to their planned expansion in both units (L5, W1-Q7)."""
+    job = io.load(path)
+    for op in job.operations:
+        if op.type in ("thread", "drill"):
+            op.params["native"] = True
+            op.params.pop("chip_break", None)
+    prof = get_profile(job.machine)
+    plan = plan_job(job)
+    assert not [f for f in plan.findings if f.severity.value == "refuse"]
+    res = post(plan, job, prof, units)
+    cmp = compare(plan, res, replay(res.text, prof, {t.number: t for t in job.tools}))
+    assert not cmp.mismatches
+    assert not check_native_cycles(plan, res)

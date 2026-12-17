@@ -3,7 +3,8 @@
 Params: ``side`` od/id (default: the feature's side), ``passes`` (>= 1),
 ``leave`` final stock left after the last pass (normally 0), ``allowance``
 the stock the finish receives (spreads multiple passes; 0 = spring passes at
-the same offset), ``feed``, ``rpm``, ``comp`` computer/control/off,
+the same offset), ``feed``, ``rpm``, ``comp`` auto/computer/control/off
+(auto = control only when qualified on the profile, else computer),
 ``lead_in`` / ``lead_out`` (mm, along the chain tangent).
 
 The chain is offset by nose radius + leave with ``offset_chain``, so moves
@@ -50,14 +51,24 @@ class Finish(Planner):
         leave = pf(op, "leave", 0.0)
         allow = pf(op, "allowance", 0.0)
         feed = pf(op, "feed", 0.1)
-        comp = str(p(op, "comp", defaults(ctx).get("comp_finish", "control"))).lower()
+        comp = str(p(op, "comp", defaults(ctx).get("comp_finish", "auto"))).lower()
+        if comp == "auto":
+            # L-W3.1: automatic selection may choose a qualified strategy
+            # before validation; an explicit Control request is never switched
+            prof = ctx.profile
+            comp = "control" if (hasattr(prof, "qualified") and prof.qualified("control_comp")) else "computer"
+            res.findings.append(info(op, "COMP_AUTO", f"Automatic compensation: {comp}"
+                                     + ("" if comp == "control" else
+                                        " (controller compensation is not yet qualified on this machine)")
+                                     + "."))
         if comp not in ("computer", "control", "off"):
             res.findings.append(warn(op, "COMP", f"Unknown comp {comp!r}; using computer."))
             comp = "computer"
         if comp == "control" and hasattr(ctx.profile, "can") and not ctx.profile.can("control_comp"):
-            res.findings.append(warn(op, "COMP", "This machine profile has no controller compensation; "
-                                     "using computer."))
-            comp = "computer"
+            res.findings.append(refuse(op, "COMP_UNAVAILABLE", "Controller compensation was requested but "
+                                       "this machine profile has none. Choose Computer or Automatic "
+                                       "compensation."))
+            return res
         lead_in = pf(op, "lead_in", 1.0)
         lead_out = pf(op, "lead_out", 1.0)
         clr_r, clr_a = clearances(op, ctx)

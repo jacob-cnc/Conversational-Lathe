@@ -68,7 +68,7 @@ _CYCLE_KINDS = {
     "G73": {"X": "radius", "Z": "length", "R": "length", "Q": "length", "F": "feed", "L": "int"},
 }
 _DRILL_CYCLES = {"G73", "G81", "G82", "G83"}
-_CAP_FOR = {"G76": "g76", "G83": "g83", "G33": "g33"}
+_CAP_FOR = {"G76": "g76", "G83": "g83", "G81": "g81", "G73": "g73", "G33": "g33"}
 
 
 def _ascii(text: str) -> str:
@@ -180,12 +180,16 @@ class _Writer:
                                          f"T{number} is called but not defined in the job; "
                                          "motion is posted at the nose centre with no tip shift.",
                                          move_ids=list(ids)))
-        elif self.profile.defaults.get("tool_check", True):
+        elif self.profile.defaults.get("tool_check", False):
+            # L-W3.2: optional, off by default; ordinary output carries only the
+            # CAM_TOOL_V1 comments. #5410 holds the TABLE diameter in the
+            # table's (machine) units; G20/G21 does not convert it.
             self.ocode += 1
             o = f"o{self.ocode}"
             q = _tool_q(tool, self.profile)
-            dia = 2.0 * tool.nose_radius / self.u.to_mm
-            tol = TOOL_CHECK_DIA_TOL_MM / self.u.to_mm
+            tu = self.profile.base_units
+            dia = 2.0 * tool.nose_radius / tu.to_mm
+            tol = TOOL_CHECK_DIA_TOL_MM / tu.to_mm
             self.emit(f"; --- advisory tool check: program generated for T{number} D{dia:.6f} Q{q} ---")
             self.emit(f"{o} if [[#5400 NE {number}] OR [ABS[#5410 - {dia:.6f}] GT {tol:.6f}] OR [#5413 NE {q}]]")
             self.emit(f"  (DEBUG, TOOL MISMATCH: program expects T{number} D{dia:.4f} Q{q} - "
@@ -265,6 +269,18 @@ def _control_spans(moves: List[Move]) -> List[List[int]]:
     if cur:
         spans.append(cur)
     return spans
+
+
+def control_comp_problems(moves: List[Move], tool_of) -> List[tuple]:
+    """(first move, reason) for every controller-comp span that cannot be
+    posted with G41/G42. ``tool_of(move)`` returns the move's ProjectTool.
+    Shared by validation so the problem is reported before posting."""
+    out = []
+    for span in _control_spans(moves):
+        code, refs = _reference(moves, span, tool_of(moves[span[0]]))
+        if code is None:
+            out.append((moves[span[0]], refs))
+    return out
 
 
 def _reference(moves, span, tool: Optional[ProjectTool]):
@@ -360,10 +376,13 @@ def post(plan: Plan, job: Job, profile, units: Optional[Units] = None) -> PostRe
         else:
             code, refs = _reference(moves, span, tool)
         if code is None:
+            # L-W3.1: an explicit Control request is never switched to Computer
+            # here; the planner/validation explain and offer the alternative.
             m0 = moves[span[0]]
-            w.finding("POST_COMP_FALLBACK", Severity.WARNING,
-                      f"Controller compensation not applied ({refs}); posted the imaginary-tip "
-                      "path (computer compensation) instead.", m0)
+            w.finding("POST_COMP_UNSUITABLE", Severity.REFUSE,
+                      f"Controller compensation cannot be posted ({refs}). The text below shows the "
+                      "nose-centre path for review only. Choose Computer compensation or change the "
+                      "lead-in.", m0)
             continue
         span_code[span[0]] = code
         span_ref.update(refs)
@@ -513,9 +532,11 @@ def post(plan: Plan, job: Job, profile, units: Optional[Units] = None) -> PostRe
                 w.findings.append(Finding("POST_CAPABILITY_UNAVAILABLE", Severity.REFUSE,
                                           f"Output uses {cap.upper()} which this machine does not "
                                           f"support: {c.get('reason', '')}".strip()))
-            elif not c.get("verified", False):
-                w.findings.append(Finding("POST_CAPABILITY_UNVERIFIED", Severity.INFO,
-                                          f"Output uses {cap.upper()}, not yet verified on this machine."))
+            elif not c.get("qualified", False):
+                lvl = "verified on " + str(c.get("verified_on", "a build")) if c.get("verified") else "available only"
+                w.findings.append(Finding("POST_CAPABILITY_UNQUALIFIED", Severity.INFO,
+                                          f"Output uses {cap.upper()} ({lvl}); not qualified for "
+                                          "machine-ready use."))
     for mid in ids:
         if mid not in w.move_lines:
             w.findings.append(Finding("POST_MOVE_UNMAPPED", Severity.WARNING,
@@ -556,8 +577,13 @@ def _event(w: _Writer, m: Move, mid: str, first_tool: bool):
     elif t == "first_tool":
         n = int(ev.get("tool", 0))
         desc = _ascii(ev.get("description", ""))
-        w.emit(f"(MSG, Setup: load T{n} {desc}".rstrip() + ", confirm stock and datum, then Cycle Start)", [mid])
-        w.emit("M0", [mid], "setup confirmation")
+        if w.profile.defaults.get("first_tool_stop", False):
+            # L-W3.3: optional, off by default (setup sheet and controller
+            # review show the first tool)
+            w.emit(f"(MSG, Setup: load T{n} {desc}".rstrip() + ", confirm stock and datum, then Cycle Start)", [mid])
+            w.emit("M0", [mid], "setup confirmation")
+        else:
+            w.emit(f"; Setup: T{n} {desc}".rstrip(), [mid])
         w.tool_lines(n, [mid], first=True)
     elif t == "optional_stop":
         if msg:

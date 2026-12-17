@@ -44,12 +44,64 @@ def _diameter_mode(lines, upto: int) -> bool:
     return mode
 
 
+G83_RAPID_DELTA_IN = 0.010       # interp_internal.hh, LinuxCNC 2.9.10
+
+
+def drill_points(g: str, r: float, z: float, q: float, delta: float) -> List[tuple]:
+    """(kind, z) sequence of LinuxCNC 2.9.10 G81/G83/G73 from R (interp_cycles.cc),
+    ending with the G99 return to R."""
+    pts = []
+    if g in ("G83", "G73") and q > 0:
+        cur = r - q
+        while cur > z:
+            pts.append(("feed", cur))
+            if g == "G83":
+                pts.append(("rapid", r))
+            pts.append(("rapid", cur + delta))
+            cur -= q
+    pts.append(("feed", z))
+    pts.append(("rapid", r))
+    return pts
+
+
+def _check_drill(m, words, lns, to_mm, units, out) -> None:
+    g = m.cycle["g"]
+    delta = G83_RAPID_DELTA_IN * 25.4          # 0.010 in, or exactly 0.254 in G21
+    pts = drill_points(g, words["R"] * to_mm, words["Z"] * to_mm, words.get("Q", 0.0) * to_mm, delta)
+    planned = [("feed" if e.kind.value in ("feed", "cut") else "rapid", e.end[0])
+               for e in m.expand if e.is_motion()]
+    tol = 2 * 10 ** -units.decimals * to_mm
+    problems = []
+    if len(planned) != len(pts):
+        problems.append(f"{len(pts)} controller moves vs {len(planned)} planned")
+    else:
+        for i, (a, b) in enumerate(zip(pts, planned)):
+            if a[0] != b[0] or abs(a[1] - b[1]) > tol:
+                problems.append(f"move {i + 1}: controller {a[0]} Z{a[1]:.4f} vs planned {b[0]} Z{b[1]:.4f}")
+                break
+    if problems:
+        out.append(Finding("CYCLE_EQUIVALENCE", Severity.WARNING,
+                           f"{g} line {lns[0]} does not match the planned pecks: " + "; ".join(problems),
+                           op_id=m.op_id, move_ids=[m.move_id]))
+
+
 def check_native_cycles(plan, post_result) -> List[Finding]:
     lines = post_result.text.splitlines()
     to_mm = post_result.units.to_mm
     out: List[Finding] = []
     for m in plan.moves:
-        if m.kind.value != "cycle" or (m.cycle or {}).get("g") != "G76":
+        g = (m.cycle or {}).get("g")
+        if m.kind.value != "cycle" or g not in ("G76", "G81", "G83", "G73"):
+            continue
+        if g != "G76":
+            lns = [n for n in post_result.move_lines.get(m.move_id, [])
+                   if g in lines[n - 1].split(";")[0].upper()]
+            if not lns:
+                out.append(Finding("CYCLE_UNMAPPED", Severity.WARNING,
+                                   f"{g} for {m.move_id} has no posted line", op_id=m.op_id))
+                continue
+            words = {a: float(b) for a, b in _W.findall(lines[lns[0] - 1].split(";")[0].upper())}
+            _check_drill(m, words, lns, to_mm, post_result.units, out)
             continue
         lns = [n for n in post_result.move_lines.get(m.move_id, [])
                if "G76" in lines[n - 1].split(";")[0].upper()]

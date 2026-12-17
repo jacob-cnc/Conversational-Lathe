@@ -137,10 +137,18 @@ def test_finish_comp_modes():
 
 def test_drill_native_cycle_has_expansion():
     j = job()
-    res, _ = run(j, Operation("d", "drill", tool_id="d1", params={"depth": 20, "peck": 5}))
+    auto, _ = run(j, Operation("d", "drill", tool_id="d1", params={"depth": 20, "peck": 5}))
+    assert not any(m.kind is MoveKind.CYCLE for m in auto.moves)   # G83 not qualified: explicit
+    res, _ = run(j, Operation("d", "drill", tool_id="d1", params={"depth": 20, "peck": 5, "native": True}))
     cyc = [m for m in res.moves if m.kind is MoveKind.CYCLE]
     assert len(cyc) == 1 and cyc[0].cycle["g"] == "G83" and cyc[0].cycle["q"] == 5
     assert min(m.end[0] for m in cyc[0].expand) == -20
+    # W1-Q7: native pecks count from R and re-enter 0.254 mm short
+    zr = cyc[0].cycle["r"]
+    cuts = [m.end[0] for m in cyc[0].expand if m.purpose.value == "cut"]
+    assert abs(cuts[0] - (zr - 5)) < 1e-9 and abs(cuts[1] - (zr - 10)) < 1e-9
+    reentry = [m.end[0] for m in cyc[0].expand if m.kind is MoveKind.RAPID][1]
+    assert abs(reentry - (zr - 5 + 0.254)) < 1e-9
     exp, _ = run(j, Operation("d", "drill", tool_id="d1", params={"depth": 20, "native": False}))
     assert not any(m.kind is MoveKind.CYCLE for m in exp.moves)
 
