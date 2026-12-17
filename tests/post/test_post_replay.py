@@ -73,3 +73,19 @@ def test_replay_arc_i_is_radial():
     arc = rr.motions()[-1]
     assert arc.kind == "arc_ccw" and arc.center == (-5.0, 10.0)
     assert not rr.problems
+
+
+def test_example_jobs_round_trip():
+    import glob
+    from convlathe.model.io import load
+    from convlathe.plan.job_planner import plan_job
+    from convlathe.profiles import get_profile
+    for f in sorted(glob.glob("examples/*.json")):
+        job = load(f)
+        prof = get_profile(job.machine)
+        plan = plan_job(job, prof)
+        for u in (Units.INCH, Units.MM):
+            r = post(plan, job, prof, u)
+            rr = replay(r.text, prof, {t.number: t for t in job.tools})
+            assert not rr.problems, (f, rr.problems)
+            assert compare(plan, r, rr).ok, f

@@ -223,7 +223,9 @@ class _Writer:
             self.rpm, self.spindle_on = rpm, True
 
     # ---- coordinates ------------------------------------------------
-    def ctl(self, p) -> Tuple[float, float]:
+    def ctl(self, p, move: Optional[Move] = None) -> Tuple[float, float]:
+        if move is not None and getattr(move, "ref", "centre") == "tip":
+            return (p[0], p[1])
         v = _tip_vec(self.tool, self.profile)
         return (p[0] + v[0], p[1] + v[1])
 
@@ -254,7 +256,7 @@ def _control_spans(moves: List[Move]) -> List[List[int]]:
         if m.is_motion() and m.comp == "control" and m.kind is not MoveKind.THREAD:
             cur.append(i)
         elif m.is_motion() or m.kind is MoveKind.CYCLE or (
-                m.kind is MoveKind.EVENT and (m.event or {}).get("type") == "tool_change"):
+                m.kind is MoveKind.EVENT and (m.event or {}).get("type") in ("tool_change", "first_tool")):
             if cur:
                 spans.append(cur)
             cur = []
@@ -337,7 +339,7 @@ def post(plan: Plan, job: Job, profile, units: Optional[Units] = None) -> PostRe
     cur = None
     for i, m in enumerate(moves):
         ev = m.event or {}
-        if m.kind is MoveKind.EVENT and ev.get("type") == "tool_change":
+        if m.kind is MoveKind.EVENT and ev.get("type") in ("tool_change", "first_tool"):
             cur = job.tool_by_number(int(ev.get("tool", ev.get("number", ev.get("t", 0)))))
         elif m.op_id in w.ops and w.ops[m.op_id].tool_number is not None:
             t = job.tool_by_number(w.ops[m.op_id].tool_number)
@@ -378,7 +380,7 @@ def post(plan: Plan, job: Job, profile, units: Optional[Units] = None) -> PostRe
             used.append(o.tool_number)
     for m in moves:
         ev = m.event or {}
-        if ev.get("type") == "tool_change":
+        if ev.get("type") in ("tool_change", "first_tool"):
             n = int(ev.get("tool", ev.get("number", ev.get("t", 0))))
             if n not in used:
                 used.append(n)
@@ -458,7 +460,7 @@ def post(plan: Plan, job: Job, profile, units: Optional[Units] = None) -> PostRe
                 w.emit(f"{prefix}{g} X{w.x(end[1])} Z{w.n(end[0])}{fw}", [mid], note)
             pos = tuple(m.end)
             continue
-        end = w.ctl(m.end)
+        end = w.ctl(m.end, m)
         if m.kind is MoveKind.RAPID:
             w.emit(f"{prefix}G0 X{w.x(end[1])} Z{w.n(end[0])}", [mid], note)
         elif m.kind is MoveKind.FEED:
@@ -478,7 +480,9 @@ def post(plan: Plan, job: Job, profile, units: Optional[Units] = None) -> PostRe
             w.caps_used.add("g33")
             lead = m.feed or 0.0
             k = lead
-            if pos is not None and abs(m.end[0] - pos[0]) > 1e-9:
+            if (m.cycle or {}).get("k") is not None:
+                k = float(m.cycle["k"])          # job planner: already taper-corrected (C3)
+            elif pos is not None and abs(m.end[0] - pos[0]) > 1e-9:
                 k = lead * math.sqrt(1.0 + ((m.end[1] - pos[1]) / (m.end[0] - pos[0])) ** 2)
             if lead <= 0:
                 w.finding("POST_THREAD_NO_LEAD", Severity.REFUSE, "Thread move has no lead.", m)
@@ -547,6 +551,16 @@ def _event(w: _Writer, m: Move, mid: str, first_tool: bool):
     if t == "tool_change":
         n = int(ev.get("tool", ev.get("number", ev.get("t", 0))))
         w.tool_lines(n, [mid], first=first_tool)
+    elif t == "first_tool":
+        n = int(ev.get("tool", 0))
+        desc = _ascii(ev.get("description", ""))
+        w.emit(f"(MSG, Setup: load T{n} {desc}".rstrip() + ", confirm stock and datum, then Cycle Start)", [mid])
+        w.emit("M0", [mid], "setup confirmation")
+        w.tool_lines(n, [mid], first=True)
+    elif t == "optional_stop":
+        if msg:
+            w.emit(f"(MSG, {msg})", [mid])
+        w.emit("M1", [mid], "optional stop")
     elif t in ("stop", "inspection"):
         if t == "inspection" or not ev.get("optional"):
             if ev.get("spindle_stop", t == "inspection"):
@@ -564,12 +578,20 @@ def _event(w: _Writer, m: Move, mid: str, first_tool: bool):
     elif t == "comment":
         w.emit(f"; {msg}", [mid])
     elif t == "spindle":
+        if ev.get("css"):
+            w.finding("POST_CSS_UNAVAILABLE", Severity.WARNING,
+                      "CSS requested but this machine has manual spindle speed; posted constant RPM.", m)
+        if ev.get("rpm") is None and ev.get("dir") not in ("stop",) and ev.get("on") is not False \
+                and ev.get("css"):
+            return
         if ev.get("dir") == "stop" or ev.get("on") is False:
             w.emit("M5", [mid], "spindle stop")
             w.spindle_on = False
         else:
             rpm = ev.get("rpm", w.rpm or w.profile.spindle.get("default_rpm", 500))
-            w.emit(f"S{float(rpm):.0f} {'M4' if ev.get('dir') == 'ccw' else 'M3'}", [mid], "spindle")
+            note = ("set spindle manually - M3 enables encoder for feed/rev"
+                    if w.profile.spindle.get("manual_speed") else "spindle")
+            w.emit(f"S{float(rpm):.0f} {'M4' if ev.get('dir') == 'ccw' else 'M3'}", [mid], note)
             w.rpm, w.spindle_on = rpm, True
     elif t == "coolant":
         on = ev.get("on", True)
@@ -580,6 +602,14 @@ def _event(w: _Writer, m: Move, mid: str, first_tool: bool):
         w.emit(str(ev.get("offset", "G54")).upper(), [mid], "work offset")
     elif t == "custom":
         text = str(ev.get("text", ""))
+        src = ev.get("units")
+        if src and Units.parse(src) is not w.u:
+            from ..blocks import convert_block
+            conv = convert_block(text, Units.parse(src), w.u)
+            text = conv.text
+            for a in conv.ambiguous:
+                w.finding("POST_CUSTOM_AMBIGUOUS", Severity.WARNING,
+                          f"Custom block unit conversion is ambiguous: {a}", m)
         out = [ln for ln in text.splitlines()] or [""]
         for ln in out:
             clean = _ascii(ln) if ln.strip().startswith(";") else ln.encode("ascii", "replace").decode()
@@ -603,7 +633,14 @@ def _cycle(w: _Writer, m: Move, mid: str):
         w.caps_used.add(cap)
     words = c.get("words")
     if words is None:
-        words = {k: v for k, v in c.items() if len(k) == 1 and k.isalpha() and k.isupper()}
+        words = {}
+        for k, v in c.items():
+            key = k[:-7] if k.endswith("_radius") else k
+            if len(key) == 1 and key.isalpha() and key.lower() != "g" and v is not None:
+                words[key.upper()] = v
+    order = {"G76": "PZIJKRQHEL", "G83": "XZRQPFL", "G81": "XZRFL", "G82": "XZRPFL", "G73": "XZRQFL"}
+    seq = order.get(g, "")
+    words = dict(sorted(words.items(), key=lambda kv: seq.index(kv[0]) if kv[0] in seq else 99))
     kinds = _CYCLE_KINDS.get(g, {})
     out = [g]
     for k, v in words.items():
@@ -614,7 +651,7 @@ def _cycle(w: _Writer, m: Move, mid: str):
             out.append(f"{k}{w.n(float(v))}")
         elif kind == "feed":
             out.append(f"{k}{fmt(float(v) / w.u.to_mm, w.u, w.u.decimals + 1)}")
-        elif kind == "int":
+        elif kind == "int" or (isinstance(v, int) and not isinstance(v, bool)):
             out.append(f"{k}{int(v)}")
         else:
             out.append(f"{k}{fmt(float(v), Units.MM, 4)}")

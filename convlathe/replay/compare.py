@@ -46,13 +46,16 @@ def compare(plan, post_result, replay_result, tol: Optional[float] = None) -> Co
     for rm in replay_result.motions():
         ids = post_result.line_map.get(rm.line, [])
         motion = [by_id[i] for i in ids if i in by_id and by_id[i].is_motion() and by_id[i].end]
-        if not motion or rm.nose_end is None:
+        pm = motion[-1] if motion else None
+        # ref == "tip" moves (threading, drilling, Quick Moves) are the controlled point
+        got = rm.end if pm is not None and getattr(pm, "ref", "centre") == "tip" and rm.comp == "off" \
+            else rm.nose_end
+        if pm is None or got is None:
             out.unchecked_lines.append(rm.line)
             continue
-        pm = motion[-1]
-        err = math.hypot(pm.end[0] - rm.nose_end[0], pm.end[1] - rm.nose_end[1])
+        err = math.hypot(pm.end[0] - got[0], pm.end[1] - got[1])
         out.checked += 1
         out.max_error = max(out.max_error, err)
         if err > tol:
-            out.mismatches.append(Mismatch(rm.line, pm.move_id, tuple(pm.end), rm.nose_end, err))
+            out.mismatches.append(Mismatch(rm.line, pm.move_id, tuple(pm.end), got, err))
     return out
