@@ -168,6 +168,40 @@ class SectionView(QGraphicsView):
             self.fit()
 
     def _draw_section(self, r_cap: float) -> None:
+        if hasattr(self.section, "outline"):
+            try:
+                loops = self.section.outline(r_cap)
+            except Exception:
+                loops = None
+            if loops is not None:
+                self._draw_outline(loops)
+                return
+        self._draw_bands(r_cap)
+
+    def _draw_outline(self, loops) -> None:
+        """W2 ``Section.outline()``: closed (z, r) loops per state; holes run
+        opposite, so an odd-even fill shows them."""
+        sc = self.scene()
+        for st, polys in loops.items():
+            key = getattr(st, "value", st)
+            if key not in STATE_BRUSH:
+                continue
+            path = QPainterPath()
+            path.setFillRule(Qt.OddEvenFill)
+            for poly in polys:
+                if len(poly) < 3:
+                    continue
+                path.moveTo(_pt(poly[0]))
+                for p in poly[1:]:
+                    path.lineTo(_pt(p))
+                path.closeSubpath()
+            color, pattern = STATE_BRUSH[key]
+            edge = QPen(color.darker(160), 0) if key == "material" else QPen(Qt.NoPen)
+            item = sc.addPath(path, edge, QBrush(color, pattern))
+            item.setZValue(-10)
+            item.setData(0, ("stock", key))
+
+    def _draw_bands(self, r_cap: float) -> None:
         sc = self.scene()
         paths: Dict[str, QPainterPath] = {"material": QPainterPath(), "unknown": QPainterPath()}
         run = None   # (z0, z1, intervals)
