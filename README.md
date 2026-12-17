@@ -13,7 +13,7 @@ A proposed conversational turning application for the Industry ZX LinuxCNC lathe
 | [Six shop trials on paper](docs/shop-trials.md) | Follow edits through a journal, sleeve, blind bore, thread, face groove, cutoff and machine change. |
 | [Source review and reuse recommendations](docs/source-review.md) | Inspect pinned source evidence, candidate boundaries and reasons to decline a dependency. |
 
-## Owner decisions · Q1–Q15 and Q16A–F
+## Owner decisions · Q1–Q15 and initial Q16 scope
 
 Cover comprehensive two-axis turning. Start with geometry, with a direct dimensional shortcut for simple work. Allow operations to share all, some or none of a profile. Require only the stock facts the chosen cut needs and enough target information to generate machine-specific LinuxCNC programs.
 
@@ -37,7 +37,7 @@ One controller-independent plan carries movements, events and cycle intent. Trac
 
 Default to explicit turning moves. Prefer qualified native cycles for conventional drilling, threading and tapping when equivalent. Machine profiles set the preference and individual operations can override it. G70/G71/G72 qualification is deferred.
 
-Define threads from a standard, a selected profile or manual dimensions. Support either hand, multiple starts and custom forms. See [thread definition](docs/decisions.md#thread-definition) and [pass distribution and infeed](docs/decisions.md#thread-pass-distribution-and-infeed). Conventional 60° V-threads default to constant-area scheduling and 29° modified flank infeed.
+Start with [simple threading](docs/decisions.md#thread-definition) for inch and metric threads, ACME, metric trapezoidal, tapered NPT and user-defined threads. Support multiple starts in the same form. Advanced thread controls are deferred.
 
 ## Working recommendation
 
