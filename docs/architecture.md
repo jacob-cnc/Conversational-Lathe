@@ -1,4 +1,4 @@
-# Conversational Lathe | Architecture specification 0.1
+# Conversational Lathe | Architecture specification 0.2
 
 **Design review · 17 December 2026 · Jacob and Claude**
 
@@ -17,6 +17,8 @@ Keep the operation tree, working section, contextual fields and primary actions 
 ## A2 · Runtime and ownership
 
 **Q11, Q14, Q19, Q23–24.** Python services form a headless core. PyQt5 is a client. A saved job must be inspectable and plannable without Qt, HAL, a display server or a live LinuxCNC connection. Native replay is an optional, explicitly identified capability. Keep the controller environment and CAM packaging independent.
+
+**Runtime baseline.** Target Debian 13, system Python 3.13 and LinuxCNC 2.9.10. Migration is planned, unverified. Retain Debian 12 / Python 3.11 / LinuxCNC 2.9.6 as a separately tested fallback. Pin native bindings to the matching system interpreter. Keep Windows offline CAM and Debian packages independently reproducible. P1d records build, INI, HAL, remaps and table conventions per target. A package change invalidates dependent evidence.
 
 | Proposed owner | Responsibility | Boundary |
 |---|---|---|
@@ -39,9 +41,9 @@ Select the planner by operation family. Keep Industry CAM when candidates perfor
 | Record | Essential information |
 |---|---|
 | Envelope | Project identity, schema and application versions, product and machine type, units, target reference, user metadata |
-| Setup | Datum, work frame, local stock facts, optional blank, grip and keep-outs, starting and ending positions |
+| Setup | Datum, work frame, local stock facts, optional blank, held side, starting and ending positions. Chuck, jaw and fixture checks are deferred |
 | Feature | Stable identity, driving dimensions, analytic entities and selected branches, editable breaks, provenance |
-| Tool binding | Stable identity distinct from current T number, target revision, confirmed dimensions, overrides, missing evidence |
+| Project tool | Direct T number, project-local identity for edits, intended cutting geometry, source and overrides. No runtime mapping, measured offsets or wear |
 | Operation | Enabled state, order, region references, tool, strategy, effective parameters, inherited sources, events and dependencies |
 | Plan item | Operation, pass, occurrence and move IDs, purpose, geometry, tool pose, incoming and outgoing state, material effect |
 | Material observation | Before/after section, source, extent, uncertainty, residuals and coverage |
@@ -53,6 +55,8 @@ Select the planner by operation family. Keep Industry CAM when candidates perfor
 **Coordinate policy.** Use physical radius and Z for section geometry, retain signed tool orientation and center crossings, and expose X as diameter in the primary drawing view. Distinguish diameter, radius, axial distance, angles, feed mode, pitch, lead and surface speed at conversion boundaries. A 1 mm radial change is 2 mm on a diameter display. Screen reflection must not alter cutting side or arc sense. Keep original precision. Recheck dimensional semantics after output rounding.
 
 **Two unit workflows.** Within CAM, convert dimensional values in Quick Moves and handwritten blocks when units change. Resolve command context, including feed and speed modes. Keep counts, RPM, angles and dwell durations physically unchanged. Preserve source for undo. Identify ambiguous expressions for resolution before dependent generation. At controller import, inspect the external file and prompt to change controller mode to match the program in either direction. Preserve the external bytes. A display toggle alone is insufficient. See [unit handling](decisions.md#unit-handling).
+
+Machine base units remain fixed. Compare the effective program units with display and interpreter state. For a declared mismatch offer to align display and MDI mode, explain the effect on subsequent manual commands and verify readback. For missing units require a starting interpretation. For mixed units inspect transitions individually. Leave unresolved units in review. This policy is independent of optional tool comments.
 
 ## A4 · Material and tools
 
@@ -68,13 +72,17 @@ Keep the editable design separate from predicted material in a 2D radius/Z secti
 
 **Proposed error policy.** Keep raw intersections separate from display filtering. Budget geometry approximation, section sampling, rounded output and replay precision separately. Treat ambiguous contact as unresolved evidence. Never extrapolate a local stock declaration through a neighboring shoulder. A revolved section cannot verify helical phase, chip evacuation or actual removal of a detached part.
 
-The controller maintains one authoritative tool table. Use native values, confirmed cutting geometry and optional assembly geometry according to need. Insert designations populate editable fields. Support temporary offline tools and arbitrary form profiles. Preserve an edited nose radius across save and reopen. Drawing defaults never become confirmed measurements. Reconcile actual assignments before depending on them. A12 limits connected writes.
+Classify each connected raw contact independently before applying reporting thresholds. A long narrow contact must remain detectable whether alone or next to a thick hit. A missing outline leaves the affected rapid unchecked. Report insert, holder and stock coverage separately. Chuck, jaw and setup keep-outs remain a backlog item. Never imply fixture clearance.
+
+The controller owns its live library. CAM plans from the project's intended cutting geometry. Insert designations populate editable fields. Preserve an edited nose radius, temporary offline tools and arbitrary form profiles. A drawing default is no measurement. Generate with sufficient project geometry even when the library is unavailable or differs. Show differences when a snapshot exists. T1 means T1 in the document, NGC, setup sheet, controller and restart. No alternate number range, assignment dialog or execution copy. See A11–A12.
 
 ## A5 · Planning and transitions
 
 **Q9, Q11–Q15.** Resolve a revision of the job in execution order. Evaluate incoming material and tool access, propose passes and connections, validate swept geometry and outgoing state, update material and continue. Generate only from a consistent full revision. Replay the emitted file independently.
 
-Each operation must expose entry, cuts, local links, exit and predicted residuals. The job planner supplies transfers between operations and park. Insert a manual change only between adjacent enabled toolpaths with different tool numbers. No forced same-tool changes. Use work coordinates, a machine-profile default and individual overrides. Keep program start and end independent. Proposed first-tool treatment is a setup requirement. Confirm it in R4.
+Each operation exposes entry, cuts, local links, exit and predicted residuals. The job planner supplies transfers and park. Establish initial pose, work frame, physical first-tool confirmation and target-specific offset activation before dependent movement. A reported tool number alone cannot verify installation. A cancellation such as G49 cannot establish the next offset. No post-generated retract, startup rapid or fallback Z traverse through unknown space.
+
+Only adjacent enabled toolpaths with different T numbers cause a manual change. First-tool setup is separate. Use work coordinates, a machine-profile default and individual overrides. Keep program start and end independent.
 
 | Control | Required behavior |
 |---|---|
@@ -84,16 +92,22 @@ Each operation must expose entry, cuts, local links, exit and predicted residual
 | Settings | Separate radial and axial clearance. Approach, disengagement and transfer feeds accept absolute or percentage overrides with effective values visible |
 | Editing | Graphically inspect and edit waypoints, route and feed/rapid intent. Preserve valid overrides. Require resolution of invalid bindings |
 
-**Compensation.** Computer calculates the reference path with controller radius compensation off. Control chooses the correct side from contour, orientation and travel and accounts for engagement and cancellation. Off follows the entered reference path while still modeling the physical edge. Apply compensation once. Preserve independent geometry and wear offsets. Show the effective source and stale-output warnings. The [matrix](operation-capability-matrix.md) gives profile-configurable defaults.
+**Compensation.** Computer calculates the reference path with controller radius compensation off. Control chooses the correct side from contour, orientation and travel and accounts for engagement and cancellation. Off follows the entered reference path while still modeling the physical edge. Apply compensation once. Preserve independent geometry and wear offsets. Show the effective source and stale-output warnings. The [matrix](operation-capability-matrix.md) gives profile-configurable defaults. G40 alone cannot distinguish Computer from Off. Demonstrate the physical edge on a slope and an arc before qualifying Computer. Classify an uncorrected imaginary-tip path as Off and expose residual material.
 
 ## A6 · Operation scope
 
 **Q11A, Q15–Q17.** The [operation capability matrix](operation-capability-matrix.md) defines the family boundaries and proposed evidence. The named manufacturing behaviors below remain available independent of engine choice.
 
 * **Roughing.** Default to longitudinal Z on ordinary OD and ID. Offer radial X directly on both, including bores where the operator prioritizes chip evacuation. Support contour-parallel and compatible plunge strategies by region. Offer equalized depth by default, maximum-first or balance-final-two, optional minimum depth and independent radial and axial leave. Separate profile following, cleanup and remaining-only scope. Compare strategy overlays and statistics.
-* **Threading.** Limit initial delivery to inch and metric, ACME, metric trapezoidal, tapered NPT, multiple starts and simple user-defined threads. Show pitch and derived lead. Keep the revised [short form](decisions.md#thread-definition). Verify target synchronization and pullout. Exact default schedules and remaining entry/exit policy are open. Expanded libraries, custom flank editors, advanced pass tables and recovery are deferred.
+* **Threading.** Retain the [short form](decisions.md#thread-definition) for inch, metric, ACME, metric trapezoidal, tapered NPT, multiple starts and simple user-defined threads. Show pitch and lead. Keep advanced pass controls and expanded catalogs deferred. Qualify entry, exit and pullout per target.
 * **Grooves.** OD, ID, face, undercut and relief forms accept dimensions or selected profiles. Permit rectangular and trapezoidal forms with corner breaks. Use all [Q17B strategies](decisions.md#grooving-and-parting). Lateral cutting requires explicit tool capability. Face tools require compatible first-cut diameter and holder geometry.
-* **Parting.** Default to finished face with blade-width and datum correction. Also accept either edge or center. Preserve the retained side. Support full cutoff, specified diameter or remaining web, optional edge preparation, feed reduction and CSS-to-fixed-RPM transition. Evaluate the bore at the actual plane. Default to a mandatory stop on complete separation. Keep the held remainder and detached piece distinct. Continuation policy needs review.
+* **Parting.** Default to finished face with blade-width and datum correction. Also accept either edge or center. Preserve the retained side. Support full cutoff, specified diameter or remaining web, optional edge preparation and feed reduction. Only capable profiles may transition from CSS to fixed RPM. Check the bore at the actual plane. Retain the default mandatory program pause on complete separation. Track detached and held bodies separately. The operator handles physical spindle control. Add no shutdown command or acknowledgment for separation.
+
+### Synchronized motion
+
+Define starts by angular phase at a common Z datum. Lead = pitch × start count. At Z0 two starts are 180° apart. Both cover Z0 to Z−1 in, with a common approach such as Z+0.25 or Z+0.50 in selected separately. Validate acceleration room for each pass, including compound entry. Standard [G33](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g33) waits for index and has no documented arbitrary phase word. Compare target phase support with equivalent synchronization displacements entirely ahead of the work. Require equal usable extent and measured phase at the datum. Never shift the designed thread boundaries.
+
+For the tapered body use G33. Keep axial lead in the model. For a straight synchronized segment with nonzero axial travel, K = axial lead × √(1 + (Δradius / ΔZ)²). Use physical radius even under diameter programming. Derive precision from the axial error budget after formatting. [G76](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g76) E/L entry and exit tapers do not define the body taper. Validate phase and lead against spindle-correlated motion evidence beyond interpreter replay.
 
 ## A7 · Manual programming and output
 
@@ -109,7 +123,7 @@ Automatic output favors explicit turning and qualified native conventional drill
 
 **Q7, Q10, Q18, Q20.** One viewport supports design, toolpath, removal and verification. Preview a single operation, a selection with incoming state or the whole job. Isolate layers, customize colors and show true-scale tooling, reference and nose-center paths and swept envelopes. Support forward and reverse material playback, speed, looping, movement/pass/operation stepping, event and finding navigation. Synchronize tree, section and program lines. Measure diameters, wall thickness, distances, residuals and clearance with uncertainty visible. Separate calculated cutting, positioning and dwell time from editable intervention estimates.
 
-Compare the planned cutting edge and outgoing state with replay of the exact output. Identify local interpretation separately from native LinuxCNC replay with the intended configuration. Report missing coverage for each check. Flag differences before claiming verification. Neither mode certifies physical setup. Phase in deviation-to-cleanup actions after basic playback. A later optional revolved viewer derives from the same section.
+Compare the planned cutting edge and outgoing state with replay of the exact output. Identify local interpretation separately from native LinuxCNC replay with the intended configuration. Report missing coverage for each check. Flag differences before claiming verification. Neither mode certifies physical setup. Phase in deviation-to-cleanup actions after basic playback. A later optional revolved viewer derives from the same section. Trace delayed compensated moves through intervening comments, dwell and stop blocks to their originating operations. Retain output precision and source spans in inch and metric. Mark uncertain attribution explicitly.
 
 | Finding | Result |
 |---|---|
@@ -134,15 +148,43 @@ Append native geometry, operations or both selectively with tool reconciliation,
 
 **Q3, Q22–Q24.** Protect the first factory profile. Allow duplication, editing, import and export of user profiles. Separate operator preferences from verified target capabilities. A copied configuration cannot confer earned verification. Resolve only facts needed for the work. Store consumed offline values as historical evidence. An unavailable target preserves edits.
 
-The proposed local exchange uses authenticated, bounded, versioned data messages. Read target identity, units, machine limits, tool and setup snapshots, capabilities and revision. Negotiate compatible features. Preserve drafts on disconnect or version mismatch. Never replay stale writes or review requests. Use the same path for desktop and controller launch.
+**Industry ZX.** Model manual spindle setting, encoder feedback, synchronized motion, commanded RPM and CSS as separate capabilities. The [factory configuration](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050/industry-cam.ini#L255) has manual speed control. S does not set actual speed. Disable CSS and automatic CSS transitions here. Assume normal axis tracking for programming. Do not require a live RPM reading to generate.
+
+At the controller compare measured speed and required axis rates with applicable limits before synchronization. Preserve native protection and fault codes during execution. Distinguish excessive demand, actual tracking loss, inadequate entry and missing index. Show operation, measured speed and limiting axis when available. Example for a confirmed Z tracking fault:
+
+> Z axis cannot keep up with spindle synchronization. Reduce programmed spindle speed and lower the actual spindle speed manually before retrying.
+
+A display message alone cannot detect tracking loss. Document the target signals, detection gaps and controller response before qualifying each synchronized strategy.
+
+The proposed local exchange uses authenticated, bounded, versioned messages. Read target identity, units, limits, setup, cutting definitions, capabilities and revisions. Exclude measured tool offsets and wear. Negotiate features. Preserve drafts on disconnect or version mismatch. Never replay stale writes or review requests. Both launch paths use this interface.
 
 ## A11 · Program handoff
 
 **Q15, Q18, Q22–Q23.** Send to Edit offers the program identity, digest, job revision, units, target and review evidence. The receiving GUI protects unsaved edits and checks file and target freshness. The controller owns unit-mode changes, program loading and execution. Keep Edit, Load and Start separate. The Q22 unit prompt applies to every import, including external files. Proposed unresolved-unit behavior is review-only until resolved. Do not rewrite external programs.
 
+### Optional tool information in ordinary NGC
+
+Write a compact ASCII comment per intended tool. The structured comment approach is agreed. Example spelling for review:
+
+```text
+; CAM_TOOL_V1 T1 UNIT=in INSERT=CNMG NR=0.008 Q=3
+```
+
+NR is physical nose radius. The [Industry writer](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050/outputs/gcode_writer.py#L413) records diameter D. Normalize known units and dimensions before comparing orientation, form, radius and relevant widths at supported precision. Recognize only designated records. Never infer units from a numbered G21 search. Never infer complete custom-profile agreement from partial fields.
+
+Show a nonmodal summary on import with expandable differences. Refresh after editing, library changes and before start or restart. Missing, stale, conflicting, malformed or unsupported metadata can leave comparison unavailable. Never require a companion file, acknowledgment or override. A geometry mismatch never gates generation, Cycle Start or restart. Handwritten files require no CAM annotations. Never treat comments as executable tool calls.
+
+Separately, the controller checks genuinely required offsets using executable state and machine setup records. Block a required offset known to be undefined. Zero can be valid. A missing comment, unused T number in a header or unresolved expression cannot establish that fault. Preserve normal interpreter checks.
+
+**Setup sheet.** Generate a printable sheet from the job revision with units, datum, stock and stickout where known, operation order, direct T numbers, tool sketches and critical dimensions, spindle settings and manual notes. Label offline requirements as planned. A controller copy can show current exceptions. Neither sheet is required for execution.
+
 ## A12 · Tool-library writes and mill reuse
 
-**Q8, Q23–Q24.** CAM may add library tools and renumber existing tools. Machine commands, geometry offsets, wear and work offsets remain controller-owned. Proposed transactions use stable identity and expected revision. Reject stale requests, occupied destinations and offset fields. Reconcile dependent operations, flag old files and inspect literal tool calls. An offline draft never becomes a queued write.
+**Q8, Q23–Q24.** Allow explicit local add and renumber through the controller service from either launch path. Use expected revision and durable record identity to protect edits. Never use identity to translate T calls. Reject busy, active-tool, occupied, stale and offset-bearing writes. Reconcile affected loaded references before renumbering and show the impact on old files. Never rewrite programs implicitly. No second screen confirmation for routine additions.
+
+After reload verify identity, geometry offset values and wear split, including after external editor round trips. Hold an unverifiable transaction for recovery. Choose comment storage or a controller registry only after testing persistence limits. New tools start without verified offsets.
+
+**Operator-managed exchange.** Use a private repository per machine PC with a published library and separate incoming proposals. Include units, machine, revision, export date, definitions and custom profiles. Exclude live tool.tbl, measured offsets and wear. A pull updates an offline snapshot only. On explicit import reuse identical entries or flag occupied numbers without overwrite. Choosing a free number requires deliberate program editing or regeneration. Reconcile stale publishes. No automatic controller writes on reconnect.
 
 Keep two independently installable applications and independent posts. Align the project envelope, user interactions, recovery, widgets, message transport, formatting and tests where meanings coincide. The mill's read-only exchange does not acquire lathe writes. Keep turning geometry, tool access, planners, stock and machine-specific validation local. Pin shared components to reviewed versions with one upstream owner. Use mill infrastructure when suitable. Establish a shared repository only after two real consumers justify it. Neither product waits for the other to ship.
 

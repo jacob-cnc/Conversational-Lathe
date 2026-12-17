@@ -1,8 +1,20 @@
-# Owner decision record | Conversational Lathe 0.1
+# Owner decision record | Conversational Lathe 0.2
 
 [Overview](../README.md) · [Specification](architecture.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
 **Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q24.** The revised Q16 scope supersedes the earlier threading studies. Proposed refinements, examples and test cases are identified separately. The diagram shows decision dependencies, not the order of machine movements.
+
+## 0.2 owner amendments
+
+These decisions from [review 1](https://github.com/jacob-cnc/Conversational-Lathe/pull/1) govern where earlier examples differ. The detailed tests and exact comment grammar remain proposals.
+
+* **Q3, Q19, Q23.** Target Debian 13, Python 3.13 and LinuxCNC 2.9.10 with a separately verified Debian 12 / 3.11 / 2.9.6 fallback. Migration pending. Test both offline builds and early controller-host load.
+* **Q8–Q9, Q23.** Use direct T numbers end to end. No runtime assignments. Offer setup sheets and operator-managed per-machine GitHub catalogs with separate incoming proposals. Preserve explicit local adds and renumbers. Keep measured offsets and wear exclusively at the controller. Verify values after reload.
+* **Q14, Q22–Q23.** Include optional structured tool comments in generated NGC. No paired file required. Flag known differences without gating generation, start or restart. A handwritten file requires no CAM metadata. Independently enforce genuinely undefined required offsets using controller evidence. Handle unit prompts separately.
+* **Q9, Q12–Q14.** Verify initial setup separately from adjacent tool changes. Distinguish the actual compensated edge from direct G40 motion. Account for every movement before posting, retain raw intersections and test replay attribution.
+* **Q16.** Use angular phase at common axial limits with an independent approach. Correct tapered path lead and output precision. Assume ordinary tracking in CAM. Report sync failures at the controller with the affected axis and corrective speed advice. Manual speed control excludes CSS on the factory profile.
+* **Q17.** Retain the complete-separation pause. Physical spindle handling remains with the operator. No extra shutdown workflow. Chuck, jaw and setup keep-outs alone move to the backlog.
+* **Q11, Q24.** Keep Industry as a comparator, allow qualified alternatives and share proven infrastructure selectively. No implementation authorization.
 
 ```mermaid
 flowchart TD
@@ -130,9 +142,9 @@ See the mill's [event model](https://github.com/jacob-cnc/Conversational-Mill/bl
 
 **Editable presets and custom tools.** An insert designation fills recognized fields for operator review. Every populated field stays editable. Allow tools with no designation and arbitrary cutting profiles for form tools. Preserve the effective edited geometry when saving and reopening. A designation alone cannot establish the actual mounting orientation.
 
-**Offline work.** Support read-only machine snapshots, portable project tool definitions and temporary tools without a station assignment. Reconcile the project with the target table before relying on a machine assignment. Ordinary project edits do not write to the machine table. Use the explicit Q23 library actions when connected.
+**Offline work.** Support read-only cutting-definition snapshots, portable project tools and temporary definitions. Use a direct T number for posted tool calls even when that tool is absent from the library. Ordinary project edits do not write to the machine table. Use explicit Q23 library actions when connected.
 
-**Proposed review case.** Start from a standard insert, change the nose radius to represent a regrind, save and reopen. Verify the edited radius survives and drives affected previews. When another designation is selected, show which edited fields would be replaced. Repeat with a custom form tool created offline and bind it to a machine tool without losing the profile.
+**Proposed review case.** Edit a preset radius for a regrind and verify persistence and preview. Show fields affected by a designation change. Preserve an offline custom profile even when the same T number has another definition on the machine.
 
 ### Q9 · Manual tool changes and positioning
 
@@ -304,7 +316,7 @@ Allow direct dimensional entry or selection of existing geometry. Provide rectan
 8. Support positioning by left edge, right edge, cut center or finished face.
 9. Default to finished-face positioning. Preserve the retained face when blade width changes. Calculate the tool reference from the actual blade width, touch-off datum and retained side. Show the kerf in preview.
 10. Support complete cutoff, stop at a specified diameter or leave a radial web. Evaluate material at the actual cutoff plane, including bore extent.
-11. Allow feed reduction near separation and an optional transition from constant surface speed to fixed RPM.
+11. Allow feed reduction near separation and an optional transition from constant surface speed to fixed RPM on capable profiles only.
 12. Offer optional edge preparation, including chamfers, radii and cleanup allowance. Offer a preceding operation where another tool is required.
 13. Default to a mandatory stop after complete separation. A partial cut that leaves a web does not trigger a separation event.
 14. Track the detached part and held remainder independently. Distinguish predicted separation from confirmed physical removal. Do not assume the detached piece is available for further cutting in the original setup.
@@ -448,9 +460,9 @@ Separate approval validity from file freshness. A spelling edit in an emitted co
 11. Prioritize the 15.6-inch 1920 × 1080 shop displays. Fit the available desktop without manual resizing. Preserve layout preferences and recover after monitor or scaling changes on both platforms.
 12. Keep CAM independently deployable and maintainable from the controller GUI.
 
-**Proposed implementation for library writes.** Send explicit add or renumber requests to the controller service with a stable tool identity and expected table revision. Accept no offset or wear fields. Return the committed mapping or explain the conflict. An offline tool remains a draft until explicitly submitted. Reconnection never silently applies pending writes.
+**Proposed implementation for library writes.** Send explicit add or renumber requests to the controller service with a stable tool identity and expected table revision. Accept no offset or wear fields. Return the updated library record or explain the conflict. An offline tool remains a draft until explicitly submitted. Reconnection never silently applies pending writes.
 
-**Review case.** Renumber T3 to T8. If T8 is occupied, show the conflict without overwriting it. On success preserve the same physical tool and its existing offset and wear values. Reconcile dependent operations, flag previously generated files and review literal tool calls in custom blocks. A newly added tool cannot inherit another tool’s offsets. If the controller cannot preserve the binding, leave the change unresolved. Exercise concurrent table edits and loss of connection.
+**Review case.** Renumber T3 to T8. If T8 is occupied, show the conflict without overwriting it. On success preserve the same physical tool and its existing offset and wear values. Reconcile dependent operations, flag previously generated files and review literal tool calls in custom blocks. A newly added tool cannot inherit another tool’s offsets. If the controller cannot preserve record identity, leave the change unresolved. Exercise concurrent table edits and loss of connection.
 
 ### Sharing with Conversational Mill
 

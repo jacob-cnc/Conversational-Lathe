@@ -1,6 +1,6 @@
 # Conversational Lathe
 
-**Architecture review 0.1 · 17 December 2026 · P0, research and planning**
+**Architecture review 0.2 · 17 December 2026 · P0, research and planning**
 
 A standalone two-axis turning application for Windows and Linux. The first target is the Industry ZX LinuxCNC lathe. Start with a journal in four dimensions and keep the same geometry as the job grows into a multi-tool sleeve.
 
@@ -10,9 +10,11 @@ A standalone two-axis turning application for Windows and Linux. The first targe
 |---|---|
 | [Architecture specification](docs/architecture.md) | A1–A12 cover the operator workflow, headless core, turning geometry, planning, stock, verification, controller and shared components |
 | [Phased implementation plan](docs/implementation-plan.md) | P0–P6 distinguish the first offline demonstration, complete operation coverage and connected release evidence |
-| [Operation capability matrix](docs/operation-capability-matrix.md) | 39 cases with required inputs, candidate strategies, acceptance tests and proposed phases |
-| [Review brief for Claude](docs/claude-review.md) | Independent review request, pinned sources, twelve challenges and requested findings format |
+| [Operation capability matrix](docs/operation-capability-matrix.md) | 43 cases with required inputs, candidate strategies, acceptance tests and proposed phases |
+| [Original 0.1 brief for Claude](docs/claude-review.md) | Independent review request, pinned sources, twelve challenges and requested findings format |
 
+
+**0.2 review outcome.** [Review 1](https://github.com/jacob-cnc/Conversational-Lathe/pull/1) informed the [owner amendments](docs/decisions.md#02-owner-amendments). Use direct T numbers, optional structured NGC comments and advisory geometry checks. Handwritten files need no CAM metadata. Include setup sheets and operator-managed library exchange. Target Debian 13 / Python 3.13 / LinuxCNC 2.9.10 with separate fallback qualification. Migration and machine testing remain pending.
 **Decision authority.** The [Q1–Q24 owner record](docs/decisions.md) governs scope. The specification consolidates those decisions. The delivery sequence, exact interfaces and engine choices are proposals for review. This repository contains documentation only. Implementation, physical trials and release remain separate decisions.
 
 ## Decisions that affect the design most

@@ -1,4 +1,4 @@
-# Conversational Lathe | Operation capability matrix 0.1
+# Conversational Lathe | Operation capability matrix 0.2
 
 [Specification](architecture.md) · [Phase exits](implementation-plan.md) · [Review questions](claude-review.md)
 
@@ -40,13 +40,13 @@ The [roughing study](roughing.md) defines quantitative fixtures. Compare maximum
 | G04 · Relief and undercut | Selected profile, tool access, feature dependency | C explicit. Optional independent finishing | Move a required relief after threading. Reveal broken dependency. Preserve inaccessible stock | P4 |
 | G05 · Profile groove | Trapezoid, arcs, breaks or arbitrary chain | Plunge turning or profile follow only when capable, C | Reject a 3 mm flat blade reaching a 2 mm floor. Offer reachable partial work and another tool | P4 |
 | G06 · Partial parting | Datum, retained side, kerf, local ID, web or stop diameter | Industry vs LibLathe part-off, C explicit | Preserve radial web. No automatic separation or separation stop | P4 |
-| G07 · Full parting | Same plus actual topology and grip | C explicit, default mandatory separation stop | Through tube vs blind bore. Retain finished face on width change. Distinguish detached and held bodies | P4 |
+| G07 · Full parting | Same plus actual topology and held side | C explicit, default mandatory separation pause | Through tube vs blind bore. Retain finished face on width change. Track both bodies. No additional spindle action or prompt | P4 |
 
-Test all five groove strategies, including progressive and staggered plunges. Compare distance, percentage, overlap and plunge-count inputs. Test continuous, chip-break and full withdrawal. Verify independent wall and floor allowances plus none, walls, floor, continuous, split and separate-operation finishing. Check both edge datums, center and finished face. Include edge preparation, feed reduction and optional CSS transition. See [Q17](decisions.md#grooving-and-parting).
+Test all five groove strategies, including progressive and staggered plunges. Compare distance, percentage, overlap and plunge-count inputs. Test continuous, chip-break and full withdrawal. Verify independent wall and floor allowances plus none, walls, floor, continuous, split and separate-operation finishing. Check both edge datums, center and finished face. Include edge preparation, feed reduction and optional CSS transition on capable profiles. See [Q17](decisions.md#grooving-and-parting).
 
 ## 3 · Initial threading scope
 
-All thread rows enter P4 after the P1 feasibility review. Use the short Q16 form. Test OD and ID where supported. Compare actual lead, individual synchronized entries, exits and usable thread length. Ordinary feed is never an equivalent substitute. The section view can inspect an envelope without certifying phase or fit.
+All thread rows enter P4 after the P1 feasibility review. Use the short Q16 form. Test OD and ID where supported. Compare actual lead, individual synchronized entries, exits and usable thread length. Ordinary feed is never an equivalent substitute. The section view can inspect an envelope without certifying phase or fit. G76 E/L only taper entry or exit. Repeat I/J/K diameter versus radius tests in G7/G8 for each supported build. M12 applies to all synchronized operations including supported tapping.
 
 | ID · family | Preset or input | Candidate output | Required evidence | Phase |
 |---|---|---|---|---|
@@ -54,8 +54,8 @@ All thread rows enter P4 after the P1 feasibility review. Use the short Q16 form
 | S02 · Metric | Coarse and fine proposed first | Qualified G76 for straight equivalents | Pitch survives inch job and output rounding. Verify actual pass count | P4 |
 | S03 · ACME | General-purpose starting subset | Compare supported cycle to synchronized passes | Verify form-specific tool and depth. Never assume a V-thread infeed | P4 |
 | S04 · Metric trapezoidal | Tr preset | Same comparison as S03 | Independent dimensional fixture and root geometry | P4 |
-| S05 · Tapered NPT | Nominal pipe size and reference plane | Explicit synchronized candidate | Verify taper, gauge reference, axial lead and vector distance per revolution. Entry taper alone cannot describe a tapered thread body | P4 |
-| S06 · Multiple starts | Start count applied to a compatible definition | Qualified repeated cycles or explicit synchronized passes | Pitch 2 mm × 3 gives 6 mm/rev axial lead. Verify phase spacing and common usable span, including first and last starts | P4 |
+| S05 · Tapered NPT | Nominal size, reference plane and axial lead | G33 only on this target | 14 TPI at 1:16 diameter taper gives K ≈ 0.07146344 in/rev. Compare rounded output, gauge plane and spindle-correlated axial advance | P1d proof, P4 |
+| S06 · Multiple starts | Common Z limits, angular phases, pitch, count and separate approach | Qualify index-relative entry outside material or true phase control | Two starts at 0°/180° share Z0 to Z−1 in with +0.25 or +0.50 in approach. Three at 2 mm pitch give 6 mm lead and 120° spacing. Check every pass for acceleration, phase and full span | P1d proof, P4 |
 | S07 · User-defined | Simple diameter, depth, pitch and angle parameters | Only a qualified supported form | Mark modified standards, reject incompatible insert geometry and preserve draft | P4 |
 
 Industry's [thread data](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050/models/thread_data.py) is a candidate source. Verify each offered preset separately. Exact sizes, handedness combinations, pass defaults, relief and pullout qualification are review items. The earlier expanded Q16 catalog and advanced scheduling controls are outside this baseline.
@@ -66,12 +66,18 @@ Industry's [thread data](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/f
 |---|---|---|---|
 | M01 · Quick Moves | S, rapid, feed, arc, retract, dwell | Inherited axes and feed, T/Q arcs, absolute, resolved and linked increments. Rapid removes no material | P2 simple, P3 full |
 | M02 · Detached moves | Independent sequence with origin and state boundaries | Detach last pass. Edit shoulder. Retain override once or report ambiguous remap. Protect synchronized spans | P3 |
-| M03 · Transitions | Explicit pose and state before and after each link | Check full, minimum and stay-engaged links. Test diagonal, axis order, waypoint and manual override after reorder | P2 basic, P3 full |
-| M04 · Manual change | Adjacent different T numbers, work coordinates only | T1/T1/T2/T1 produces two changes. Suppress T2 and inspect orphaned override. Verify park in replay | P2 |
-| M05 · Structured events | Stops, inspection, dwell, spindle, coolant, comments, retract, work offset | Confirm occurrence counts on reorder, barrier behavior, CSS limits and independent intervention time | P4 |
+| M03 · Transitions | Planned pose and state before and after each link | Full, minimum, engaged, diagonal, axis order and waypoint after reorder. Reject post-only motion and unverified Z traverse with empty stock evidence | P1b proof, P2 basic, P3 full |
+| M04 · Manual change | First setup and offset activation before dependent movement. Adjacent direct T changes in work coordinates | T1/T1/T2/T1 gives two changes. Suppress T2 for zero changes. Inspect orphaned override and replay park | P1b proof, P2 |
+| M05 · Structured events | Stops, inspection, dwell, spindle, coolant, comments, retract, work offset | Verify counts after reorder, barriers and intervention time. Test CSS limits only on capable profiles. Disable CSS on Industry ZX | P4 |
 | M06 · Custom blocks and routines | Named authored text with unit context and resolved effects | Convert known quantities. Preserve RPM. Flag ambiguous macros, unknown stock and outgoing tool. Never auto-execute imports | P1 unit study, P4 full |
-| M07 · Tool-library requests | Explicit add and renumber only | T3 to T8 collision, stale table, disconnect, wear preservation and stale references in posted files | P1 contract, P6 connected |
+| M07 · Tool-library requests | Explicit local add and renumber only | Reject active, occupied T8, stale or busy writes. Preserve identity, offset values and wear after T3 to T8 reload. Flag affected files without translating T calls | P1e contract, P6 connected |
 | M08 · Controller review | External or CAM file, exact revision, target and current units | Both unit mismatch directions, cancellation, mixed file, unsaved Edit and changed bytes. No automatic Load or Start | P2 mock, P6 connected |
+| M09 · Direct tool checks | Optional structured comments and live cutting definitions | Warn on T1 CNMG .008 vs DCMT .016, T2 DCMT .016 vs CCMT .032 and absent custom T3. Matching T4 VNMG .008 stays quiet. Generate all. No alias, confirmation or geometry gate | P1e fixtures, P2 mock, P6 |
+| M10 · Independent setup readiness | Actual required tools and controller setup state | With valid offsets allow start and restart despite geometry differences. Strip comments, corrupt units, edit calls and leave unused T3 in header. No CAM prompt. Distinguish valid zero from a truly undefined required offset, which blocks | P2 mock, P6 |
+| M11 · Setup sheet and catalog | Planned direct T list, setup facts and operator-published snapshot | Print offline requirements and current exceptions. Preserve custom shapes. No offsets exported. Incoming collision cannot overwrite or renumber automatically. Pull never changes the controller | P2 offline, P6 |
+| M12 · Spindle diagnostics | Manual RPM, encoder, measured speed and axis limits | Simulate excess Z demand, combined X/Z, tracking loss, missing index and short entry. Identify cause and axis when known. Preserve native faults. No live RPM dependency in CAM | P1d SIM, P4 operations, P6 |
+
+**Coverage boundary.** M09–M11 require no paired JSON for NGC import. Check NR as radius against known diameter conventions and flag incomplete custom comparisons in details. Chuck, jaw and fixture keep-outs are deferred and earn no clearance credit.
 
 ## 5 · Qualification rule
 

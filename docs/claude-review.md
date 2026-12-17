@@ -1,11 +1,13 @@
 # Claude review brief | Conversational Lathe 0.1
 
+**Historical brief.** Read the [original 0.1 package](https://github.com/jacob-cnc/Conversational-Lathe/tree/036402a) for this request and [PR 1](https://github.com/jacob-cnc/Conversational-Lathe/pull/1) for the review and response. The current [specification](architecture.md) incorporates the 0.2 decisions.
+
 **Requested outcome: independent design review for Jacob.** Remain in P0. Return findings before implementation. Do not modify either controller, start a feature branch, run equipment or treat this brief as approval to build. No implementation or machine qualification is claimed.
 
 ## Reading order
 
 1. Read the [specification A1–A12](architecture.md) against the [Q1–Q24 decision record](decisions.md). The approved threading scope is the reduced Q16. Q21 excludes a dedicated OP2 workflow and legacy importer. Q22 units and Q23 library writes intentionally diverge from the mill.
-2. Compare the [39 capability rows](operation-capability-matrix.md) with [P0–P6 and exit evidence](implementation-plan.md). Distinguish missing requirements from work intentionally scheduled after the first demo.
+2. Compare the [39 original capability rows](https://github.com/jacob-cnc/Conversational-Lathe/blob/036402a/docs/operation-capability-matrix.md) with [P0–P6 and exit evidence](implementation-plan.md). Distinguish missing requirements from work intentionally scheduled after the first demo.
 3. Walk the [shop trials](shop-trials.md) and [roughing experiments](roughing.md). The [source review](source-review.md) identifies candidate boundaries. Challenge reuse recommendations on the same fixtures.
 4. Record the exact lathe design commit reviewed and any newer revisions consulted. Report drift separately. Do not infer installed-machine behavior from repository configuration.
 
