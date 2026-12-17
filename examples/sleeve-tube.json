@@ -10,21 +10,25 @@
   "machine": "industry-zx",
   "revision": 0,
   "setup": {
-    "park": null,
-    "held_side": "chuck",
+    "start_pose": null,
+    "stock": [],
     "blank": {
       "d_outer": 40.0,
       "d_inner": 18.0,
       "z_front": 1.0,
       "z_back": -60.0
     },
-    "stock": [],
-    "start_pose": null,
+    "park": null,
+    "held_side": "chuck",
     "work_offset": "G54"
   },
   "features": [
     {
+      "kind": "profile",
       "name": "OD",
+      "side": "od",
+      "id": "feat_8ebe29c628",
+      "provenance": null,
       "params": {
         "vertices": [
           {
@@ -53,109 +57,106 @@
             "d": 40.0
           }
         ]
-      },
-      "provenance": null,
-      "id": "feat_24a9e696f7",
-      "side": "od",
-      "kind": "profile"
+      }
     },
     {
+      "kind": "span",
       "name": "Bore \u00d822",
+      "side": "id",
+      "id": "feat_f8e6af7bc4",
+      "provenance": null,
       "params": {
         "d": 22.0,
         "z_front": 0.0,
         "z_back": -32.0
-      },
-      "provenance": null,
-      "id": "feat_b1fb7d11b2",
-      "side": "id",
-      "kind": "span"
+      }
     }
   ],
   "tools": [
     {
+      "diameter": null,
+      "hand": "right",
       "nose_radius": 0.8,
-      "front_angle": null,
-      "id": "tool_110001918b",
-      "kind": "turn_od",
-      "lateral": false,
-      "back_angle": null,
-      "min_bore": null,
-      "orientation": null,
-      "insert": "CNMG",
-      "source": "project",
-      "hand": "right",
-      "width": null,
-      "reach": null,
-      "diameter": null,
-      "point_angle": null,
       "description": "CNMG rougher",
-      "profile": null,
-      "number": 1
-    },
-    {
-      "nose_radius": 0.4,
+      "point_angle": null,
+      "lateral": false,
       "front_angle": null,
-      "id": "tool_10c59c93dc",
+      "width": null,
+      "orientation": null,
+      "source": "project",
       "kind": "turn_od",
-      "lateral": false,
+      "number": 1,
       "back_angle": null,
-      "min_bore": null,
-      "orientation": null,
-      "insert": "DCMT",
-      "source": "project",
-      "hand": "right",
-      "width": null,
-      "reach": null,
-      "diameter": null,
-      "point_angle": null,
-      "description": "DCMT finisher",
+      "insert": "CNMG",
       "profile": null,
-      "number": 2
+      "id": "tool_cf8fe46439",
+      "reach": null,
+      "min_bore": null
     },
     {
+      "diameter": null,
+      "hand": "right",
       "nose_radius": 0.4,
-      "front_angle": null,
-      "id": "tool_af4d1ecd73",
-      "kind": "bore",
-      "lateral": false,
-      "back_angle": null,
-      "min_bore": 16.0,
-      "orientation": null,
-      "insert": "CCMT",
-      "source": "project",
-      "hand": "right",
-      "width": null,
-      "reach": 40.0,
-      "diameter": null,
+      "description": "DCMT finisher",
       "point_angle": null,
-      "description": "Boring bar",
+      "lateral": false,
+      "front_angle": null,
+      "width": null,
+      "orientation": null,
+      "source": "project",
+      "kind": "turn_od",
+      "number": 2,
+      "back_angle": null,
+      "insert": "DCMT",
       "profile": null,
-      "number": 3
+      "id": "tool_cfb6c01c69",
+      "reach": null,
+      "min_bore": null
     },
     {
-      "nose_radius": 0.1,
-      "front_angle": null,
-      "id": "tool_a51c4439bb",
-      "kind": "part",
-      "lateral": false,
-      "back_angle": null,
-      "min_bore": null,
-      "orientation": null,
-      "insert": "",
-      "source": "project",
-      "hand": "right",
-      "width": 3.0,
-      "reach": null,
       "diameter": null,
+      "hand": "right",
+      "nose_radius": 0.4,
+      "description": "Boring bar",
       "point_angle": null,
-      "description": "3 mm parting blade",
+      "lateral": false,
+      "front_angle": null,
+      "width": null,
+      "orientation": null,
+      "source": "project",
+      "kind": "bore",
+      "number": 3,
+      "back_angle": null,
+      "insert": "CCMT",
       "profile": null,
-      "number": 5
+      "id": "tool_0e19c0e11d",
+      "reach": 40.0,
+      "min_bore": 16.0
+    },
+    {
+      "diameter": null,
+      "hand": "right",
+      "nose_radius": 0.1,
+      "description": "3 mm parting blade",
+      "point_angle": null,
+      "lateral": false,
+      "front_angle": null,
+      "width": 3.0,
+      "orientation": null,
+      "source": "project",
+      "kind": "part",
+      "number": 5,
+      "back_angle": null,
+      "insert": "",
+      "profile": null,
+      "id": "tool_8afb1e9fa7",
+      "reach": null,
+      "min_bore": null
     }
   ],
   "operations": [
     {
+      "overrides": {},
       "params": {
         "z": 0.0,
         "d_outer": 42.0,
@@ -164,15 +165,15 @@
         "feed": 0.15,
         "rpm": 800
       },
-      "tool_id": "tool_110001918b",
       "enabled": true,
-      "feature_ids": [],
-      "type": "face",
-      "id": "op_dd3013c154",
       "name": "Face",
-      "overrides": {}
+      "type": "face",
+      "tool_id": "tool_cf8fe46439",
+      "id": "op_ee26987c77",
+      "feature_ids": []
     },
     {
+      "overrides": {},
       "params": {
         "side": "od",
         "direction": "z",
@@ -183,17 +184,17 @@
         "feed": 0.25,
         "rpm": 800
       },
-      "tool_id": "tool_110001918b",
       "enabled": true,
-      "feature_ids": [
-        "feat_24a9e696f7"
-      ],
-      "type": "rough_turn",
-      "id": "op_6fd9be431e",
       "name": "Rough OD",
-      "overrides": {}
+      "type": "rough_turn",
+      "tool_id": "tool_cf8fe46439",
+      "id": "op_3fe5e479ab",
+      "feature_ids": [
+        "feat_8ebe29c628"
+      ]
     },
     {
+      "overrides": {},
       "params": {
         "side": "od",
         "passes": 1,
@@ -201,17 +202,17 @@
         "rpm": 1200,
         "comp": "computer"
       },
-      "tool_id": "tool_10c59c93dc",
       "enabled": true,
-      "feature_ids": [
-        "feat_24a9e696f7"
-      ],
-      "type": "finish",
-      "id": "op_bc187ff3fc",
       "name": "Finish OD",
-      "overrides": {}
+      "type": "finish",
+      "tool_id": "tool_cfb6c01c69",
+      "id": "op_4557b98642",
+      "feature_ids": [
+        "feat_8ebe29c628"
+      ]
     },
     {
+      "overrides": {},
       "params": {
         "side": "id",
         "direction": "z",
@@ -221,17 +222,17 @@
         "feed": 0.15,
         "rpm": 700
       },
-      "tool_id": "tool_af4d1ecd73",
       "enabled": true,
-      "feature_ids": [
-        "feat_b1fb7d11b2"
-      ],
-      "type": "rough_turn",
-      "id": "op_10bbc05246",
       "name": "Rough bore",
-      "overrides": {}
+      "type": "rough_turn",
+      "tool_id": "tool_0e19c0e11d",
+      "id": "op_8b119e2340",
+      "feature_ids": [
+        "feat_f8e6af7bc4"
+      ]
     },
     {
+      "overrides": {},
       "params": {
         "side": "id",
         "passes": 1,
@@ -239,17 +240,17 @@
         "rpm": 900,
         "comp": "computer"
       },
-      "tool_id": "tool_af4d1ecd73",
       "enabled": true,
-      "feature_ids": [
-        "feat_b1fb7d11b2"
-      ],
-      "type": "finish",
-      "id": "op_c782428ccd",
       "name": "Finish bore",
-      "overrides": {}
+      "type": "finish",
+      "tool_id": "tool_0e19c0e11d",
+      "id": "op_ece2818989",
+      "feature_ids": [
+        "feat_f8e6af7bc4"
+      ]
     },
     {
+      "overrides": {},
       "params": {
         "z": -30.0,
         "datum": "finished_face",
@@ -258,13 +259,12 @@
         "rpm": 400,
         "separation_pause": true
       },
-      "tool_id": "tool_a51c4439bb",
       "enabled": true,
-      "feature_ids": [],
-      "type": "part",
-      "id": "op_74bc0a5d9a",
       "name": "Part off",
-      "overrides": {}
+      "type": "part",
+      "tool_id": "tool_8afb1e9fa7",
+      "id": "op_5f925ef35f",
+      "feature_ids": []
     }
   ],
   "acknowledged": [],

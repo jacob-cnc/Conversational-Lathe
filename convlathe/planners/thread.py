@@ -72,8 +72,10 @@ def depth_schedule(total: float, passes: Optional[int], first_doc: Optional[floa
     if total <= 0:
         return []
     if not passes:
-        fd = first_doc or min(0.25, total / 2)
-        passes = max(3, min(40, int(math.ceil((total / fd) ** 2))))
+        if first_doc:
+            passes = max(3, min(40, int(math.ceil((total / first_doc) ** 2))))
+        else:
+            passes = max(4, min(24, int(round(4 + total * 5))))   # ~14 passes for 2 mm of depth
     out = []
     for i in range(1, passes + 1):
         d = total * math.sqrt(i / passes)

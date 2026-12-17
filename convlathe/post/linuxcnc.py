@@ -647,6 +647,14 @@ def _cycle(w: _Writer, m: Move, mid: str):
         kind = kinds.get(k, "length" if isinstance(v, float) else "num")
         if kind == "radius":
             out.append(f"{k}{w.x(float(v))}")
+        elif kind == "length" and g == "G76" and k in "PJK":
+            # lead and depth words set the pass sequence: keep 6 decimals (C3)
+            val = float(v) / w.u.to_mm
+            if k == "J":
+                # round the first depth UP so J*sqrt(n) reaches K on the planned
+                # pass, not one sliver pass later (checked by replay.cycles)
+                val = math.ceil(val * 1e6 - 1e-6) / 1e6
+            out.append(f"{k}{fmt(val, w.u, 6)}")
         elif kind == "length":
             out.append(f"{k}{w.n(float(v))}")
         elif kind == "feed":

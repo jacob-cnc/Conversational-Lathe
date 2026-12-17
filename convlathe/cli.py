@@ -38,6 +38,9 @@ def cmd_post(a):
             print(f"BLOCKED {f.code}: {f.message}", file=sys.stderr)
         return 2
     res = _post(job, plan, a.units)
+    from .replay.cycles import check_native_cycles
+    for f in list(res.findings) + check_native_cycles(plan, res):
+        print(f"[{f.severity.value:11}] {f.code}: {f.message}")
     out = a.output or a.job.rsplit(".", 1)[0] + ".ngc"
     with open(out, "w", encoding="ascii", newline="\n") as fh:
         fh.write(res.text)

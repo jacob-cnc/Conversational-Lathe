@@ -169,6 +169,11 @@ def complete(services: Services, job, profile, plan, units=None, want_post: bool
             try:
                 out.post = services.post.fn(out.plan, job, profile, units)
                 out.findings += list(getattr(out.post, "findings", []))
+                try:
+                    from convlathe.replay.cycles import check_native_cycles
+                    out.findings += check_native_cycles(out.plan, out.post)
+                except Exception as exc:  # equivalence check is advisory
+                    out.errors.append(f"cycle check failed: {exc}")
             except Exception as exc:
                 out.errors.append(f"post failed: {exc}")
     return out

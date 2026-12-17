@@ -10,6 +10,7 @@ from convlathe.post.linuxcnc import post
 from convlathe.profiles import get_profile
 from convlathe.replay import replay
 from convlathe.replay.compare import compare
+from convlathe.replay.cycles import check_native_cycles
 
 EXAMPLES = sorted((Path(__file__).parents[2] / "examples").glob("*.json"))
 
@@ -25,3 +26,4 @@ def test_example(path):
     assert res.text.count(" M6") == sum(1 for m in plan.moves if (m.event or {}).get("type") in ("tool_change", "first_tool"))
     cmp = compare(plan, res, replay(res.text, prof, {t.number: t for t in job.tools}))
     assert cmp.checked > 0 and not cmp.mismatches
+    assert not check_native_cycles(plan, res)

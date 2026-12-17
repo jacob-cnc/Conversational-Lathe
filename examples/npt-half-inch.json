@@ -10,9 +10,7 @@
   "machine": "industry-zx",
   "revision": 0,
   "setup": {
-    "park": null,
-    "held_side": "chuck",
-    "blank": null,
+    "start_pose": null,
     "stock": [
       {
         "id": "s1",
@@ -23,60 +21,62 @@
         "d_min": 0.0
       }
     ],
-    "start_pose": null,
+    "blank": null,
+    "park": null,
+    "held_side": "chuck",
     "work_offset": "G54"
   },
   "features": [
     {
+      "kind": "thread",
       "name": "1/2 NPT",
+      "side": "od",
+      "id": "feat_f36c1de57c",
+      "provenance": null,
       "params": {
         "designation": "1/2 NPT",
         "z_front": 0.0,
         "z_back": -19.049999999999997
-      },
-      "provenance": null,
-      "id": "feat_c265a3f82a",
-      "side": "od",
-      "kind": "thread"
+      }
     }
   ],
   "tools": [
     {
-      "nose_radius": 0.05,
-      "front_angle": null,
-      "id": "tool_ba8978edd8",
-      "kind": "thread_od",
-      "lateral": false,
-      "back_angle": null,
-      "min_bore": null,
-      "orientation": null,
-      "insert": "16ER",
-      "source": "project",
-      "hand": "right",
-      "width": null,
-      "reach": null,
       "diameter": null,
-      "point_angle": null,
+      "hand": "right",
+      "nose_radius": 0.05,
       "description": "60\u00b0 threading",
+      "point_angle": null,
+      "lateral": false,
+      "front_angle": null,
+      "width": null,
+      "orientation": null,
+      "source": "project",
+      "kind": "thread_od",
+      "number": 6,
+      "back_angle": null,
+      "insert": "16ER",
       "profile": null,
-      "number": 6
+      "id": "tool_6eea2707b5",
+      "reach": null,
+      "min_bore": null
     }
   ],
   "operations": [
     {
+      "overrides": {},
       "params": {
         "rpm": 250,
         "spring_passes": 1
       },
-      "tool_id": "tool_ba8978edd8",
       "enabled": true,
-      "feature_ids": [
-        "feat_c265a3f82a"
-      ],
-      "type": "thread",
-      "id": "op_5aadf2bed7",
       "name": "Thread 1/2 NPT",
-      "overrides": {}
+      "type": "thread",
+      "tool_id": "tool_6eea2707b5",
+      "id": "op_93441dee8f",
+      "feature_ids": [
+        "feat_f36c1de57c"
+      ]
     }
   ],
   "acknowledged": [],
