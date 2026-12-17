@@ -83,11 +83,22 @@ def sync_segments(text: str, profile=None) -> List[SyncSegment]:
 
 
 def precheck(text: str, profile, rpm: Optional[float], operation_of: Optional[Dict[int, str]] = None,
-             run_up: Optional[Dict[int, float]] = None) -> List[Finding]:
-    """Measured-RPM check before Cycle Start or before the next synchronized
-    segment. ``operation_of`` maps line -> operation name (from the CAM line
-    map when present); ``run_up`` maps line -> planned air run-up (mm)."""
+             run_up: Optional[Dict[int, float]] = None, at_line: Optional[int] = None) -> List[Finding]:
+    """Measured-RPM check. ``operation_of`` maps line -> operation name (from
+    the CAM line map when present); ``run_up`` maps line -> planned air
+    run-up (mm).
+
+    M12-Q1: with ``at_line`` None this is the program review / Cycle Start
+    check and excess demand only *warns*: a later, slower threading operation
+    must not stop an earlier valid high-speed turning operation. With
+    ``at_line`` (the controller is about to run the synchronized segment at
+    or after that line) the excess demand of that one segment is *refused*;
+    segments further on stay warnings until they are reached. The mechanism
+    that enforces the refusal on the controller is not yet qualified."""
     segs = sync_segments(text, profile)
+    enforce = None
+    if at_line is not None:
+        enforce = next((sg.line for sg in segs if sg.line >= at_line), None)
     out: List[Finding] = []
     if not segs:
         return out
@@ -112,7 +123,7 @@ def precheck(text: str, profile, rpm: Optional[float], operation_of: Optional[Di
             rate = sc.z_rate if sc.limiting_axis == "z" else sc.x_rate
             lim = sc.z_limit if sc.limiting_axis == "z" else sc.x_limit
             out.append(Finding(
-                "SYNC_EXCESS_DEMAND", Severity.REFUSE,
+                "SYNC_EXCESS_DEMAND", Severity.REFUSE if sg.line == enforce else Severity.WARNING,
                 f"{axis} axis cannot keep up with spindle synchronization at {where}: measured "
                 f"{rpm:.0f} RPM needs {rate:.1f} mm/s, the limit is {lim:.1f} mm/s. "
                 f"Lower the actual spindle speed manually to below {sc.max_rpm:.0f} RPM before starting.",

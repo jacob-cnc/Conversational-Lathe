@@ -54,6 +54,10 @@ def test_spindle_precheck_and_diagnosis():
     hi = precheck(PROG, INDUSTRY_ZX, 900)
     assert hi and all(f.code == "SYNC_EXCESS_DEMAND" and f.inputs["axis"] == "z" for f in hi)
     assert "manually" in hi[0].message
+    # M12-Q1: review warns only; the segment about to run is the one refused
+    assert all(f.severity.value == "warning" for f in hi)
+    at = precheck(PROG, INDUSTRY_ZX, 900, at_line=segs[1].line)
+    assert [f.severity.value for f in at] == ["warning", "refuse"]
     assert precheck(PROG, INDUSTRY_ZX, None)[0].code == "SYNC_NO_SPEED"
     line = segs[0].line
     d = diagnose(Snapshot(rpm=900, line=line, f_errored={1: True}), segs, INDUSTRY_ZX)
