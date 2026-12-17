@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q12.** Implementation details and Q13–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q13.** Implementation details and Q14–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -39,6 +39,7 @@ flowchart TD
 | Q10 | What can the operator accept? | Four validation levels. Allow feasible exceptions, preserve residuals, offer direct cleanup and remember decisions until relevant inputs change. |
 | Q11 | How do we choose planners? | One shared interface and replaceable strategies by operation family. Preserve the geometry editing experience across planners. |
 | Q12 | Who handles tool nose compensation? | Choose Computer, Control or Off per operation. Use configurable machine-profile defaults and verify the physical cutting edge. |
+| Q13 | How are approaches, retracts and transfers planned? | Plan and validate every transition before posting. Default to minimum retract where supported. Retain valid graphical overrides. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -196,7 +197,21 @@ Support equalized cuts by default, maximum-first and balanced final two, with an
 
 **Proposed review case.** Rough a bore along X and finish its radiused shoulder under Control. Show the compensation handoff and compare the actual swept edge with a Computer finish on the same geometry. Reverse travel, shorten the lead-in, then change the nose radius. Check the selected side, available clearance, residual section and stale-output warning separately. Repeat with Off to verify that the preview still shows the physical tool.
 
-### Q13 · Who plans links?
+### Q13 · Approaches, retracts and transfers
+
+**Agreed.** The following nine decisions apply to the transition workflow.
+
+1. Set entry and exit independently. Offer automatic, linear, angular, tangential, arc and custom paths. Expose the relevant distances, angles, radii and feeds.
+2. Offer full retract to the clearance boundary, minimum retract through verified clear space and stay-engaged feed links between compatible passes.
+3. Default to minimum retract when the available material information establishes clearance along the complete route. If that evidence is missing, evaluate a full retract against known bounds or flag the missing information. Never infer clear space from missing stock.
+4. Support automatic, X-first, Z-first, direct diagonal and custom waypoint positioning. Check every leg, including the route through a bore mouth or over a shoulder.
+5. Set radial and axial clearance independently.
+6. Set approach, disengagement and transfer feeds independently. Support absolute and percentage overrides and show the resulting feed. Provide machine defaults and operation overrides for clearance and feed settings.
+7. Allow graphical selection and editing of individual transitions. Show calculated clearance, change the route, add, move or remove waypoints, choose rapid or controlled feed where appropriate and offer Reset to automatic.
+8. Preserve manual edits through regeneration when their references and geometry remain valid. Revalidate changed routes and flag invalid overrides for review.
+9. Explicitly plan and validate every transition before posting. Include entry, exit, pass links, operation transfers and park movements in preview. The post may not invent positioning moves.
+
+**Proposed division of responsibility.**
 
 Each operation must declare its entry and final pose, in-cut links, material effects and modal requirements. The job planner owns transfers between them, including park. The post cannot add unreviewed motion. Compare planned versus replayed paths to locate omissions. A route returning through a bore mouth and one withdrawing outside a shaft are different strategies. Reuse the available transition logic where it meets this contract.
 
