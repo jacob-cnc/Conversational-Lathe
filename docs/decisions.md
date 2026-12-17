@@ -1,8 +1,8 @@
-# Proposed architectural questions and answers
+# Owner decision record | Conversational Lathe 0.1
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q23.** Further threading decisions, Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q24.** The revised Q16 scope supersedes the earlier threading studies. Proposed refinements, examples and test cases are identified separately. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -50,6 +50,7 @@ flowchart TD
 | Q21 | Which files travel with the job? | Self-contained versioned JSON, separate generated NGC, selective native imports and independent templates. Use ordinary Save As for another setup. |
 | Q22 | How does manual programming fit the job? | Quick Moves, custom blocks, events and reusable routines. Match CAM dimensions to active units and prompt on a controller import mismatch. |
 | Q23 | How does CAM connect to the lathe? | Launch directly from the PC or from the controller. CAM can add and renumber library tools. The controller owns offsets, machine commands and execution. |
+| Q24 | What should the two applications share? | Share compatible infrastructure and conventions through pinned components. Keep domain logic and application releases independent. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -451,11 +452,20 @@ Separate approval validity from file freshness. A spelling edit in an emitted co
 
 **Review case.** Renumber T3 to T8. If T8 is occupied, show the conflict without overwriting it. On success preserve the same physical tool and its existing offset and wear values. Reconcile dependent operations, flag previously generated files and review literal tool calls in custom blocks. A newly added tool cannot inherit another tool’s offsets. If the controller cannot preserve the binding, leave the change unresolved. Exercise concurrent table edits and loss of connection.
 
-### Remaining delivery proposals
+### Sharing with Conversational Mill
 
-| ID | Question | Proposed answer | Alternative trigger |
-|---|---|---|---|
-| Q24 | How far should mill and lathe share software? | Share file recovery, finding presentation, job identity, units, review messages and display tests where semantics match. Keep turning geometry, access and synchronization local. | Extract shared components only after both consumers have examples and an upgrade owner. A second lathe should first need a profile, then a post if its interpreter differs, then a new planner only if its physics differs. |
+**Q24 · Agreed.**
+
+1. Keep Conversational Mill and Conversational Lathe separate products. Either can run without the other installed.
+2. Reuse compatible infrastructure and UI components such as recovery, undo transactions, input controls and finding presentation.
+3. Keep machining geometry, operation planners, material simulation and machine-specific validation independent.
+4. Align navigation, visual design, keyboard behavior and operator interactions while preserving turning-specific workflows.
+5. Use a common project envelope for identity, schema, application version, units, machine type, profile reference and metadata. Keep geometry, tools and operation payloads specific to the product. Recognize a wrong-product file without trying to interpret its machining data.
+6. Share compatible communication infrastructure. Negotiate machine-specific permissions separately. The lathe library permissions do not extend to the mill.
+7. Keep independent posts and share suitable formatting utilities.
+8. Give each shared component one authoritative upstream owner and pin reviewed versions in each consumer.
+9. Establish a dedicated shared-components repository when actual reuse justifies it.
+10. Prefer suitable mill infrastructure without making lathe delivery depend on mill completion.
 
 ## Three coherent paths through the tree
 
@@ -472,4 +482,4 @@ Separate approval validity from file freshness. A spelling edit in an emitted co
 3. **Q11 and Q13** — Can the existing planner expose every transfer cheaply enough to keep it intact?
 4. **Q23** — Does the whole loop from launch through return beat the current tab on the shop screen?
 
-These four answers determine most downstream work. Controller cycle preferences and display acceleration can wait for evidence.
+The cycle preferences are settled in Q15. Controller qualification and display performance still need evidence.
