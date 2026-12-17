@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q11.** Implementation details and Q12–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q12.** Implementation details and Q13–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -38,6 +38,7 @@ flowchart TD
 | Q9 | When and where do tools change? | Manual only for now. Change only between adjacent toolpaths with different tool numbers. Use a machine-profile default or an individual override in work coordinates. |
 | Q10 | What can the operator accept? | Four validation levels. Allow feasible exceptions, preserve residuals, offer direct cleanup and remember decisions until relevant inputs change. |
 | Q11 | How do we choose planners? | One shared interface and replaceable strategies by operation family. Preserve the geometry editing experience across planners. |
+| Q12 | Who handles tool nose compensation? | Choose Computer, Control or Off per operation. Use configurable machine-profile defaults and verify the physical cutting edge. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -175,15 +176,25 @@ Support equalized cuts by default, maximum-first and balanced final two, with an
 
 ### Q12 · Where should nose compensation live?
 
-The first study favored CAM computation. **For the first comparison retain the existing control-compensated path as the baseline and leave production ownership open.** The source review revealed explicit compensation contours already present in pass records. Throwing those away before measuring the shop's wear adjustment workflow would be premature.
+**Agreed.** Keep compensation explicit and independent of tool geometry and wear offsets.
 
-| Path | Advantage | Cost and decision test |
-|---|---|---|
-| Controller compensation | Retains a familiar offset workflow | Need verified lead-in, lead-out, orientation and interpreter replay. Favor it if an insert change preserves accuracy and review remains clear. |
-| CAM compensation | Reference coordinates can be inspected directly in offline work | Requires a validated touch-off transform and replanning after relevant geometry changes. Favor it if controller behavior cannot be reproduced adequately and physical comparison passes. |
-| Neither yet qualified | Keep drafts and independently supported straight work | Hold unsupported profiles. Never stack compensation or silently change method. |
+1. Support both Computer and Control. Computer calculates the programmed reference path in CAM with controller radius compensation off. Control sends the intended contour for LinuxCNC to compensate. Never apply both to the same cut.
+2. Offer an explicit Off mode. Follow the entered reference-point path without nose compensation. Still model the actual cutting edge and show any discrepancy from the intended surface.
+3. Select the mode per operation. Show the effective mode and its source. Never silently switch methods when a requested method cannot be planned.
+4. Use the strategy defaults below, configurable through the machine profile.
+5. For Control, determine G41 or G42 from the actual contour, tool orientation and travel direction. Re-evaluate on reversal. OD or ID alone is insufficient.
+6. Include compensation entry, engagement, exit and cancellation in the plan, simulation and validation. Show a specific finding when the chosen method has insufficient room.
+7. Warn when a tool-table change invalidates previously generated output. Identify affected operations and changed values. Recheck the result before presenting it as current.
 
-Compare the **physical cutting edge**, final material, wear edit and outgoing controller state. Matching text is a poor criterion.
+| Operation or pass | Initial default |
+|---|---|
+| Straight longitudinal roughing and radial X roughing | Computer-managed geometry, G40 |
+| Contour-parallel, profile-following and rest roughing | Computer |
+| Cleanup and finish contours | Control |
+| Grooving, parting and custom form tools | Computer |
+| Quick moves | Explicit operator selection |
+
+**Proposed review case.** Rough a bore along X and finish its radiused shoulder under Control. Show the compensation handoff and compare the actual swept edge with a Computer finish on the same geometry. Reverse travel, shorten the lead-in, then change the nose radius. Check the selected side, available clearance, residual section and stale-output warning separately. Repeat with Off to verify that the preview still shows the physical tool.
 
 ### Q13 · Who plans links?
 
