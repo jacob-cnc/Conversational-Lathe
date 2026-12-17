@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q15 and the revised initial Q16 scope.** Further threading decisions, Q17–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17 geometry.** Further threading decisions, grooving and parting strategies, Q18–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -16,7 +16,7 @@ flowchart TD
   G --> H{"Q14 Motion family"}
   H --> I["Q15 Ordinary passes or roughing cycles"]
   H --> J["Q16 Synchronized threads"]
-  H --> K["Q17 Separation and regrip"]
+  H --> K["Q17 Grooving, parting and regrip"]
   I --> L["Q18–20 Review and replay"]
   J --> L
   K --> L
@@ -43,6 +43,7 @@ flowchart TD
 | Q14 | How is a program represented and edited? | One controller-independent plan with traceable movements, events and cycle intent. Support independent posted replay and explicit conversion to editable Quick Moves. |
 | Q15 | How are cycles posted? | Support native and explicit output with profile preferences, operation overrides and mandatory equivalence checks. Defer G70/G71/G72 qualification. |
 | Q16 | What threading belongs in the first release? | Inch and metric threads, ACME, metric trapezoidal, tapered NPT, multiple starts and simple user-defined parameters. |
+| Q17 | Which grooves and cutoff operations are in scope? | External, internal and face grooving, undercuts and reliefs, and parting. Use simple dimensional entry or a selected profile. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -268,6 +269,33 @@ Each operation must declare its entry and final pose, in-cut links, material eff
 **Keep the form simple.** Derive the pass schedule and infeed from appropriate defaults for the selected form. Retain synchronization, clearance, tool compatibility and posted-output checks. Unknown machine capability keeps the affected work in draft. The [existing Industry CAM data](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050f57cd532e6461fd790b5679ba55b200d2/models/thread_data.py) is a starting point for preset verification.
 
 **Deferred from the first release.** Other thread libraries, arbitrary flank and crest/root modeling, advanced tolerance targeting, manual pass tables, selectable infeed strategies, dedicated entry and pullout editors, automatic relief design, inspection and thread recovery. The earlier [definition and scheduling study](https://github.com/jacob-cnc/Conversational-Lathe/blob/0779b4a4d1f76c9ec080d786d201c0ef0f656a91/docs/decisions.md#thread-definition) remains available for later review.
+
+### Grooving and parting
+
+**Q17A · Agreed.** Support five operation types.
+
+1. External grooving
+2. Internal grooving
+3. Face grooving
+4. Undercut and relief grooving
+5. Parting
+
+Allow direct dimensional entry or selection of existing geometry. Provide rectangular and trapezoidal groove forms with optional chamfers and fillets. For arbitrary profiles, reuse the shared geometry editor, smart arcs and corner breaks. Changing the cutting strategy preserves the drawing.
+
+**Q17B · Proposed strategy choices for review**
+
+| Decision | Proposed behavior |
+|---|---|
+| Single plunge | Suggest when the actual cutting profile fits the requested region. Check both corners, the floor and any stock to leave. |
+| Multiple plunges | Offer progressive, center-out and staggered cuts with adjustable overlap. Preview remaining ribs and the final pass. |
+| Plunge turning or profile following | Enable lateral cuts only where the tool permits them. Keep a plunge-only option. Show any unreachable form as residual material. |
+| Chip control | Offer continuous feed, short chip-break retracts and full withdrawal. Set peck depth, retract and re-entry clearance separately. |
+| Finishing | Set wall and floor allowances independently. Allow a separate finish tool and direct assignment of residual cleanup. |
+| Face grooves | Check the first-cut diameter range, available depth and curved holder clearance before selecting the initial plunge and widening direction. |
+| Part location | Select the face to keep and preview the blade footprint on the scrap side. Distinguish the drawing reference from the physical tool datum. |
+| Parting depth | Offer full separation, stop at a specified diameter or leave a radial web. Use the actual local bore at the cutoff plane. Distinguish predicted separation from physical removal. |
+
+**Review cases.** Compare a 3 mm blade in an 8 mm rectangular groove with a trapezoid having the same mouth but a 2 mm floor. A blade that fits the mouth cannot necessarily reach the floor. For parting, compare through tube and blind-bored bar. Shortening the bore past the cutoff plane must invalidate a separation prediction that depended on it.
 
 ### Remaining threading and cutoff proposals
 
