@@ -79,6 +79,59 @@ Assumptions made in the W2 PR so work could continue. Each is easy to change.
   nor tool offsets. Agree?
 * **W2-Q6 Tool change event key.** `check_plan` reads the T number from
   `event["tool"]` or `event["number"]`; the job planner should pick one.
+
+## W1 · Operation planners
+
+Assumptions made in the W1 PR (face, rough_turn, finish, drill, groove, part).
+Each states what the code does today.
+
+* **W1-Q1 Insert end edge on radial (X) roughing.** A turning insert's end
+  edge reaches back (+Z for a right-hand tool) from the nose, so an X-layer
+  plunge clears the slab between it and the previous layer. The section model
+  only removes the nose disk and a strip straight above it, so it predicts ribs
+  between X layers when the axial step exceeds 2 × nose radius. Today the
+  planner schedules passes with the end edge, but plans every rapid against the
+  conservative (section-equivalent) material, so no rapid crosses a rib either
+  model keeps. Proposal: add an end-edge component to `cutter_for` for turning
+  tools (length from `extra["end_edge"]`, default a few mm), then drop the dual
+  bookkeeping.
+* **W1-Q2 Holder column during facing.** On a 0.25 mm facing pass the assumed
+  holder column (±nr wide, from 12.7 mm above the nose) is reported as meeting
+  material, although the insert edge cleared that material earlier in the same
+  feed. Could `Section.apply` remove with the edge before testing the holder
+  along one move?
+* **W1-Q3 Side of a finish operation.** `finish` takes `side` from the op or,
+  if absent, from the feature (`Feature.side`). `check_plan`'s residual check
+  reads only `op.params["side"]` (default od), so an ID finish without the
+  param reports a false 10 mm residual. Proposal: checks fall back to the
+  feature side, or the planner writes the resolved side into `OpResult.stats`
+  (it does: `stats["side"]`).
+* **W1-Q4 Rough region and protection.** `rough_turn` cuts only between
+  `z_front` and `z_back` (default: the feature chain's Z extent). Material
+  outside that range is protected (never cut, never rapided through), air
+  outside it is usable for entry. A recess the nose cannot enter is left and
+  reported as `RESIDUAL_STOCK` (INFO, with location) rather than refused.
+* **W1-Q5 Cleanup default.** `rough_turn` ends with one pass along the leave
+  envelope (`cleanup`, default true) so the finish tool sees a uniform leave
+  instead of stair steps. Set `cleanup: false` for pure staircase.
+* **W1-Q6 Finish comp "off".** The nose centre is placed so the imaginary tip
+  traces the programmed profile (tip = centre + nr · tip_dir); the expected
+  taper/arc error is reported as INFO. Moves stay nose-centre for every mode.
+* **W1-Q7 Drill reference and cycles.** The drill point on the axis is the
+  reference; `depth` is to the point unless `depth_to: "full"`. Native output
+  is one `CYCLE` move (`G81` no peck, `G83` full retract, `G73` chip break)
+  with the explicit pecks in `expand`; G73's back-off is controller-set, so the
+  expansion assumes `chip_break` (0.25 mm) and says so.
+* **W1-Q8 Parting datum.** `finished_face` and `front` put the blade's +Z side
+  at `z` (`face_leave` optional); `back` puts its −Z side there; `center` its
+  middle. Full parting stops the nose centre at max(nr − overtravel, 0), never
+  below the axis, and emits `{"type": "separation", "pause": <bool>}`. A web
+  (`d_stop` above the bore) emits no separation event.
+* **W1-Q9 Not yet implemented.** Face grooving (G03) refuses. Groove corner
+  breaks are reported as left for another operation. Tool back-clearance limits
+  on descending profile slopes are not modelled; the section checks see the
+  result.
+
 ## W3 · Post, replay, tools, review
 
 **L-W3.1 · Control-comp reference profile.** For `comp="control"` spans the
