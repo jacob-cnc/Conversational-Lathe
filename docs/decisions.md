@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q7.** Implementation details and Q8–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q8.** Implementation details and Q9–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -34,6 +34,7 @@ flowchart TD
 | Q5 | How much stock must be entered? | The bare minimum required for the chosen work. |
 | Q6 | Where can material conditions come from? | Support operator input, earlier operations and simulated remaining material. Show the source and allow overrides. |
 | Q7 | How should the application track and use material? | Use a 2D planar section. Design for visualization, validation and stock-aware planning from the outset. |
+| Q8 | How are tools defined? | One authoritative LinuxCNC table with supplemental fields, three levels of detail, editable presets, unassigned offline tools and custom cutting profiles. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -101,9 +102,26 @@ See the mill's [event model](https://github.com/jacob-cnc/Conversational-Mill/bl
 
 ## Tool and setup branch
 
+### Q8 · Tool definition and ownership
+
+**Agreed.** The machine GUI owns the single LinuxCNC tool table and supplemental tool fields. Ask only for values used by the chosen operation or check. Missing holder geometry limits holder checks without preventing unrelated work.
+
+| Level | Examples | Purpose |
+|---|---|---|
+| Native | Tool number, offsets, nose diameter, front and back angles, orientation | Machine selection, positioning and controller compensation |
+| Cutting geometry | Edge shape, insert dimensions, direction, blade width and reference edge | Contact, accessibility and swept removal |
+| Assembly | Bar diameter, projection, shank and holder outline | Reach and interference checks |
+
+**Editable presets and custom tools.** An insert designation fills recognized fields for operator review. Every populated field stays editable. Allow tools with no designation and arbitrary cutting profiles for form tools. Preserve the effective edited geometry when saving and reopening. A designation alone cannot establish the actual mounting orientation.
+
+**Offline work.** Support read-only machine snapshots, portable project tool definitions and temporary tools without a station assignment. Reconcile the project with the target table before relying on a machine assignment. A project edit does not write to the machine table.
+
+**Proposed review case.** Start from a standard insert, change the nose radius to represent a regrind, save and reopen. Verify the edited radius survives and drives affected previews. When another designation is selected, show which edited fields would be replaced. Repeat with a custom form tool created offline and bind it to a machine tool without losing the profile.
+
+### Q9–Q10 · Proposed decisions
+
 | ID | Question | Proposed answer | Branch or challenge |
 |---|---|---|---|
-| Q8 | Is the LinuxCNC tool table sufficient? | Let the machine own tool numbers and offsets. Bind confirmed supplemental geometry to tool identity and revision. Ask for only the values the strategy consumes. | A manual turning pass may need little. A groove needs width and datum edge. A bore may require projection and bar section. A pictogram provides no motion evidence. |
 | Q9 | What does a tool change mean? | Represent the outgoing pose, transfer, intervention, selection, offset activation and readiness explicitly. Qualify the sequence per target. | Manual, gang and turret diverge in [trial 6](shop-trials.md). The same M-code cannot stand in for all physical states. |
 | Q10 | What can the operator override? | Allow a scoped acceptance of a feasible partial result or known coverage limitation. Preserve residual material. Keep confirmed interference, invalid geometry and unsupported controller behavior unresolved. | For an intentional residual, offer Leave for next tool. For a disputed setup, let the operator correct the underlying fact and recompute rather than dismiss a collision. |
 
