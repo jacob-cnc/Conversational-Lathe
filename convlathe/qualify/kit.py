@@ -262,13 +262,12 @@ def _evaluate_fixture(b: F.Built, canon_text: str, rc) -> dict:
 
 
 def _scope(results: List[dict]) -> Dict[str, list]:
-    scope: Dict[str, list] = {}
+    """TC-4: the exact passing combinations, never independent per-key lists."""
+    combos: List[dict] = []
     for r in results:
-        for k, v in r["combo"].items():
-            scope.setdefault(k, [])
-            if v not in scope[k]:
-                scope[k].append(v)
-    return scope
+        if r.get("result") == "pass" and r["combo"] not in combos:
+            combos.append(dict(r["combo"]))
+    return {"combinations": combos}
 
 
 LIMITATIONS = [

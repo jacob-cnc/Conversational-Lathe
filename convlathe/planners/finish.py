@@ -63,7 +63,9 @@ class Finish(Planner):
             # L-W3.1: automatic selection may choose a qualified strategy
             # before validation; an explicit Control request is never switched
             prof = ctx.profile
-            comp = "control" if (hasattr(prof, "qualified") and prof.qualified("control_comp")) else "computer"
+            combo = {"units": getattr(ctx.job.units, "value", str(ctx.job.units)), "side": side,
+                     "diameter_mode": bool(getattr(prof, "diameter_mode", True))}
+            comp = "control" if (hasattr(prof, "qualified") and prof.qualified("control_comp", combo)) else "computer"
             res.findings.append(info(op, "COMP_AUTO", f"Automatic compensation: {comp}"
                                      + ("" if comp == "control" else
                                         " (controller compensation is not yet qualified on this machine)")

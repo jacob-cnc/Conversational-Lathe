@@ -126,7 +126,12 @@ class Drill(Planner):
             differs.append("pecks counted from the face (native counts from R)")
         if native is None:
             # automatic selection promotes only a qualified cycle
-            auto_ok = ctx.profile.qualified(cap) if hasattr(ctx.profile, "qualified") else can
+            # TC-4: only evidence for this exact combination counts
+            span = z_r - z_bot
+            pk = "none" if g == "G81" else ("exact" if abs(span / peck - round(span / peck)) < 1e-6 else "uneven")
+            combo = {"units": getattr(ctx.job.units, "value", str(ctx.job.units)),
+                     "diameter_mode": bool(getattr(ctx.profile, "diameter_mode", True)), "peck": pk}
+            auto_ok = ctx.profile.qualified(cap, combo) if hasattr(ctx.profile, "qualified") else can
             native = auto_ok and not differs
         elif native and differs:
             res.findings.append(info(op, "NATIVE_DIFFERS", f"{g} cannot express the requested "

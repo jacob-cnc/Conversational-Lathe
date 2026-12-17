@@ -53,10 +53,28 @@ def test_evidence_records_set_and_lose_levels():
     from convlathe.profiles import INDUSTRY_ZX
     prof = copy.deepcopy(INDUSTRY_ZX)
     assert prof.level("g76") == "available"
-    rec = q.new_record("g76", "verified", prof, scope={"units": ["in"]}, reviewer="test")
+    rec = q.new_record("g76", "verified", prof, scope={"combinations": [{"units": "in"}]}, reviewer="test")
     prof.capabilities["g76"]["evidence"] = [rec]
     assert prof.level("g76") == "verified" and not prof.qualified("g76")
     assert prof.level("g83") == "available"                 # unrelated capability untouched
     prof.diameter_mode = False                              # relevant profile fact changed
     assert prof.level("g76") == "available"
     assert q.in_scope(rec, units="in") and not q.in_scope(rec, units="mm")
+    assert not q.in_scope({"scope": {"units": ["in"]}}, units="in")      # per-key lists cover nothing
+
+
+def test_tc4_tested_combinations_do_not_cross():
+    """OD/inch and ID/metric evidence must never authorise OD/metric or ID/inch."""
+    import copy
+    from convlathe import qualification as q
+    from convlathe.profiles import INDUSTRY_ZX
+    prof = copy.deepcopy(INDUSTRY_ZX)
+    rec = q.new_record("g76", "qualified", prof, scope={"combinations": [
+        {"units": "in", "side": "od"}, {"units": "mm", "side": "id"}]})
+    prof.capabilities["g76"]["evidence"] = [rec]
+    assert prof.qualified("g76", {"units": "in", "side": "od"})
+    assert prof.qualified("g76", {"units": "mm", "side": "id"})
+    assert not prof.qualified("g76", {"units": "mm", "side": "od"})
+    assert not prof.qualified("g76", {"units": "in", "side": "id"})
+    assert not prof.qualified("g76")                                    # no combination: never
+    assert not prof.qualified("g76", {"units": "in", "side": "od", "starts": 2})   # untested key

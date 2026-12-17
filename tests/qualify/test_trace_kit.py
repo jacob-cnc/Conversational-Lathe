@@ -65,7 +65,9 @@ def test_run_writes_verified_records(drill_run):
     assert {r["capability"] for r in recs} == {"g81", "g83"}
     rec = next(r for r in recs if r["capability"] == "g83")
     assert rec["level"] == "verified" and rec["machine_evidence"] is False
-    assert rec["scope"]["units"] == ["mm", "in"]
+    combos = rec["scope"]["combinations"]                    # TC-4: exact combinations only
+    assert {c["units"] for c in combos} == {"mm", "in"}
+    assert all(set(c) == {"units", "diameter_mode", "peck"} for c in combos)
     for key in ("controller_build", "fixtures", "expected_vs_observed", "traces", "limitations", "date"):
         assert rec[key]
     prof = Q.with_evidence(get_profile("industry-zx"), recs)

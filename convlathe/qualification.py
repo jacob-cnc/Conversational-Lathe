@@ -15,8 +15,8 @@ Levels:
                within ``scope``; hardware-dependent claims (e.g. spindle
                tracking) need separately authorised machine evidence.
 
-Record fields: capability, level (verified | qualified), scope (dict of the
-combinations covered, e.g. {"units": ["in"], "side": ["od"], "infeed": [0]}),
+Record fields: capability, level (verified | qualified), scope
+({"combinations": [exact tested combination dicts]}, TC-4),
 controller_build, profile_digest, code_digest, planner_post_revision,
 fixtures, expected_vs_observed, traces, limitations, reviewer, date,
 machine_evidence (bool, required when the claim depends on hardware).
@@ -43,7 +43,7 @@ DEPENDENCIES: Dict[str, List[str]] = {
 }
 
 # profile facts that change what any capability means on the target
-_PROFILE_KEYS = ("id", "base_units", "diameter_mode", "x_limits_r_mm", "z_limits_mm",
+_PROFILE_KEYS = ("id", "controller_build", "base_units", "diameter_mode", "x_limits_r_mm", "z_limits_mm",
                  "max_vel_mm_s", "max_acc_mm_s2", "spindle")
 
 
@@ -73,10 +73,14 @@ def record_status(rec: dict, capability: str, profile) -> Optional[str]:
     return None
 
 
-def evidence_level(capability: str, profile, records: List[dict]) -> str:
+def evidence_level(capability: str, profile, records: List[dict], combo: Optional[dict] = None) -> str:
+    """Best level from current records. With ``combo`` (TC-4) a record counts
+    only if it covers that exact operation combination."""
     best = "available"
     for rec in records or []:
         if record_status(rec, capability, profile) is not None:
+            continue
+        if combo is not None and not in_scope(rec, **combo):
             continue
         if rec.get("level") == "qualified":
             return "qualified"
@@ -85,10 +89,22 @@ def evidence_level(capability: str, profile, records: List[dict]) -> str:
     return best
 
 
+def _norm(v):
+    return round(float(v), 6) if isinstance(v, float) else v
+
+
 def in_scope(rec: dict, **combo) -> bool:
-    """Does a record's scope cover this combination? Missing keys = not covered."""
+    """TC-4: a record covers only the exact combinations it lists
+    (``scope = {"combinations": [{...}, ...]}``): every key of a listed
+    combination must be given and equal, and no extra key may be asked about.
+    Independent per-key lists would imply untested combinations (OD/inch and
+    ID/mm must never authorise OD/mm), so a dict-of-lists scope covers nothing."""
     scope = rec.get("scope") or {}
-    return all(k in scope and v in scope[k] for k, v in combo.items())
+    combos = scope.get("combinations") if isinstance(scope, dict) else None
+    if not isinstance(combos, list):
+        return False
+    want = {k: _norm(v) for k, v in combo.items()}
+    return any(isinstance(c, dict) and {k: _norm(v) for k, v in c.items()} == want for c in combos)
 
 
 def new_record(capability: str, level: str, profile, **fields) -> dict:

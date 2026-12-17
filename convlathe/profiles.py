@@ -20,6 +20,7 @@ class MachineProfile:
     id: str
     name: str
     base_units: Units
+    controller_build: str = ""              # e.g. "LinuxCNC 2.9.x"; part of the evidence digest (TC-4)
     diameter_mode: bool = True              # G7
     x_limits_r_mm: tuple = (-1.27, 151.13)  # X travel as RADIUS (LinuxCNC joint units even under G7)
     z_limits_mm: tuple = (-5.0 * 25.4, 5.0 * 25.4)
@@ -48,7 +49,7 @@ class MachineProfile:
             return bool(c.get("available"))
         return bool(c)
 
-    def level(self, capability: str) -> str:
+    def level(self, capability: str, combo: Optional[dict] = None) -> str:
         """unavailable | available | verified | qualified (Jacob, PR 2 check 2).
 
         * available: the controller dialect has it; usable for development
@@ -65,11 +66,15 @@ class MachineProfile:
         # evidence records (qualification.py) are invalidated automatically
         # when the profile facts or the capability's code change
         from .qualification import evidence_level
-        return evidence_level(capability, self, c.get("evidence", []))
+        return evidence_level(capability, self, c.get("evidence", []), combo)
 
-    def qualified(self, capability: str) -> bool:
-        """May automatic selection use it for machine-ready output?"""
-        return self.level(capability) == "qualified"
+    def qualified(self, capability: str, combo: Optional[dict] = None) -> bool:
+        """May automatic selection use it for machine-ready output? TC-4: only
+        for an exact tested operation combination, so a call without ``combo``
+        is never qualified."""
+        if combo is None:
+            return False
+        return self.level(capability, combo) == "qualified"
 
 
 IN = 25.4

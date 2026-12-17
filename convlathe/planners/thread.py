@@ -150,6 +150,12 @@ class ThreadPlanner(Planner):
         sched += [t["depth"]] * int(p.get("spring_passes", 1))
         angle = math.radians(float(p.get("infeed_angle", t["entry"])))
         native = p.get("native", "auto")
+        # TC-4: evidence counts only for this exact operation combination
+        combo = {"units": getattr(ctx.job.units, "value", str(ctx.job.units)),
+                 "side": "id" if internal else "od", "infeed": round(math.degrees(angle), 4),
+                 "starts": int(t["starts"]), "pitch_mm": round(float(t["pitch"]), 6),
+                 "diameter_mode": bool(getattr(prof, "diameter_mode", True))}
+        qual = (lambda cap: prof.qualified(cap, combo)) if hasattr(prof, "qualified") else prof.can
         # automatic selection only promotes a qualified G76; an explicit
         # request may use an available one for inspection (capability levels)
         if native is True:
@@ -157,8 +163,8 @@ class ThreadPlanner(Planner):
         elif native is False:
             use_g76 = False
         else:
-            use_g76 = taper == 0 and (prof.qualified("g76") if hasattr(prof, "qualified") else prof.can("g76"))
-            if use_g76 and t["starts"] > 1 and hasattr(prof, "qualified") and not prof.qualified("g33"):
+            use_g76 = taper == 0 and qual("g76")
+            if use_g76 and t["starts"] > 1 and not qual("g33"):
                 use_g76 = False        # L4: G33 multi-start is proven before G76 equivalence
         if native is True and taper:
             res.findings.append(Finding("THREAD_NATIVE_TAPER", Severity.INFO,
@@ -218,7 +224,7 @@ class ThreadPlanner(Planner):
             res.findings.append(Finding(c["code"], Severity(c["severity"]), c["message"], op_id=op.id,
                                         inputs=c["inputs"],
                                         actions=["lengthen approach"] if "ENTRY" in c["code"] else []))
-        if t["starts"] > 1 and not (hasattr(prof, "qualified") and prof.qualified("g33")):
+        if t["starts"] > 1 and not qual("g33"):
             res.findings.append(Finding(
                 "MULTISTART_UNQUALIFIED", Severity.WARNING,
                 f"{t['starts']}-start thread by index-relative displacement (k x pitch at Z{z_work:.3f}): "
