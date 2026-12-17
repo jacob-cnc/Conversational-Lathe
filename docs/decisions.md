@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17 geometry and strategies.** Further threading decisions, Q18–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q18.** Further threading decisions, Q19–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -44,6 +44,7 @@ flowchart TD
 | Q15 | How are cycles posted? | Support native and explicit output with profile preferences, operation overrides and mandatory equivalence checks. Defer G70/G71/G72 qualification. |
 | Q16 | What threading belongs in the first release? | Inch and metric threads, ACME, metric trapezoidal, tapered NPT, multiple starts and simple user-defined parameters. |
 | Q17 | Which grooves and cutoff operations are in scope? | External, internal and face grooving, undercuts and reliefs, and parting. Use simple dimensional entry or a selected profile. |
+| Q18 | How does the operator preview and verify work? | One 2D viewport, selectable scopes, interactive inspection and independent comparison of planned and posted motion. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -313,9 +314,23 @@ Allow direct dimensional entry or selection of existing geometry. Provide rectan
 
 ## Review and delivery branches
 
-### Q18 · Which preview should the operator believe?
+### Preview and verification
 
-Clearly label intent, predicted material and replay of the emitted program. Let the user select one operation, a sequence with its incoming state or the full program. Only the full program produces a reviewable file. Link the highlighted line to the row, pass, before/after section and affected finding. Distinguish local estimates from replay using the intended LinuxCNC interpreter and configuration. Neither proves physical setup.
+**Q18 · Agreed.** Establish playback and verification first. Phase in advanced deviation analysis and defer the optional 3D viewer.
+
+1. Preview a selected operation, a selected sequence with its incoming state, or the complete program. Allow inspection of a pass or transition. Only full generation writes the final NGC file.
+2. Share one viewport across geometry, toolpath, material removal and verification. Preserve zoom, selection and playback position where applicable.
+3. Provide independent layers and customizable colors. Allow isolation of a selection or fading of surrounding operations.
+4. Draw true-scale tools and swept cutting envelopes. Offer tool reference-point, nose-center and cutting-edge views. Distinguish unmodeled components.
+5. Support reverse scrubbing with corresponding material history, stepping by move, pass or operation, speed adjustment, looping, rapid compression, event navigation and pauses on engagement or interference.
+6. Allow interactive measurement of design geometry, stock, residuals and clearance. Identify approximations, uncertainty and unavailable checks.
+7. Highlight planned allowance, excess material, overcut and unknown coverage separately. Link deviations to affected operations and allow cleanup creation directly from residuals.
+8. Use the longitudinal 2D section as the primary environment. Derive a later optional revolved 3D display from the same material model.
+9. Reuse and extend Industry CAM’s LinuxCNC interpreter replay. Identify the exact output revision, configuration and tool data used. Distinguish limited local estimates from native interpreter results. Neither verifies physical setup.
+10. Overlay planned and posted paths. Compare physical cutting edge, compensation, entries, exits, retracts, feed and spindle state, material and final pose.
+11. Synchronize highlighting across operation tree, viewport and G-code editor. Retain pass and move identity when one cycle line expands into multiple moves.
+12. Estimate time by program, operation and pass. Separate cutting, positioning, dwell and tool changes. Show configurable operator intervention estimates apart from calculated motion time.
+13. Keep interactive toolpath preview available without full material simulation or program generation.
 
 ### Q19 · What survives an edit?
 
