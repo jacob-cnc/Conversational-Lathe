@@ -66,7 +66,23 @@ class FindingsPanel(QWidget):
         counts = {}
         for f in self._findings:
             counts[f.severity.value] = counts.get(f.severity.value, 0) + 1
-        self.status.setText(" · ".join(f"{v} {k}" for k, v in counts.items()) or "No findings")
+        self._summary = " · ".join(f"{v} {k}" for k, v in counts.items()) or "No findings"
+        self.status.setText(self._summary + self._check_note)
+
+    _summary = "Not generated"
+    _check_note = ""
+
+    def set_checking(self, running: bool, seconds: Optional[float] = None) -> None:
+        """W1-Q2: material and holder checks run in the background; say so
+        until they report, so a short list is not read as a clean result."""
+        if running:
+            self._check_note = "   ⏳ checking material and holder…"
+        elif seconds is not None:
+            self._check_note = f"   ✓ material and holder checked ({seconds:.1f} s)"
+        else:
+            self._check_note = ""
+        self.status.setText(self._summary + self._check_note)
+        self.status.setStyleSheet("color:#b45309" if running else "")
 
     def _clicked(self, it, _col) -> None:
         f = it.data(0, Qt.UserRole)

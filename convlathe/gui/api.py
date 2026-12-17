@@ -161,6 +161,17 @@ def complete(services: Services, job, profile, plan, units=None, want_post: bool
     # plan_job already runs check_plan from the pre-machining section; running it
     # again here duplicated every finding.
 
+    if want_post and getattr(plan, "checks_pending", False):
+        # W1-Q2: required checks complete for this revision before output
+        try:
+            from convlathe.plan.job_planner import run_checks
+            found = run_checks(plan, job, profile)
+            plan.findings += found
+            out.findings += found
+            plan.checks_pending = False
+        except Exception as exc:
+            out.errors.append(f"checks failed: {exc}")
+            return out
     if want_post and services.post.available and not out.preview_only:
         from convlathe.validation.findings import blocking
         if blocking(out.findings, set(job.acknowledged)):
