@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q15 and Q16A–D.** Further threading decisions, Q17–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q15 and Q16A–F.** Further threading decisions, Q17–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -43,6 +43,7 @@ flowchart TD
 | Q14 | How is a program represented and edited? | One controller-independent plan with traceable movements, events and cycle intent. Support independent posted replay and explicit conversion to editable Quick Moves. |
 | Q15 | How are cycles posted? | Support native and explicit output with profile preferences, operation overrides and mandatory equivalence checks. Defer G70/G71/G72 qualification. |
 | Q16A–D | How is a thread defined? | Use a standard, linked geometry or manual dimensions. Preserve editable targets, inspection limits and optional supporting operations. |
+| Q16E–F | How are threading passes planned? | Four scheduling methods, five infeed strategies, independent finishing, editable schedules and pass-by-pass inspection. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -261,6 +262,23 @@ Each operation must declare its entry and final pose, in-cut links, material eff
 7. Support custom forms including independent asymmetric flank angles, crest and root widths or radii, depth, pitch, lead and taper direction and magnitude.
 8. Offer optional creation of major or minor diameter preparation, pilot bore, entry chamfer, thread and exit reliefs, and inspection stops. Keep them ordinary editable features or operations with appropriate references.
 9. Keep populated fields editable. Retain the original standard as a reference and identify departures. Do not imply that a modified definition still meets the selected class without verification.
+
+### Thread pass distribution and infeed
+
+**Q16E–F · Agreed.** These choices describe thread cutting passes. The infeed angle governs how successive passes share the work between flanks. Entry taper and pullout geometry are separate.
+
+1. Support constant radial depth, constant area, adjustable degression and manual pass distribution.
+2. Default to constant area (R2) for conventional V-threads. Treat this as a theoretical distribution, not a guarantee of constant force or chip area for every insert.
+3. Allow pass count, first-cut depth, depth limits or manual schedule as the driving input. Show calculated increments and cumulative depths.
+4. Allow independent minimum and maximum cutting depths. Report incompatible constraints instead of changing the thread target.
+5. Set finish allowance, finishing pass count and spring pass count independently. Distinguish material-removing finish passes from repeats at final depth.
+6. Provide an editable pass table and reusable schedule templates. Editing generated depths switches to manual scheduling. Offer recalculation.
+7. Support radial, flank, modified flank, alternating flank and custom infeed, including individual radial and axial offsets in custom schedules.
+8. Default to modified flank infeed at 29° from radial for conventional symmetric 60° threads. Keep the angle editable and configurable by tool or template.
+9. Let the operator select the preferred cutting flank and show which physical flank is loaded.
+10. Allow independent roughing and finishing infeed strategies. Preserve registration to the intended final thread form.
+11. Provide magnified cross-section inspection for each pass. Show cutting edge engagement, removed and remaining stock, axial displacement, infeed angle, cumulative depth and finished crest and root. Distinguish theoretical section preview from synchronization verification.
+12. Select qualified G76 or explicit synchronized G33 output according to the requested strategy and Q15 preferences. Verify pass depths, phase, lead and outgoing state after rounding. If neither representation is qualified, report the gap.
 
 ### Remaining threading and cutoff proposals
 
