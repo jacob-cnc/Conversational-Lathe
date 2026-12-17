@@ -23,11 +23,21 @@ class Result:
     plan: object
     seconds: float
     error: Optional[str] = None
+    phase: str = "plan"            # "plan" (geometry + toolpaths) | "checks" (material + holder)
+    findings: Optional[list] = None   # phase "checks": the check findings
 
 
 class Regenerator:
-    def __init__(self, on_result: Callable[[Result], None], debounce_s: float = 0.15):
+    """With ``on_checks`` (W1-Q2) planning is two-phase: ``on_result`` gets a
+    fast plan (``plan_job(checks=False)``) as soon as toolpaths exist, then
+    the detailed material and holder checks run on the same worker and
+    ``on_checks`` gets a phase "checks" result for the same revision. A newer
+    request drops both. Without ``on_checks`` it plans with checks inline."""
+
+    def __init__(self, on_result: Callable[[Result], None], debounce_s: float = 0.15,
+                 on_checks: Optional[Callable[[Result], None]] = None):
         self.on_result = on_result
+        self.on_checks = on_checks
         self.debounce_s = debounce_s
         self._token = 0
         self._lock = threading.Lock()
@@ -52,11 +62,23 @@ class Regenerator:
         time.sleep(self.debounce_s)
         if not self._current(token):
             return
-        from .plan.job_planner import plan_job
+        from .plan.job_planner import plan_job, run_checks
+        two_phase = self.on_checks is not None
         t0 = time.perf_counter()
         try:
-            plan, err = plan_job(job), None
+            plan, err = plan_job(job, checks=not two_phase), None
         except Exception as exc:  # surfaced to the caller, never raised in the worker
             plan, err = None, repr(exc)
+        if not self._current(token):
+            return
+        self.on_result(Result(job.revision, plan, time.perf_counter() - t0, err))
+        if not two_phase or plan is None:
+            return
+        t1 = time.perf_counter()
+        try:
+            found, err = run_checks(plan, job), None
+        except Exception as exc:
+            found, err = [], repr(exc)
         if self._current(token):
-            self.on_result(Result(job.revision, plan, time.perf_counter() - t0, err))
+            self.on_checks(Result(job.revision, plan, time.perf_counter() - t1, err,
+                                  phase="checks", findings=found))

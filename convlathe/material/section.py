@@ -111,6 +111,10 @@ class Section:
         n = max(1, int(math.ceil((z_max - z_min) / dz)))
         self.n = n
         self.held_z: Optional[float] = None  # material reaching z <= held_z is held
+        # W1-Q2: holder contact testing can be switched off for the interactive
+        # preview. Removal is unchanged (the holder never removes material);
+        # only holder contacts are not reported. Background checks keep it on.
+        self.check_holder: bool = True
         # each column: sorted, non-overlapping intervals covering [0, R_MAX]
         self.cols: List[List[Interval]] = [[(0.0, R_MAX, CellState.UNKNOWN)] for _ in range(n)]
 
@@ -286,7 +290,8 @@ class Section:
         over the columns it met, in sub-steps of one column width."""
         out: List[Contact] = []
         cut_comps = [c for c in cutter.components if c.removes]
-        hold_comps = [c for c in cutter.components if not c.removes]
+        hold_comps = [c for c in cutter.components if not c.removes] \
+            if getattr(self, "check_holder", True) else []
         swept_cut = [SweptComponent(c, a, b) for c in cut_comps]
         swept_hold = [SweptComponent(c, a, b) for c in hold_comps]
         pre_hold = []

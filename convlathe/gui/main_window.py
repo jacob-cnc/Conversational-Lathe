@@ -40,6 +40,7 @@ FEATURE_DEFAULTS = {
 
 class MainWindow(QMainWindow):
     _regen_result = pyqtSignal(object)
+    _checks_result = pyqtSignal(object)
 
     def __init__(self, services: Optional[api.Services] = None, settings: Optional[QSettings] = None):
         super().__init__()
@@ -72,7 +73,10 @@ class MainWindow(QMainWindow):
         self._regen = None
         if self.services.plan_job.available:
             from ..regen import Regenerator
-            self._regen = Regenerator(lambda r: self._regen_result.emit(r))
+            # W1-Q2: toolpaths first, material and holder checks after, both off the edit path
+            self._checks_result.connect(self._on_checks)
+            self._regen = Regenerator(lambda r: self._regen_result.emit(r),
+                                      on_checks=lambda r: self._checks_result.emit(r))
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
         self._preview_timer.setInterval(200)
@@ -440,10 +444,39 @@ class MainWindow(QMainWindow):
         else:
             res = api.complete(self.services, self.doc.job, self._profile(), r.plan, want_post=False)
         self._show_result(res, want_post=False)
+        if getattr(r.plan, "checks_pending", False):
+            self.findings.set_checking(True)
+
+    def _on_checks(self, r) -> None:
+        """Background material/holder checks finished for a revision. Drop
+        them if the job or the shown plan moved on; otherwise fold them into
+        the plan (so Generate can post from it without re-checking) and
+        refresh findings and tree colours in place, keeping playback."""
+        res = self.result
+        if r.revision != self.doc.job.revision or res is None or res.plan is not r.plan:
+            return
+        if r.error:
+            res.errors.append(f"checks failed: {r.error}")
+        else:
+            r.plan.findings += list(r.findings or [])
+            res.findings += list(r.findings or [])
+            r.plan.checks_pending = False
+        self._show_findings(res)
+        self.findings.set_checking(False, r.seconds if not r.error else None)
 
     def generate(self, want_post: bool = True) -> Optional[api.GenerateResult]:
-        res = api.generate(self.services, self.doc.job, self._profile(), None, want_post=want_post)
+        job = self.doc.job
+        cached = self.result
+        if (want_post and cached is not None and cached.plan is not None and self.result_rev == job.revision
+                and not cached.preview_only and not getattr(cached.plan, "checks_pending", True)
+                and not cached.errors):
+            # the background checks already completed for this revision
+            res = api.complete(self.services, job, self._profile(), cached.plan, want_post=True)
+        else:
+            # full plan with checks inline: required checks complete before output
+            res = api.generate(self.services, job, self._profile(), None, want_post=want_post)
         self._show_result(res, want_post)
+        self.findings.set_checking(False)
         return res
 
     def _show_result(self, res, want_post: bool) -> None:
@@ -451,6 +484,20 @@ class MainWindow(QMainWindow):
         self.result, self.result_rev = res, job.revision
         self.view.set_data(job, res.plan, None)
         self._show_section_for(self.sel[1] if self.sel[0] == "op" else None)
+        self._show_findings(res)
+        self._setup_playback(res.plan)
+        if want_post:
+            if res.post is not None:
+                self.post_rev = job.revision
+                self.ngc.set_result(res.post)
+                self.bottom.setCurrentWidget(self.ngc)
+            else:
+                note = "; ".join(self._notes()) or "No program"
+                self.ngc.set_result(None, note=note)
+                self.bottom.setCurrentWidget(self.findings)
+
+    def _show_findings(self, res) -> None:
+        job = self.doc.job
         self.findings.set_findings(res.findings, job, self._notes())
         # tree colouring by worst finding per op
         state = {}
@@ -467,16 +514,6 @@ class MainWindow(QMainWindow):
                 state[o.id] = "missing"
         self.tree.op_state = state
         self.tree.populate(job, keep=self.sel)
-        self._setup_playback(res.plan)
-        if want_post:
-            if res.post is not None:
-                self.post_rev = job.revision
-                self.ngc.set_result(res.post)
-                self.bottom.setCurrentWidget(self.ngc)
-            else:
-                note = "; ".join(self._notes()) or "No program"
-                self.ngc.set_result(None, note=note)
-                self.bottom.setCurrentWidget(self.findings)
 
     def save_and_generate(self) -> None:
         if not self.file_save():
