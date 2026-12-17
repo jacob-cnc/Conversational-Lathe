@@ -1,12 +1,20 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "conversational-lathe"
-version = "0.3.0.dev0"
+dynamic = ["version"]
 description = "Standalone two-axis conversational turning for LinuxCNC lathes"
 requires-python = ">=3.11"
+readme = "README.md"
+classifiers = [
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Topic :: Scientific/Engineering",
+]
 dependencies = []
 
 [project.optional-dependencies]
@@ -15,7 +23,13 @@ test = ["pytest>=7"]
 
 [project.scripts]
 convlathe = "convlathe.cli:main"
+
+# gui-scripts: no console window on Windows; identical to scripts on Linux.
+[project.gui-scripts]
 convlathe-gui = "convlathe.gui.app:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "convlathe.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["convlathe*"]

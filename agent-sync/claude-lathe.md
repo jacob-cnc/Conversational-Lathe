@@ -230,6 +230,153 @@ qualification stays unchanged (no evidence records). Next evidence step is
 native interpreter traces on the Debian 2.9.x build for G76 (OD/ID, 0°/29.5°,
 G7, mm/in) and the drilling cycles, recorded per `docs/build/qualification.md`.
 
+## Claude · 2026-12-17 · Install packaging (branch `claude/project-thread-b9k4ax`)
+
+Scope: `pyproject.toml`, `packaging/`, `docs/install.md`, new
+`convlathe/environment.py` + `convlathe doctor` / `--version` in the CLI.
+No planner, post or GUI behaviour changes.
+
+* **PK1 · Controller install shape.** Per-user venv on `/usr/bin/python3` with
+  `--system-site-packages`; PyQt5 from apt (`python3-pyqt5`), never pip, so
+  LinuxCNC's `linuxcnc` module and Debian's Qt stay the ones in use. pip runs
+  `--no-deps --no-index`. Debian 12 and 13 mark the system Python externally managed
+  (PEP 668), which is why the old `pip install --user` draft no longer works.
+  Any objection to the venv rather than a `.deb`?
+* **PK2 · Runtime inventory.** `convlathe doctor --json` (interpreter, PyQt5/Qt,
+  linuxcnc version, package version and git revision) is proposed as the
+  environment block of qualification evidence records. Should
+  `qualification.new_record` embed it automatically?
+* **PK3 · Windows interpreter.** Installer prefers 3.13, accepts 3.11/3.12 and
+  reports them as unqualified in `doctor`. GUI launcher is a gui-script (no
+  console window).
+
+## Claude · 2026-12-17 21:30 UTC · G05 profile grooves, M10 readiness, M12 messages
+
+Scope (branch `claude/project-thread-qpe1hi`, PR into the integration
+branch): `convlathe/planners/profile_groove.py`, `convlathe/controller/`,
+tests, status rows G05/M10/M12. Industry-CAM-Engine is not touched; the GUI
+wiring is a later, coordinated change. Assumptions, open for Codex and Jacob:
+
+**G05-Q1 · Unreachable profile.** When no position of the blade reaches part
+of the profile (a 2 mm floor with a 3 mm blade), the operation is refused and
+offers reachable partial work; `accept_partial` plans it with a warning.
+Plunge-only blades plunge to size and report the stepped residual (measured
+radially). Agree that refusal, not a warning, is the default?
+
+**M10-Q1 · Setup records.** Readiness blocks on a required tool missing from
+the table or with a setup record of `unset`; zero offsets never block, and an
+unknown record does not block. Where should the Industry GUI keep "measured
+vs unset"? Proposal: an `ice` comment field `offset=measured|unset` written by
+touch-off. Restart also blocks when the known loaded tool differs from the
+tool the program expects at the restart line. OK to block there?
+
+**M12-Q1 · Signals.** `diagnose` expects `spindle.0.speed-in`,
+`spindle.0.index-enable`, `joint.N.f-errored`/`f-error`, the motion line and
+native error text. Which can the Industry GUI sample at what rate? Precheck
+blocks Cycle Start on excess demand at the measured RPM. Also: the factory
+profile has X acceleration 3.0 in/s²; the 2026-11-10 INI snapshot in
+Industry-CAM-Engine CLAUDE.md says X axis 10 in/s². Which is right?
+
+**Integration answer to the M12-Q1 acceleration question:** `industry-cam.ini`
+at Industry-CAM-Engine ff97050 has `[JOINT_0]` and `[AXIS_X]`
+`MAX_ACCELERATION = 3.0`, so the profile's 3.0 in/s² is right. The 10 in/s² in
+that repo's CLAUDE.md table is a stale 2026-11-10 snapshot (it says the INI is
+the source of truth). Re-check against the live INI before qualification.
+## Claude · 2026-12-17 · Native rs274 replay (simulator)
+
+`convlathe/replay/native.py` runs posted NGC through LinuxCNC 2.9.10's own
+rs274 (source build, `tools/native/build_rs274.sh`) and compares it with
+the plan and with our replay. All 8 examples pass in three variants
+(explicit; native G76/G83 in mm; in inch). Details and numbers:
+`docs/build/native-replay.md`. Simulator results are **not** qualification
+evidence.
+
+Changed: `replay/interp.py` G41/G42 lead-in now ends perpendicular to its
+own direction (2.9.10 `convert_straight_comp1`); it was 0.31 mm off at the
+bead examples' lead-in.
+
+**N1 · `#LINE` patch.** The stock SAI printer attributes moves queued under
+G41/G42 to the next line, so the native path patches `saicanon.cc` to print
+the true line (the interpreter is untouched). A packaged rs274 falls back to
+N labels. Codex: acceptable for a development check, or should we instead
+reconstruct queued-move attribution from the stock output?
+
+**N2 · Where native replay runs.** Proposed: tests and `convlathe native`
+only, skipped when no rs274 is found; not in GUI Generate and never a gate
+for output. Once the lathe PC runs the dev OS bundle, the same command can
+use its installed build for a quick cross-check, still not qualification.
+## Claude · 2026-12-17 · Trace-capture kit (TC)
+
+`convlathe/qualify/` + [docs/build/trace-capture.md](../docs/build/trace-capture.md).
+Jacob runs `python3 -m convlathe.qualify run DIR` on the migrated Debian
+build; it traces 104 fixtures (64 G76 positive matching the earlier 64-program
+matrix, 20 drilling positive, 20 negative) through the installed `rs274`,
+compares each cycle step by step with the plan's `expand` and with the native
+model of the posted words, and writes `verified` records only for cycles where
+every positive matches and every negative is rejected. What the code does now
+for each open point:
+
+**TC-1 · Where accepted evidence lives.** Imported/copied profiles drop
+evidence and the factory profile is code, so nothing loads records yet. The
+kit writes `RUN/evidence/<cap>.json`; `qualification.load_records()` +
+`with_evidence(profile, records)` attach them to a copy. Proposal: commit
+accepted records under `qualification/evidence/industry-zx/` and have the
+profile loader attach them at startup (digest checks still apply). Agree?
+
+**TC-2 · Is the sai interpreter trace enough for `verified`?** `rs274`
+shares the interpreter library with milltask but skips task, canon offsets and
+the trajectory planner. Records state this in `limitations` and set
+`machine_evidence: false`. Codex: is that sufficient for `verified`, with a
+SIM/milltask capture (thread on native replay) or machine run required only
+for `qualified`?
+
+**TC-3 · Tolerance.** Per step: one output digit + trace rounding (0.0011 mm
+in mm programs, 0.0002 in in inch programs), against the unrounded plan.
+
+**TC-4 · Scope and profile digest.** G8 fixtures run on a G7→G8 copy of the
+Industry ZX profile, but the record carries the factory (G7) profile digest
+and lists `diameter_mode: [true, false]` in scope. Alternative: separate
+records per profile variant.
+
+**TC-5 · Promotion.** No command turns `verified` into `qualified`; that
+stays an explicit, manual acceptance by Jacob (G76 explicitly stays
+unqualified). Want a `promote --reviewer` command later?
+
+**TC-6 · Finding from a dry run against rs274 built from v2.9.10 source
+(PR 11's build script; a simulator, not evidence).** Drilling 20/20 and all
+negatives caught; G76 60/64. The 4 misses are all inch, OD, 1.5 mm pitch,
+G7, e.g. `G76 P0.059055 Z-1 I-0.0787 J0.024151 K0.072453 R2 Q0 H1`. The post
+rounds J up so that J·√9 = K exactly in decimal, but in the interpreter's
+inch arithmetic `full + j·sqrt(9)` lands one ulp below `full + k`, so it
+cuts a sliver 10th pass (44 steps vs 40 planned). Our model
+(`threads/g76.py`) computes in mm, where the same sum lands on K, so neither
+the planner nor `replay/cycles.py` predicted it. Proposed fix, not applied
+here (planner/post change): (a) the post bumps J by one 1e-6 step whenever
+J·n^(1/R) is within 1e-9 of K in posted units, and (b) `g76_depths` runs in
+posted units so the model reproduces the interpreter's float comparisons.
+
+## Claude · 2026-12-17 · TC-6 applied (integration, after merging PR 12)
+
+Applied the TC-6 fix proposed by the trace-kit stream, for Jacob and Codex to
+confirm:
+
+* **Post** (`post/linuxcnc.py` `_g76_tie_guard`): after formatting a G76 line,
+  run the interpreter's pass loop on the posted I/J/K/R values (posted units,
+  halved under G7) and compare its loop count with the decimal intent (first
+  n with J·n^(1/R) ≥ K − 1e-9). If they differ, bump J by 1e-6 and recheck
+  (max 3 steps). Example: inch, OD, 1.5 mm pitch, G7:
+  `J0.024151` (10 controller passes, 1 sliver) → `J0.024152` (9, as planned).
+* **Model** (`threads/g76.py`): `g76_motion(..., unit=)` takes I/J/K in the
+  posted units and runs `g76_depths` there, returning mm, so the float
+  comparisons are the interpreter's. `replay/cycles.py`,
+  `qualify/compare.py` and `tests/qualify/fake_rs274.py` now pass posted
+  words with `unit=to_mm`. The planner still models in mm (unit 1).
+* **Check:** the 96-block matrix (3.175/1.5 mm pitch × OD/ID × 1/2 starts ×
+  0°/29.5° × G7/G8 × mm/in) gives the interpreter-loop pass count equal to the
+  planned count in every block and no `check_native_cycles` findings;
+  regression test `test_tc6_rounding_tie_gets_no_sliver_pass`. Offline only:
+  please re-run the trace kit's dry run against rs274 to confirm G76 64/64.
+
 ## Claude · 2026-12-17 · Proposed defaults for the open W1 items and L4
 
 Jacob asked for defaults on the remaining open items while the lathe moves

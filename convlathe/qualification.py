@@ -96,3 +96,27 @@ def new_record(capability: str, level: str, profile, **fields) -> dict:
            "profile_digest": profile_digest(profile), "code_digest": code_digest(capability)}
     rec.update(fields)
     return rec
+
+
+def load_records(path) -> List[dict]:
+    """Evidence records from a JSON file (one record or a list) or a directory
+    of them, e.g. the ``evidence/`` folder a trace-capture run writes."""
+    p = Path(path)
+    files = sorted(p.glob("*.json")) if p.is_dir() else [p]
+    out: List[dict] = []
+    for f in files:
+        data = json.loads(f.read_text(encoding="utf-8"))
+        out.extend(data if isinstance(data, list) else [data])
+    return out
+
+
+def with_evidence(profile, records: List[dict]):
+    """A copy of ``profile`` with ``records`` attached to their capabilities.
+    Records still count only while their digests match (``record_status``)."""
+    import copy
+    p = copy.deepcopy(profile)
+    for rec in records:
+        cap = p.capabilities.get(rec.get("capability"))
+        if isinstance(cap, dict):
+            cap.setdefault("evidence", []).append(rec)
+    return p

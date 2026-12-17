@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Conversational Lathe
-Comment=Two-axis conversational turning for LinuxCNC
-Exec=python3 -m convlathe.gui.app %f
-Terminal=false
-Categories=Engineering;
-MimeType=application/x-convlathe-job;
