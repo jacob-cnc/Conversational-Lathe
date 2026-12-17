@@ -27,7 +27,7 @@ PURPOSE_COLORS = {
 RAPID_COLOR = "#dc2626"
 STATE_BRUSH = {
     "material": (QColor(120, 140, 165, 170), Qt.SolidPattern),
-    "unknown": (QColor(230, 180, 40, 45), Qt.SolidPattern),     # hatch patterns scale badly with zoom
+    "unknown": (QColor(230, 180, 40, 28), Qt.SolidPattern),     # hatch patterns scale badly with zoom
 }
 LEGEND = [("Cut", PURPOSE_COLORS["cut"]), ("Entry", PURPOSE_COLORS["entry"]),
           ("Link/retract", PURPOSE_COLORS["link"]), ("Exit", PURPOSE_COLORS["exit"]),

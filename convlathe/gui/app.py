@@ -20,9 +20,11 @@ def main(argv=None) -> int:
     from .main_window import MainWindow
     win = MainWindow()
     paths = [a for a in argv[1:] if not a.startswith("-")]
+    win.show()
     if paths:
         win.open_path(paths[0])
-    win.show()
+    else:
+        win.offer_recovery()
     return app.exec_()
 
 

@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
-from PyQt5.QtCore import QByteArray, QSettings, Qt, QTimer
+from PyQt5.QtCore import QByteArray, QSettings, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (QAction, QActionGroup, QFileDialog, QHBoxLayout, QLabel, QMainWindow,
                              QMessageBox, QPushButton, QSlider, QSplitter, QTabWidget, QToolBar,
@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (QAction, QActionGroup, QFileDialog, QHBoxLayout, QL
 from ..model.document import Feature, ProjectTool, new_id
 from ..profiles import INDUSTRY_ZX, get_profile
 from ..units import Kind, Units, from_internal
+from ..api import quick_journal
 from . import api, quick
 from .document import Document
 from .forms import ContextForm
@@ -38,6 +39,8 @@ FEATURE_DEFAULTS = {
 
 
 class MainWindow(QMainWindow):
+    _regen_result = pyqtSignal(object)
+
     def __init__(self, services: Optional[api.Services] = None, settings: Optional[QSettings] = None):
         super().__init__()
         self.services = services or api.Services()
@@ -51,6 +54,7 @@ class MainWindow(QMainWindow):
         self._motion_idx = []          # plan.moves indices of motion moves (slider positions)
 
         self.tree = JobTree()
+        self.tree.setMinimumWidth(260)
         self.tree.set_op_types(self.services.planner_types())
         self.view = SectionView()
         self.form = ContextForm(self.doc)
@@ -61,10 +65,21 @@ class MainWindow(QMainWindow):
         self._build_actions()
         self._connect()
 
+        # background preview: Regenerator plans on a worker thread and drops
+        # stale results; the signal marshals the result to the Qt thread.
+        self._regen_result.connect(self._on_regen)
+        self._regen = None
+        if self.services.plan_job.available:
+            from ..regen import Regenerator
+            self._regen = Regenerator(lambda r: self._regen_result.emit(r))
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
-        self._preview_timer.setInterval(250)
-        self._preview_timer.timeout.connect(lambda: self.generate(want_post=False))
+        self._preview_timer.setInterval(200)
+        self._preview_timer.timeout.connect(self._request_preview)
+        self._recovery_timer = QTimer(self)
+        self._recovery_timer.setInterval(30_000)
+        self._recovery_timer.timeout.connect(self.doc.write_recovery)
+        self._recovery_timer.start()
         self._play_timer = QTimer(self)
         self._play_timer.setInterval(60)
         self._play_timer.timeout.connect(self._play_step)
@@ -150,9 +165,8 @@ class MainWindow(QMainWindow):
         self._act("E&xit", self.close, QKeySequence.Quit, fm)
 
         em = mb.addMenu("&Edit")
-        undo = self.doc.undo.createUndoAction(self, "&Undo")
+        undo, redo = self.doc.undo_action, self.doc.redo_action
         undo.setShortcut(QKeySequence.Undo)
-        redo = self.doc.undo.createRedoAction(self, "&Redo")
         redo.setShortcut(QKeySequence.Redo)
         em.addAction(undo)
         em.addAction(redo)
@@ -260,16 +274,16 @@ class MainWindow(QMainWindow):
 
     # ---- edits from tree / quick entry ---------------------------------------
     def quick_turn(self, d, zf, zb, stock, side) -> None:
-        profile = self._profile()
-        try:
-            ids = self.doc.edit("Turn OD" if side == "od" else "Bore ID",
-                                lambda j: quick.turn_od(j, d, zf, zb, stock, profile, side))
-        except ValueError as exc:
-            self.quick.report(str(exc), ok=False)
+        problem = quick.check_journal(d, zf, zb, stock, side)
+        if problem:
+            self.quick.report(problem, ok=False)
             return
-        t = self.doc.job.tool(ids["tool"])
-        self.quick.report(f"Added {self.doc.job.feature(ids['feature']).name}, rough and finish with T{t.number}")
-        self.select("op", ids["ops"][0], from_view=True)
+        tool = quick.turning_tool_number(self.doc.job, side)
+        ids = self.doc.edit("Turn OD" if side == "od" else "Bore ID",
+                            lambda j: quick_journal(j, d, max(zf, zb), min(zf, zb), stock,
+                                                    rough_tool=tool, side=side))
+        self.quick.report(f"Added {self.doc.job.feature(ids['feature']).name}: rough and finish with T{tool}")
+        self.select("op", ids["rough"], from_view=True)
 
     def _tree_request(self, action: str, payload) -> None:
         job = self.doc.job
@@ -376,9 +390,29 @@ class MainWindow(QMainWindow):
         notes += self.services.planner_problems
         return notes
 
+    def _request_preview(self) -> None:
+        if self._regen is not None:
+            self._regen.request(self.doc.job)
+        else:
+            self.generate(want_post=False)
+
+    def _on_regen(self, r) -> None:
+        if r.revision != self.doc.job.revision:
+            return                       # an edit landed meanwhile; a newer result follows
+        if r.error or r.plan is None:
+            res = api.GenerateResult()
+            res.errors.append(f"planning failed: {r.error}")
+        else:
+            res = api.complete(self.services, self.doc.job, self._profile(), r.plan, want_post=False)
+        self._show_result(res, want_post=False)
+
     def generate(self, want_post: bool = True) -> Optional[api.GenerateResult]:
+        res = api.generate(self.services, self.doc.job, self._profile(), None, want_post=want_post)
+        self._show_result(res, want_post)
+        return res
+
+    def _show_result(self, res, want_post: bool) -> None:
         job = self.doc.job
-        res = api.generate(self.services, job, self._profile(), None, want_post=want_post)
         self.result, self.result_rev = res, job.revision
         self.view.set_data(job, res.plan, None)
         self._show_section_for(self.sel[1] if self.sel[0] == "op" else None)
@@ -408,7 +442,6 @@ class MainWindow(QMainWindow):
                 note = "; ".join(self._notes()) or "No program"
                 self.ngc.set_result(None, note=note)
                 self.bottom.setCurrentWidget(self.findings)
-        return res
 
     def save_and_generate(self) -> None:
         if not self.file_save():
@@ -498,7 +531,10 @@ class MainWindow(QMainWindow):
                                  QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
         if r == QMessageBox.Save:
             return self.file_save()
-        return r == QMessageBox.Discard
+        if r == QMessageBox.Discard:
+            self.doc.discard_recovery()
+            return True
+        return False
 
     def file_new(self) -> None:
         if self._confirm_discard():
@@ -539,6 +575,17 @@ class MainWindow(QMainWindow):
             return self.file_save_as()
         try:
             self.doc.save()
+        except FileExistsError:
+            r = QMessageBox.question(self, "File changed on disk",
+                                     f"{self.doc.path.name} changed on disk since it was opened.\n"
+                                     "Overwrite it (No = Save As instead)?",
+                                     QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.No)
+            if r == QMessageBox.Yes:
+                self.doc.save(overwrite_external=True)
+            elif r == QMessageBox.No:
+                return self.file_save_as()
+            else:
+                return False
         except Exception as exc:
             QMessageBox.critical(self, "Save", str(exc))
             return False
@@ -578,6 +625,25 @@ class MainWindow(QMainWindow):
             a = self.recent_menu.addAction(p)
             a.triggered.connect(lambda _=False, p=p: self.file_open(p))
         self.recent_menu.setEnabled(bool(self._recent()))
+
+    def offer_recovery(self) -> None:
+        """At start-up: offer unsaved drafts left by a crash. A restored draft
+        opens unsaved and never overwrites the original until saved."""
+        from ..model.service import DocumentService
+        drafts = DocumentService.recoverable()
+        if not drafts:
+            return
+        d = drafts[-1]
+        r = QMessageBox.question(self, "Recover unsaved work",
+                                 f"An unsaved draft of {d.get('name') or 'a job'}"
+                                 f"{' (' + d['path'] + ')' if d.get('path') else ''} was found.\n"
+                                 "Restore it? (No deletes the draft.)",
+                                 QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.Yes)
+        if r == QMessageBox.Yes:
+            self.doc.restore(d["file"])
+            self._reset_after_load()
+        elif r == QMessageBox.No:
+            os.unlink(d["file"])
 
     def show_services(self) -> None:
         self.services.refresh()

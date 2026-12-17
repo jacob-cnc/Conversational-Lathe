@@ -11,15 +11,13 @@ from convlathe.gui import quick  # noqa: E402
 from convlathe.model.document import Job  # noqa: E402
 
 
-def test_quick_turn_od_builds_feature_tool_and_ops():
+def test_quick_entry_checks_and_tool_reuse():
+    assert quick.check_journal(28.0, 0.0, -40.0, 26.0, "od")      # stock below journal
+    assert not quick.check_journal(28.0, 0.0, -40.0, 32.0, "od")
     job = Job()
-    ids = quick.turn_od(job, 28.0, -40.0, 0.0, stock_d=32.0)
-    f = job.feature(ids["feature"])
-    assert f.kind == "span" and f.params == {"d": 28.0, "z_front": 0.0, "z_back": -40.0}
-    assert [o.type for o in job.operations] == ["rough_turn", "finish"]
-    assert job.tools[0].number == 1 and job.setup.stock[0]["d"] == 32.0
-    quick.turn_od(job, 20.0, 0.0, -10.0)
-    assert len(job.tools) == 1            # reuses the turning tool
+    assert quick.turning_tool_number(job) == 1
+    op = quick.new_operation(job, "event")
+    assert op.params["event"] == "stop"
 
 
 @pytest.fixture
@@ -30,7 +28,7 @@ def window(tmp_path):
     from convlathe.gui.main_window import MainWindow
     w = MainWindow(settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat))
     yield w
-    w.doc.undo.setClean()
+    w.doc.svc._saved_digest = w.doc.svc._digest()
     w.close()
 
 
@@ -39,9 +37,9 @@ def test_window_edit_undo_save_open(window, tmp_path):
     w.quick_turn(28.0, 0.0, -40.0, 32.0, "od")
     assert len(w.doc.job.operations) == 2 and w.doc.dirty
     w.generate(want_post=True)          # must not raise whatever services exist
-    w.doc.undo.undo()
+    w.doc.undo()
     assert not w.doc.job.operations
-    w.doc.undo.redo()
+    w.doc.redo()
     p = tmp_path / "job.json"
     w.doc.save(p)
     assert not w.doc.dirty

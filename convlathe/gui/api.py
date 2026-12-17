@@ -124,15 +124,25 @@ def _preview_plan(job, profile):
 
 
 def generate(services: Services, job, profile, units=None, want_post: bool = True) -> GenerateResult:
-    out = GenerateResult()
     try:
         if services.plan_job.available:
-            out.plan = services.plan_job.fn(job, profile)
+            plan, preview = services.plan_job.fn(job, profile), False
         else:
-            out.plan = _preview_plan(job, profile)
-            out.preview_only = True
+            plan, preview = _preview_plan(job, profile), True
     except Exception as exc:
+        out = GenerateResult()
         out.errors.append(f"planning failed: {exc}\n{traceback.format_exc(limit=3)}")
+        return out
+    return complete(services, job, profile, plan, units, want_post, preview)
+
+
+def complete(services: Services, job, profile, plan, units=None, want_post: bool = True,
+             preview_only: bool = False) -> GenerateResult:
+    """Findings, material states, checks and (optionally) the post for a plan
+    that was already made, e.g. by the background Regenerator."""
+    out = GenerateResult(plan=plan, preview_only=preview_only)
+    if plan is None:
+        out.errors.append("no plan")
         return out
     out.findings = list(getattr(out.plan, "findings", []))
     for opr in getattr(out.plan, "ops", []):
