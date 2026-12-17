@@ -65,7 +65,7 @@ A Ø40 tube has Ø10 ID. A face groove occupies radii 8–10 to depth 3 mm. At d
 
 **Fork B · complete separation.** Identify the gripped remainder. Mark the detached piece as outside the current setup's authority. Stop presenting a subsequent finish operation on the loose ring as reachable. Never assume where it falls or that removal happened.
 
-**Fork C · flip.** Save As for OP2. Select the new datum and held surface. Preview transformed features. Ask for the measured grip and relevant remaining dimensions. Keep the first program intact. An old simulated section can help explain the drawing but supplies no new clamping evidence.
+**Fork C · flip.** Use ordinary Save As. Manually edit the datum, held surface, grip and relevant dimensions for the second setup. Keep the first program intact. An old simulated section can help explain the drawing but supplies no new clamping evidence.
 
 ## 6 · Manual changes in a revised program
 

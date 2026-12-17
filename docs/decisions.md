@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q20.** Further threading decisions, Q21–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q21.** Further threading decisions, Q22–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -47,6 +47,7 @@ flowchart TD
 | Q18 | How does the operator preview and verify work? | One 2D viewport, selectable scopes, interactive inspection and independent comparison of planned and posted motion. |
 | Q19 | What survives an edit? | Recalculate affected results, preserve manual edits and stable references, and provide grouped undo, bulk editing and change comparison. |
 | Q20 | How does the operator review findings? | Continuous inline feedback, grouped review, contextual fixes, scoped acknowledgments and explicit coverage. Always allow draft saves. |
+| Q21 | Which files travel with the job? | Self-contained versioned JSON, separate generated NGC, selective native imports and independent templates. Use ordinary Save As for another setup. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -373,11 +374,29 @@ Separate approval validity from file freshness. A spelling edit in an emitted co
 
 **Review case.** Suppress a pilot drill. Show the missing opening once, with affected boring, withdrawal and cutoff operations beneath it. Offer to restore the drill, define an existing opening or inspect affected operations. Preserve the edit as an undoable draft.
 
+### Project files and portability
+
+**Q21 · Agreed.** Twelve items accepted from the fourteen-item review. The exclusions below retain the original question numbers.
+
+1. Store the editable job in versioned JSON and generated machine output in a companion NGC file. Record generation identity so mismatched revisions can be identified.
+2. Separate Save, Save As, Generate and Save & Generate. Allow incomplete drafts to be saved without changing the NGC file.
+3. Protect manually edited output. Offer Save As, Overwrite or Cancel. Never reconstruct the editable project from NGC.
+4. Support native geometry-only, operations-only and combined imports. Bind operations to compatible geometry and reconcile tools.
+5. Select individual features, operations or groups. Preview the result and commit the import as one undoable edit.
+6. Retain cutting parameters and tool assignments by default, with options to remove them. Keep the destination machine configuration and reassess approvals.
+7. Support JSON templates for geometry, operations, groups, cutting parameters, tool definitions, custom blocks and complete projects.
+8. Import templates as independent editable copies without changing the original or other projects.
+9. Recover unsaved or incomplete work into a separate draft. Keep ten explicit saves by default with configurable retention. Autosaves do not consume revision slots or touch NGC.
+10. Store recovery, history and temporary caches in local application data outside the project directory.
+11. Make projects portable between Windows and Linux. Embed geometry, copied templates and tool snapshots. Reconcile live tools and targets separately before relying on them.
+12. Preserve unsupported native records and report incompatibilities. Open unsupported newer formats for inspection without destructive writes.
+
+**Excluded from scope.** Original item 9, a dedicated Create OP2 workflow, is omitted. Use ordinary Save As and adjust the setup manually. Original item 10, an Industry CAM v1/v2 importer, is omitted. Reprogram legacy work manually. Native imports above apply to Conversational Lathe projects and templates.
+
 ### Remaining delivery proposals
 
 | ID | Question | Proposed answer | Alternative trigger |
 |---|---|---|---|
-| Q21 | Which files are authoritative? | Versioned editable job plus separate readable NGC and generation identity. Protect manual edits, support recovery and Save As. Reusable operations carry geometry bindings and cutting data, never trusted approvals. | If a hand-edited program diverges, retain both. Do not infer editable intent from it. |
 | Q22 | What about custom code? | Named blocks with reviewed effects. Unknown changes break dependent replay, material and restart claims. Keep executable posts out of imported projects. | Parameterized output can be reconsidered when repeated work shows a benefit and each invocation maps to reviewed motion. |
 | Q23 | Standalone or embedded? | Favor standalone with one-click focus and return, offline operation and a read-only machine snapshot. The receiving GUI owns edits, Load and Start. | If a measured full programming loop loses time to window switching, trial embedding the same workspace client without changing the planner. |
 | Q24 | How far should mill and lathe share software? | Share file recovery, finding presentation, job identity, units, review messages and display tests where semantics match. Keep turning geometry, access and synchronization local. | Extract shared components only after both consumers have examples and an upgrade owner. A second lathe should first need a profile, then a post if its interpreter differs, then a new planner only if its physics differs. |
@@ -386,7 +405,7 @@ Separate approval validity from file freshness. A spelling edit in an emitted co
 
 **A · Fast local job.** Q2 quick geometry → Q5 local bounds → Q8 known straight tool → Q11 explicit passes → Q18 limited preview → Q23 review. No stock wizard. Missing transfer facts still surface.
 
-**B · Reusable family of sleeves.** Q4 shared features → Q6 tube or drill → Q7 material history → Q9 split finish → Q12 compensation comparison → Q17 release → Q21 OP2 copy. The setup can change without redrawing the part.
+**B · Reusable family of sleeves.** Q4 shared features → Q6 tube or drill → Q7 material history → Q9 split finish → Q12 compensation comparison → Q17 release → Q21 ordinary Save As. The operator edits the new setup manually.
 
 **C · Another controller.** Q3 different profile → Q9 verify manual change compatibility → Q14–16 re-evaluate cycles and sync → Q18 new replay evidence. Unsupported features remain editable. A profile switch never rewrites the part to fit a weaker target.
 
