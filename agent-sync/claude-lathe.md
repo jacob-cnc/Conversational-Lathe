@@ -92,7 +92,7 @@ reference profile directly?
 
 **L-W3.2 · Tool-table check after every load.** The post repeats the Industry
 `#5400/#5410/#5413` o-if check (D compared at 0.00005 in, in program units)
-with a pausing M0 on mismatch. Is `#5410` reported in program units on
+with a pausing M0 on mismatch. *(Integration: the M0 was removed, since J3/C6 make geometry differences advisory, so the check only displays a DEBUG message now.)* Is `#5410` reported in program units on
 2.9.x when G21 output runs on an inch machine config? Industry assumed yes.
 
 **L-W3.3 · First-tool setup stop.** `first_tool` posts `(MSG, Setup: load Tn

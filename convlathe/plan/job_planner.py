@@ -134,6 +134,8 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
         for m in local:
             if m.op_id is None:
                 m.op_id = op.id
+        if section is not None:
+            plan.incoming[op.id] = section.copy()
         if section is not None and motion:
             try:
                 section.apply([m for m in local if m.is_motion()], current_tool, start=op_start_pos)
