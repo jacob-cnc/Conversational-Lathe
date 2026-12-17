@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q6.** Implementation details and Q7–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q7.** Implementation details and Q8–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -33,6 +33,7 @@ flowchart TD
 | Q4 | How much geometry can operations share? | Any amount, from a complete profile through selected portions to entirely independent geometry. |
 | Q5 | How much stock must be entered? | The bare minimum required for the chosen work. |
 | Q6 | Where can material conditions come from? | Support operator input, earlier operations and simulated remaining material. Show the source and allow overrides. |
+| Q7 | How should the application track and use material? | Use a 2D planar section. Design for visualization, validation and stock-aware planning from the outset. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -75,7 +76,15 @@ Allow an explicit override of an inherited value. Show the disagreement if the i
 
 ### Q7 · Which material representation deserves authority?
 
-Start with the existing planar sweep as a candidate, bounded by physical error and independent examples. Keep analytic design edges separate. Preserve multiple bands, disconnected pieces and unknown regions. A display cache can be coarser. If speed is inadequate, trial interval sections with exact boundary events and refinement. If neither can prove the local clearance, preserve explicit passes or report the unresolved route. No stock-dependent skipping based on a picture.
+**Agreed.** Track remaining material in a 2D radius/Z section using the swept cutting geometry. Keep the analytic design separate from the changing stock and any simplified playback or revolved display. Support all three levels without making full stock entry mandatory for explicit paths.
+
+| Level | Use | Required distinction |
+|---|---|---|
+| 1 · Visualization | Show stock before and after a cut and highlight residual material. | Mark unknown areas. A display approximation cannot establish clearance. |
+| 2 · Validation | Check modeled interference, gouges and inaccessible regions. | Identify what was checked, including whether the holder was modeled. |
+| 3 · Planning | Target rest machining, omit proven air cuts and optimize approaches. | Change motion only where the relevant geometry, incoming material and accuracy support the decision. Otherwise retain a valid explicit strategy or flag the unresolved route. |
+
+**Proposed implementation.** Evaluate the existing planar sweep against independent examples before selecting a library. Preserve multiple material bands, disconnected pieces and unknown regions. If playback is slow, trial an interval cache without giving it independent planning authority.
 
 **Downstream cost.** Q7 determines whether Q11 can omit air passes and Q17 can infer separation. It does not prevent a form-only preview. For interrupted work, threads or angular features limit the section claim or revisit the representation.
 
