@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q14.** Implementation details and Q15–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q15.** Implementation details and Q16–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -41,6 +41,7 @@ flowchart TD
 | Q12 | Who handles tool nose compensation? | Choose Computer, Control or Off per operation. Use configurable machine-profile defaults and verify the physical cutting edge. |
 | Q13 | How are approaches, retracts and transfers planned? | Plan and validate every transition before posting. Default to minimum retract where supported. Retain valid graphical overrides. |
 | Q14 | How is a program represented and edited? | One controller-independent plan with traceable movements, events and cycle intent. Support independent posted replay and explicit conversion to editable Quick Moves. |
+| Q15 | How are cycles posted? | Support native and explicit output with profile preferences, operation overrides and mandatory equivalence checks. Defer G70/G71/G72 qualification. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -234,11 +235,22 @@ Each operation must declare its entry and final pose, in-cut links, material eff
 
 **Review case.** Detach the last roughing pass, change its endpoint and regenerate after a shoulder edit. Confirm the edit survives, the original pass is not duplicated and cleanup sees the revised stock. If a selection crosses a synchronized cycle or compensation boundary, show the smallest complete selection that preserves its meaning or explain why conversion is unavailable. Never reduce a synchronized cut to an ordinary feed.
 
-### Q15–Q17 · Proposed decisions
+### Q15 · Native cycles and explicit output
+
+**Agreed.**
+
+1. Support native canned cycles and explicit motion sequences. Explicit output must preserve any required spindle synchronization.
+2. Default to explicit movements for OD and ID turning, roughing, profiling, finishing, cleanup, facing, grooving and parting.
+3. Prefer qualified native cycles for conventional drilling, threading and tapping when equivalent. Use the intended target configuration to establish support.
+4. Offer Automatic, Explicit and Prefer Native in the machine profile. Automatic applies the operation defaults. Explicit requests a supported expansion. Prefer Native requests a qualified equivalent cycle.
+5. Allow per-operation overrides. Show the resolved output method. If a requested cycle cannot represent the operation, explain why and offer a supported explicit alternative.
+6. Require equivalent cutting geometry, remaining stock, pass schedule, entries, exits, retracts, feeds, spindle behavior, compensation, final position and outgoing controller state. Check against replay of the emitted program. Never silently discard a requested parameter or waypoint.
+7. Retain architectural support for LinuxCNC G70, G71 and G72 while deferring output qualification. Later tests should include arc extrema, monotonicity, stock allowances, access and return routes. See the [LinuxCNC cycle reference](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g71-g72).
+
+### Q16–Q17 · Proposed decisions
 
 | ID | Question | Proposed answer | Consequence |
 |---|---|---|---|
-| Q15 | Should roughing use G71/G72? | Begin with explicit passes. Offer a native cycle only for a qualified profile family after replay checks. | [LinuxCNC documents monotonicity and fragility](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g71-g72). Test arc interiors, return, finish stock and tool access independently. A rejected cycle need not reject the drawing. |
 | Q16 | What qualifies threading? | Treat synchronization, feed per revolution and CSS as separate capabilities. Compare G76 with explicit synchronized passes where appropriate. Preserve lead, hand, entry, exit and relief. | Missing sync leaves a draft. A speed signal alone cannot qualify threading. CSS additionally needs a verified center and setup-bound speed limit. See [LinuxCNC modes](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html). |
 | Q17 | Does cutoff end the job? | End authority over the detached body. Continue on the held remainder only with a valid new state. | A web keeps the body attached. An uncertain separation cannot support automatic continuation. A flip creates a new setup with confirmed grip and datum. |
 
