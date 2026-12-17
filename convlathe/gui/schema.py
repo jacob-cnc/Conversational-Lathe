@@ -68,6 +68,9 @@ OP_SCHEMAS = {
     "thread": [F("passes", "Passes", Kind.COUNT, "int"), F("first_doc", "First depth", Kind.RADIUS),
                F("infeed_angle", "Infeed angle", Kind.ANGLE), F("spring_passes", "Spring passes", Kind.COUNT, "int"),
                F("native", "Native cycle (G76)", widget="bool"), RPM],
+    "form": [F("z", "Z", Kind.AXIAL), F("d_floor", "Floor Ø", Kind.DIAMETER),
+             F("d_start", "Start Ø (if unknown)", Kind.DIAMETER), F("peck", "Peck", Kind.RADIUS),
+             F("dwell", "Dwell", Kind.TIME), FEED, RPM],
     "rough_contour": [F("doc", "Offset step", Kind.RADIUS), F("leave", "Leave", Kind.RADIUS),
                       FEED, RPM],
     "quick_moves": [F("moves", "Moves", widget="json",
@@ -81,7 +84,7 @@ OP_SCHEMAS = {
 
 OP_LABELS = {"face": "Face", "rough_turn": "Rough turn", "finish": "Finish", "drill": "Drill",
              "groove": "Groove", "part": "Part off", "thread": "Thread",
-             "quick_moves": "Quick moves", "event": "Event", "rough_contour": "Rough contour"}
+             "quick_moves": "Quick moves", "event": "Event", "rough_contour": "Rough contour", "form": "Form plunge"}
 
 FEATURE_SCHEMAS = {
     "span": [F("d", "Ø", Kind.DIAMETER), F("z_front", "Z front", Kind.AXIAL), F("z_back", "Z back", Kind.AXIAL)],
@@ -129,7 +132,7 @@ BLANK_SCHEMA = [F("d_outer", "Blank Ø", Kind.DIAMETER), F("d_inner", "Blank bor
                 F("z_front", "Blank Z front", Kind.AXIAL), F("z_back", "Blank Z back", Kind.AXIAL)]
 
 # Default tool kind per operation, for the "pick a tool" hint
-OP_TOOL_KIND = {"face": "turn_od", "rough_turn": "turn_od", "rough_contour": "turn_od", "finish": "turn_od", "drill": "drill",
+OP_TOOL_KIND = {"form": "form", "face": "turn_od", "rough_turn": "turn_od", "rough_contour": "turn_od", "finish": "turn_od", "drill": "drill",
                 "groove": "groove_od", "part": "part", "thread": "thread_od"}
 
 

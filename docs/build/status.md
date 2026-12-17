@@ -24,7 +24,7 @@ Status: **Implemented** · **Partial** (works with stated limits) · **Gap** (re
 | T10 Rest roughing | Partial | Planners start from the incoming section, so prior removal is respected |
 | T11 Cleanup | Implemented | `cleanup: true` default |
 | T12 Finish | Implemented | Computer, Control (G41/G42 on the exact part profile) and Off |
-| T13 Form tool | Gap | Custom profiles stored, no form strategy |
+| T13 Form tool | Partial | `form` plunge with confirmed `tool.profile`, pecks and dwell; outline not yet swept by material checks |
 | H01 Spot/centre | Partial | Through `drill` with a point angle |
 | H02 Drill/peck | Implemented | Explicit pecks or native G81/G83/G73 with expected expansion |
 | H03 Ream | Partial | Use `drill` with no peck |
