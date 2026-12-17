@@ -8,6 +8,8 @@ A standalone two-axis turning application for Windows and Linux. The first targe
 
 Jacob authorized implementation on 17 December 2026. The code lives in `convlathe/`.
 
+To install on the lathe PC or a Windows desktop, follow [docs/install.md](docs/install.md). For development:
+
 ```bash
 python -m pip install -e .[gui,test]
 python -m convlathe journal 28 0 -22 --stock 32 --finish-tool 2 -o journal.json
