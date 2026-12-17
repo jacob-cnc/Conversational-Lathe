@@ -124,13 +124,14 @@ class Drill(Planner):
             differs.append(f"back-off {cb:.3f} mm (native {NATIVE_RAPID_DELTA_MM:.3f} mm)")
         if g != "G81" and str(p(op, "peck_from", "r")).lower() == "face" and abs(z_r - z0) > 1e-9:
             differs.append("pecks counted from the face (native counts from R)")
+        # TC-4: only evidence for this exact combination counts
+        span = z_r - z_bot
+        pk = "none" if g == "G81" else ("exact" if abs(span / peck - round(span / peck)) < 1e-6 else "uneven")
+        combo = {"units": getattr(ctx.job.units, "value", str(ctx.job.units)),
+                 "diameter_mode": bool(getattr(ctx.profile, "diameter_mode", True)), "peck": pk}
+        res.stats["qual_combo"] = dict(combo)     # the combination evidence must cover
         if native is None:
             # automatic selection promotes only a qualified cycle
-            # TC-4: only evidence for this exact combination counts
-            span = z_r - z_bot
-            pk = "none" if g == "G81" else ("exact" if abs(span / peck - round(span / peck)) < 1e-6 else "uneven")
-            combo = {"units": getattr(ctx.job.units, "value", str(ctx.job.units)),
-                     "diameter_mode": bool(getattr(ctx.profile, "diameter_mode", True)), "peck": pk}
             auto_ok = ctx.profile.qualified(cap, combo) if hasattr(ctx.profile, "qualified") else can
             native = auto_ok and not differs
         elif native and differs:

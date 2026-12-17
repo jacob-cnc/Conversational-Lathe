@@ -143,3 +143,71 @@ def with_evidence(profile, records: List[dict]):
         if isinstance(cap, dict):
             cap.setdefault("evidence", []).append(rec)
     return p
+
+
+# ---- promotion (TC-5) -------------------------------------------------------
+
+# Claims whose automatic use depends on the machine (spindle tracking and
+# synchronisation): promotion needs machine_evidence (Jacob: G76 stays
+# unqualified until he says otherwise).
+HARDWARE_DEPENDENT = {"g33", "g76", "feed_per_rev"}
+
+_REQUIRED = ("capability", "level", "scope", "controller_build", "profile_digest", "code_digest",
+             "planner_post_revision", "fixtures", "expected_vs_observed", "traces", "limitations", "date")
+
+
+def promotion_problems(rec: dict, profile) -> List[str]:
+    """Why ``rec`` may not be promoted to ``qualified`` for ``profile``
+    (the exact profile variant it was recorded for). Empty = promotable."""
+    out = []
+    cap = rec.get("capability", "")
+    missing = [k for k in _REQUIRED if rec.get(k) in (None, "", [], {})]
+    if missing:
+        out.append("incomplete: missing " + ", ".join(missing))
+    if rec.get("level") != "verified":
+        out.append(f"level is {rec.get('level')!r}; only a verified record can be promoted")
+    if not (rec.get("scope") or {}).get("combinations"):
+        out.append("scope lists no exact tested combinations")
+    why = record_status(rec, cap, profile) if cap else "no capability"
+    if why:
+        out.append("stale: " + why)
+    eo = rec.get("expected_vs_observed") or []
+    failed = [e.get("fixture") for e in eo if e.get("result") != "pass"]
+    if failed:
+        out.append("failed fixtures: " + ", ".join(map(str, failed)))
+    fx = rec.get("fixtures") or []
+    if not any(f.get("negative") for f in fx) or not any(not f.get("negative") for f in fx):
+        out.append("needs both positive and negative fixtures")
+    if cap in HARDWARE_DEPENDENT and not rec.get("machine_evidence"):
+        out.append(f"{cap} depends on spindle synchronisation: needs separately authorised machine evidence")
+    return out
+
+
+def promote(rec: dict, profile, reviewer: str, accepted_scope: bool, accepted_limitations: bool,
+            date: Optional[str] = None) -> dict:
+    """A new ``qualified`` record from a passing ``verified`` one. The
+    original stays untouched (and is referenced by hash); nothing is signed
+    and no Git operation is involved."""
+    import copy
+    import datetime as _dt
+    problems = promotion_problems(rec, profile)
+    if not reviewer:
+        problems.append("a reviewer name is required")
+    if not (accepted_scope and accepted_limitations):
+        problems.append("the reviewer must accept the scope and the limitations explicitly")
+    if problems:
+        raise ValueError("; ".join(problems))
+    new = copy.deepcopy(rec)
+    new["level"] = "qualified"
+    new["promotion"] = {
+        "reviewer": reviewer,
+        "date": date or _dt.date.today().isoformat(),
+        "accepted_scope": True,
+        "accepted_limitations": True,
+        "from_level": rec.get("level"),
+        "from_record_sha256": hashlib.sha256(json.dumps(rec, sort_keys=True).encode()).hexdigest(),
+        "from_reviewer": rec.get("reviewer"),
+        "from_date": rec.get("date"),
+    }
+    new["reviewer"] = reviewer
+    return new

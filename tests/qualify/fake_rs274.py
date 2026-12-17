@@ -42,10 +42,10 @@ def main(argv):
         out.write(f"{seq[0]:5d} {tag}{text}\n")
         seq[0] += 1
 
-    def mv(kind, x, z):
+    def mv(kind, x, z, k_sync=1.0):
         name = "STRAIGHT_TRAVERSE" if kind == "rapid" else "STRAIGHT_FEED"
         if kind == "thread":
-            pr("START_SPEED_FEED_SYNC(1.000000,0)")
+            pr(f"START_SPEED_FEED_SYNC({k_sync:f},0)")
         pr(f"{name}({x:.4f}, 0.0000, {z:.4f}, 0.0000, 0.0000, 0.0000)")
         if kind == "thread":
             pr("STOP_SPEED_FEED_SYNCH()")
@@ -61,6 +61,11 @@ def main(argv):
         gs = re.findall(r"G\s*(\d+(?:\.\d+)?)", code)
         words = {a: float(b) for a, b in W.findall(re.sub(r"G\s*\d+(?:\.\d+)?", "", code))}
         k = 25.4 if st["units"] == "in" else 1.0
+        if "T" in words:
+            pr(f"SELECT_TOOL({int(words['T'])})")
+            st["sel"] = int(words["T"])
+        if re.search(r"\bM0*6\b", code) and st.get("sel") is not None:
+            pr(f"CHANGE_TOOL({st['sel']})")
         for g in gs:
             if g == "20":
                 st["units"] = "in"
@@ -99,7 +104,7 @@ def main(argv):
         elif ("X" in words or "Z" in words) and st["mode"] in ("G0", "G1", "G33"):
             x = words["X"] * half if "X" in words else st["x"]
             z = words.get("Z", st["z"])
-            mv({"G0": "rapid", "G1": "feed", "G33": "thread"}[st["mode"]], x, z)
+            mv({"G0": "rapid", "G1": "feed", "G33": "thread"}[st["mode"]], x, z, words.get("K", 1.0))
     out.close()
     print("executing", file=sys.stderr)
     return 0

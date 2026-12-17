@@ -56,7 +56,7 @@ class Built:
 
 # ---- G76 -------------------------------------------------------------------
 
-def _thread_job(side: str, angle: float, starts: int, pitch: float):
+def _thread_job(side: str, angle: float, starts: int, pitch: float, native: bool = True):
     job = io.load(str(THREAD_EXAMPLE))
     f = job.features[0]
     f.side = side
@@ -66,7 +66,7 @@ def _thread_job(side: str, angle: float, starts: int, pitch: float):
         f.params["d_major"] = 40.0
         job.tools[0].kind = "thread_id"
     op = [o for o in job.operations if o.type == "thread"][0]
-    op.params["native"] = True
+    op.params["native"] = native
     op.params["infeed_angle"] = angle
     return job
 
@@ -101,6 +101,38 @@ def g76_fixtures() -> List[Fixture]:
     return out
 
 
+# ---- G33 (L4: explicit multi-start passes) --------------------------------
+
+def _g33_id(c) -> str:
+    return (f"g33-{c['units']}-{c['side']}-q{str(c['infeed']).replace('.', 'p')}-s{c['starts']}"
+            f"-p{str(c['pitch_mm']).replace('.', 'p')}-{'g7' if c['diameter_mode'] else 'g8'}")
+
+
+def g33_fixtures() -> List[Fixture]:
+    """Explicit G33 passes, 1 and 2 starts (k x pitch displacement, L4).
+    The interpreter trace proves positions, order and the K sync ratio;
+    the start phase on the spindle index needs machine evidence."""
+    out = []
+    for units in ("mm", "in"):
+        for side in ("od", "id"):
+            for infeed in (0.0, 29.5):
+                for starts in (1, 2):
+                    for dm in (True, False):
+                        c = {"units": units, "side": side, "infeed": infeed, "starts": starts,
+                             "pitch_mm": 3.175, "diameter_mode": dm}
+                        out.append(Fixture(_g33_id(c), "g33", c))
+    for units in ("mm", "in"):
+        for dm in (True, False):
+            c = {"units": units, "side": "od", "infeed": 29.5, "starts": 2, "pitch_mm": 3.175,
+                 "diameter_mode": dm}
+            b = _g33_id(c)
+            for neg, note in (("g33_k_up", "K (lead) +2 % on every G33"),
+                              ("g33_start2_shift", "second start's G33 passes begin half a pitch later in Z"),
+                              ("g33_x_deep", "first G33 pass at 1 % smaller X")):
+                out.append(Fixture(f"{b}--{neg}", "g33", dict(c), negative=neg, base=b, note=note))
+    return out
+
+
 # ---- drilling --------------------------------------------------------------
 # Values are exact in both mm (3 decimals) and inch (4 decimals):
 # R = +2.54 (0.1 in), Z = -38.1 (1.5 in), span 40.64 (1.6 in).
@@ -132,25 +164,26 @@ def drill_fixtures() -> List[Fixture]:
                     c = {"units": units, "diameter_mode": dm, "peck": pv}
                     fid = f"{g.lower()}-{units}-{pv}-{'g7' if dm else 'g8'}"
                     out.append(Fixture(fid, g.lower(), c))
-    for units in ("mm", "in"):
-        b = f"g83-{units}-uneven-g7"
-        c = {"units": units, "diameter_mode": True, "peck": "uneven"}
+    for units, dm in ((u, d) for u in ("mm", "in") for d in (True, False)):
+        gm = "g7" if dm else "g8"
+        b = f"g83-{units}-uneven-{gm}"
+        c = {"units": units, "diameter_mode": dm, "peck": "uneven"}
         out.append(Fixture(f"{b}--q_up", "g83", dict(c), negative="drill_q_up", base=b,
                            note="peck Q increased 25 %"))
         out.append(Fixture(f"{b}--as_g73", "g83", dict(c), negative="drill_as_g73", base=b,
                            note="G83 replaced by G73 (chip break instead of full retract)"))
-        b = f"g73-{units}-uneven-g7"
+        b = f"g73-{units}-uneven-{gm}"
         out.append(Fixture(f"{b}--as_g83", "g73", dict(c), negative="drill_as_g83", base=b,
                            note="G73 replaced by G83 (full retract instead of chip break)"))
-        b = f"g81-{units}-none-g7"
-        c = {"units": units, "diameter_mode": True, "peck": "none"}
+        b = f"g81-{units}-none-{gm}"
+        c = {"units": units, "diameter_mode": dm, "peck": "none"}
         out.append(Fixture(f"{b}--z_short", "g81", dict(c), negative="drill_z_short", base=b,
                            note="final Z 10 % shallower"))
     return out
 
 
 def all_fixtures() -> List[Fixture]:
-    return g76_fixtures() + drill_fixtures()
+    return g76_fixtures() + g33_fixtures() + drill_fixtures()
 
 
 # ---- mutations (negative fixtures) -----------------------------------------
@@ -182,7 +215,41 @@ def _is(g):
     return lambda code: re.search(rf"\b{g}\b", code.upper()) is not None
 
 
+def _g33_start2_shift(text: str) -> str:
+    """Shift Z of the entry rapids of the second start's passes by half a
+    pitch; the G33 end Z stays, so only the start phase moves."""
+    lines = text.split("\n")
+    g33 = [i for i, ln in enumerate(lines) if _is("G33")(ln.split(";")[0])]
+    if len(g33) < 2:
+        raise ValueError("mutation found no line to change")
+    half = 1.5875 if "G21" in text.upper() else 0.0625
+    # passes are grouped per start: the second half of the G33 lines
+    for gi in g33[len(g33) // 2:]:
+        for j in (gi - 1, gi - 2):          # entry and link rapids of that pass
+            code = lines[j].split(";")[0]
+            if _is("G0")(code):
+                lines[j] = re.sub(r"\bZ" + _NUM, lambda m: f"Z{float(m.group(1)) + half:.4f}", code, count=1) \
+                    + lines[j][len(code):]
+    return "\n".join(lines)
+
+
+def _first_only(pred, fn):
+    def run(text):
+        done = [False]
+
+        def once(code):
+            if done[0]:
+                return code
+            done[0] = True
+            return fn(code)
+        return _mutate_lines(text, pred, once)
+    return run
+
+
 MUTATIONS: Dict[str, Callable[[str], str]] = {
+    "g33_k_up": lambda t: _mutate_lines(t, _is("G33"), lambda c: _scale_word(c, "K", 1.02)),
+    "g33_start2_shift": _g33_start2_shift,
+    "g33_x_deep": _first_only(_is("G33"), lambda c: _scale_word(c, "X", 0.99)),
     "g76_flip_i": lambda t: _mutate_lines(t, _is("G76"), lambda c: re.sub(r"\bI(-?)", lambda m: "I" if m.group(1) else "I-", c, count=1)),
     "g76_q0": lambda t: _mutate_lines(t, _is("G76"), lambda c: re.sub(r"\bQ" + _NUM, "Q0", c, count=1)),
     "g76_j_up": lambda t: _mutate_lines(t, _is("G76"), lambda c: _scale_word(c, "J", 1.2)),
@@ -211,16 +278,36 @@ def build(fx: Fixture, by_id: Optional[Dict[str, Fixture]] = None,
     if cache is not None and fx.id in cache:
         return cache[fx.id]
     c = fx.combo
-    if fx.capability == "g76":
-        job = _thread_job(c["side"], c["infeed"], c["starts"], c["pitch_mm"])
+    if fx.capability in ("g76", "g33"):
+        job = _thread_job(c["side"], c["infeed"], c["starts"], c["pitch_mm"], native=fx.capability == "g76")
     else:
         job = _drill_job(fx.capability.upper(), _PECKS.get(c["peck"], 0.0))
+    job.units = Units.parse(c["units"])          # the planner's combination uses the job units
     prof = _profile(job, bool(c["diameter_mode"]))
     plan = plan_job(job, prof)
     res = post(plan, job, prof, Units.parse(c["units"]))
     out = Built(fx, job, prof, plan, res, res.text, list(job.tools))
     if cache is not None:
         cache[fx.id] = out
+    return out
+
+
+def planner_combo(b: Built) -> Optional[dict]:
+    """The operation combination the planner asks evidence to cover (TC-4)."""
+    for r in b.plan.ops:
+        qc = (getattr(r, "stats", None) or {}).get("qual_combo")
+        if qc:
+            return qc
+    return None
+
+
+def tip_moves(plan, op_id: Optional[str] = None) -> list:
+    """Explicit controlled-point motion (ref tip) of thread operations."""
+    out = []
+    for mv in plan.moves:
+        if mv.ref == "tip" and mv.end is not None and mv.kind.value in ("rapid", "feed", "thread"):
+            if op_id is None or mv.op_id == op_id:
+                out.append(mv)
     return out
 
 

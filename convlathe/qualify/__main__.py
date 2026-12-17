@@ -32,15 +32,25 @@ def main(argv=None) -> int:
     p = sub.add_parser("evaluate", help="compare traces with the plans, write evidence")
     p.add_argument("run_dir", type=Path)
     p.add_argument("--reviewer", default="")
+    p.add_argument("--controller-build", help="profile controller_build label (default: LinuxCNC <version>)")
+    p = sub.add_parser("promote", help="promote a verified record to qualified (explicit acceptance)")
+    p.add_argument("record", type=Path, help="evidence/<cap>-<g7|g8>.json from a run")
+    p.add_argument("--reviewer", required=True)
+    p.add_argument("--accept-scope", action="store_true", help="I accept the listed combinations")
+    p.add_argument("--accept-limitations", action="store_true", help="I accept the listed limitations")
+    p.add_argument("-o", "--output", type=Path, help="default: <record>.qualified.json beside it")
     p = sub.add_parser("run", help="prepare + capture + evaluate")
     common(p)
     p.add_argument("--only", nargs="+", choices=kit.CAPS)
     p.add_argument("--fixture", nargs="+", help="only these fixture ids")
     p.add_argument("--reviewer", default="")
+    p.add_argument("--controller-build", help="profile controller_build label (default: LinuxCNC <version>)")
     p = sub.add_parser("list", help="list fixture ids")
     p.add_argument("--only", nargs="+", choices=kit.CAPS)
     a = ap.parse_args(argv)
 
+    if a.cmd == "promote":
+        return _promote(a)
     if a.cmd == "list":
         from .fixtures import all_fixtures
         for f in all_fixtures():
@@ -58,12 +68,36 @@ def main(argv=None) -> int:
               f"({cb.get('linuxcnc_version') or cb.get('dpkg_linuxcnc') or 'version unknown'})"
               + (f"; {len(bad)} exited non-zero" if bad else ""))
     if a.cmd in ("evaluate", "run"):
-        rep = kit.evaluate(a.run_dir, a.reviewer)
+        rep = kit.evaluate(a.run_dir, a.reviewer, controller_build=a.controller_build)
         for cap, s in rep["summary"].items():
-            print(f"{cap.upper():4} positive {s['positive']:>7}  negatives detected {s['negative_detected']:>5}"
+            print(f"{cap.upper():7} positive {s['positive']:>7}  negatives detected {s['negative_detected']:>5}"
                   f"  errors {s['errors']}  -> {'VERIFIED record' if s['verified'] else 'no record'}")
         print(f"report: {a.run_dir / 'report.md'}")
         return 0 if all(s["verified"] for s in rep["summary"].values()) else 1
+    return 0
+
+
+def _promote(a) -> int:
+    import json
+    from .. import qualification as Q
+    rec = json.loads(a.record.read_text(encoding="utf-8"))
+    pv = rec.get("profile_variant") or {}
+    prof = kit.variant_profile(bool(pv.get("diameter_mode", True)), pv.get("controller_build", ""))
+    print(f"Capability {rec.get('capability')} on {pv}")
+    print("Scope (exact tested combinations):")
+    for c in (rec.get("scope") or {}).get("combinations", []):
+        print("  ", c)
+    print("Limitations:")
+    for x in rec.get("limitations") or []:
+        print("  -", x)
+    try:
+        new = Q.promote(rec, prof, a.reviewer, a.accept_scope, a.accept_limitations)
+    except ValueError as exc:
+        print(f"NOT PROMOTED: {exc}", file=sys.stderr)
+        return 2
+    out = a.output or a.record.with_suffix(".qualified.json")
+    out.write_text(json.dumps(new, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {out} (the verified record is unchanged)")
     return 0
 
 

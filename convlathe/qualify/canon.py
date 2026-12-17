@@ -55,6 +55,9 @@ class Motion:
     z: float                     # mm
     units: str                   # program units the call was printed in
     seq: int = 0
+    tool: Optional[int] = None   # tool in the spindle (last CHANGE_TOOL)
+    comp: str = "off"            # cutter compensation: off | left | right
+    sync: Optional[float] = None # feed per spindle rev (mm) while synchronised
 
 
 def parse_calls(text: str) -> List[Call]:
@@ -66,6 +69,13 @@ def parse_calls(text: str) -> List[Call]:
         n = m.group(2)
         out.append(Call(int(m.group(1)), None if n.startswith(".") else int(n), m.group(3), m.group(4)))
     return out
+
+
+def _int(args: str) -> Optional[int]:
+    try:
+        return int(args.strip().split(",")[0])
+    except ValueError:
+        return None
 
 
 def _floats(args: str) -> List[float]:
@@ -81,16 +91,29 @@ def _floats(args: str) -> List[float]:
 def motions(text: str) -> List[Motion]:
     """Motion calls in order, converted to mm. Feeds between
     START_SPEED_FEED_SYNC and STOP_SPEED_FEED_SYNCH are ``thread``."""
-    units, k, sync = None, None, False
+    units, k, sync, ratio = None, None, False, None
+    selected, tool, comp = None, None, "off"
     out: List[Motion] = []
     for c in parse_calls(text):
-        if c.name == "USE_LENGTH_UNITS":
+        if c.name == "SELECT_TOOL":
+            selected = _int(c.args)
+        elif c.name == "CHANGE_TOOL":
+            tool = selected if selected is not None else _int(c.args)
+        elif c.name == "CHANGE_TOOL_NUMBER":
+            tool = _int(c.args)
+        elif c.name == "START_CUTTER_RADIUS_COMPENSATION":
+            comp = "left" if "LEFT" in c.args else ("right" if "RIGHT" in c.args else "on")
+        elif c.name == "STOP_CUTTER_RADIUS_COMPENSATION":
+            comp = "off"
+        elif c.name == "USE_LENGTH_UNITS":
             if "INCH" in c.args:
                 units, k = "in", 25.4
             elif "MM" in c.args:
                 units, k = "mm", 1.0
         elif c.name.startswith("START_SPEED_FEED_SYNC"):
             sync = True
+            v = _floats(c.args)
+            ratio = v[0] * k if v and k else None
         elif c.name.startswith("STOP_SPEED_FEED_SYNC"):
             sync = False
         elif c.name in ("STRAIGHT_TRAVERSE", "STRAIGHT_FEED"):
@@ -98,13 +121,18 @@ def motions(text: str) -> List[Motion]:
                 raise ValueError(f"motion at trace line {c.seq} before USE_LENGTH_UNITS")
             v = _floats(c.args)
             kind = "rapid" if c.name == "STRAIGHT_TRAVERSE" else ("thread" if sync else "feed")
-            out.append(Motion(c.line, kind, v[0] * k, v[1] * k, v[2] * k, units, c.seq))
+            out.append(Motion(c.line, kind, v[0] * k, v[1] * k, v[2] * k, units, c.seq, tool, comp,
+                              ratio if sync else None))
         elif c.name == "ARC_FEED":
             # end point only; not expected inside any cycle the kit qualifies
-            out.append(Motion(c.line, "arc", float("nan"), float("nan"), float("nan"), units or "?", c.seq))
+            out.append(Motion(c.line, "arc", float("nan"), float("nan"), float("nan"), units or "?", c.seq,
+                              tool, comp))
     return out
 
 
+PRINT_DECIMALS = 4            # saicanon.cc prints motion with %.4f
+
+
 def resolution_mm(units: str) -> float:
-    """Half of the last printed digit (4 decimals in program units)."""
-    return 0.5e-4 * (25.4 if units == "in" else 1.0)
+    """Half of the last printed digit, in mm."""
+    return 0.5 * 10 ** -PRINT_DECIMALS * (25.4 if units == "in" else 1.0)

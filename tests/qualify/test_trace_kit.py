@@ -7,6 +7,8 @@ native behaviour.
 
 from pathlib import Path
 
+import json
+
 import pytest
 
 from convlathe import qualification as Q
@@ -43,7 +45,8 @@ def test_fixture_matrix_and_mutations():
     ids = [f.id for f in fx]
     assert len(ids) == len(set(ids))
     assert sum(f.capability == "g76" and not f.negative for f in fx) == 64
-    for cap in ("g76", "g81", "g83", "g73"):
+    assert sum(f.capability == "g33" and f.combo["starts"] == 2 and not f.negative for f in fx) == 16
+    for cap in ("g76", "g33", "g81", "g83", "g73"):
         assert any(f.capability == cap and f.negative for f in fx)
     line = "G76 P3.175 Z-25.4 I-2 J1.041066 K3.895312 R2 Q29.5 H1 E0 L0 ; native cycle"
     assert " I2 " in MUTATIONS["g76_flip_i"](line)
@@ -55,24 +58,63 @@ def drill_run(tmp_path_factory):
     run = tmp_path_factory.mktemp("run")
     kit.prepare(run, ["g81", "g83"])
     kit.capture(run, FAKE, no_ini=True)
-    return run, kit.evaluate(run, reviewer="test")
+    return run, kit.evaluate(run, reviewer="test", controller_build="LinuxCNC 2.9.10")
+
+
+def _variant(rec):
+    pv = rec["profile_variant"]
+    return kit.variant_profile(pv["diameter_mode"], pv["controller_build"])
 
 
 def test_run_writes_verified_records(drill_run):
     run, rep = drill_run
-    assert rep["summary"]["g81"]["verified"] and rep["summary"]["g83"]["verified"]
+    assert all(rep["summary"][k]["verified"] for k in ("g81-g7", "g81-g8", "g83-g7", "g83-g8"))
     recs = Q.load_records(run / "evidence")
-    assert {r["capability"] for r in recs} == {"g81", "g83"}
-    rec = next(r for r in recs if r["capability"] == "g83")
+    assert sorted((r["capability"], r["profile_variant"]["diameter_mode"]) for r in recs) == [
+        ("g81", False), ("g81", True), ("g83", False), ("g83", True)]
+    rec = next(r for r in recs if r["capability"] == "g83" and r["profile_variant"]["diameter_mode"])
     assert rec["level"] == "verified" and rec["machine_evidence"] is False
     combos = rec["scope"]["combinations"]                    # TC-4: exact combinations only
-    assert {c["units"] for c in combos} == {"mm", "in"}
+    assert {c["units"] for c in combos} == {"mm", "in"} and all(c["diameter_mode"] for c in combos)
     assert all(set(c) == {"units", "diameter_mode", "peck"} for c in combos)
-    for key in ("controller_build", "fixtures", "expected_vs_observed", "traces", "limitations", "date"):
+    for key in ("controller_build", "fixtures", "expected_vs_observed", "traces", "limitations", "date",
+                "error_budget_mm"):
         assert rec[key]
-    prof = Q.with_evidence(get_profile("industry-zx"), recs)
-    assert prof.level("g83") == "verified" and not prof.qualified("g83")
+    # TC-4: one record per actual profile digest; G7 evidence says nothing about G8
+    g7, g8 = _variant(rec), kit.variant_profile(False, "LinuxCNC 2.9.10")
+    assert Q.profile_digest(g7) != Q.profile_digest(g8)
+    p7 = Q.with_evidence(g7, [rec])
+    assert p7.level("g83", {"units": "mm", "diameter_mode": True, "peck": "uneven"}) == "verified"
+    assert p7.level("g83", {"units": "mm", "diameter_mode": True, "peck": "bogus"}) == "available"
+    assert Q.with_evidence(g8, [rec]).level("g83") == "available"
     assert get_profile("industry-zx").level("g83") == "available"     # factory profile untouched
+
+
+def test_promotion_tc5(drill_run):
+    run, _ = drill_run
+    rec = json.loads((run / "evidence" / "g83-g7.json").read_text())
+    prof = _variant(rec)
+    with pytest.raises(ValueError, match="accept"):
+        Q.promote(rec, prof, "Jacob", accepted_scope=True, accepted_limitations=False)
+    new = Q.promote(rec, prof, "Jacob", True, True, date="2026-12-18")
+    assert new["level"] == "qualified" and new["promotion"]["reviewer"] == "Jacob"
+    assert rec["level"] == "verified"                                  # original preserved
+    combo = rec["scope"]["combinations"][0]
+    assert Q.with_evidence(prof, [new]).qualified("g83", combo)
+    # stale, failed and hardware-dependent evidence is refused
+    assert any("stale" in p for p in Q.promotion_problems(rec, kit.variant_profile(True, "LinuxCNC 2.9.11")))
+    bad = json.loads(json.dumps(rec))
+    bad["expected_vs_observed"][0]["result"] = "fail"
+    assert any("failed" in p for p in Q.promotion_problems(bad, prof))
+    hw = dict(rec, capability="g76")
+    assert any("machine evidence" in p for p in Q.promotion_problems(hw, prof))
+    # the CLI writes a separate file and leaves the verified record alone
+    from convlathe.qualify.__main__ import main
+    src = run / "evidence" / "g83-g7.json"
+    assert main(["promote", str(src), "--reviewer", "Jacob"]) == 2
+    assert main(["promote", str(src), "--reviewer", "Jacob", "--accept-scope", "--accept-limitations",
+                 "-o", str(run / "g83-q.json")]) == 0
+    assert json.loads(src.read_text())["level"] == "verified"
 
 
 def test_changed_trace_fails_and_drops_record(drill_run):
@@ -88,8 +130,8 @@ def test_changed_trace_fails_and_drops_record(drill_run):
     p.write_text("\n".join(lines) + "\n")
     try:
         rep = kit.evaluate(run)
-        assert not rep["summary"]["g83"]["verified"]
-        assert not (run / "evidence" / "g83.json").exists()
+        assert not rep["summary"]["g83-g7"]["verified"] and rep["summary"]["g83-g8"]["verified"]
+        assert not (run / "evidence" / "g83-g7.json").exists()
         bad = next(f for f in rep["fixtures"] if f["id"] == "g83-mm-uneven-g7")
         assert bad["result"] == "fail"
         assert "g83-mm-uneven-g7" in (run / "report.md").read_text()
@@ -108,4 +150,18 @@ def test_g76_old_model_is_caught(tmp_path, monkeypatch):
     res = {f["id"]: f["result"] for f in rep["fixtures"]}
     assert res["g76-mm-od-q29p5-s1-p3p175-g7"] == "fail"
     assert res["g76-mm-od-q0p0-s1-p3p175-g7"] == "pass"
-    assert not rep["summary"]["g76"]["verified"]
+    assert not rep["summary"]["g76-g7"]["verified"]
+
+
+def test_g33_two_start_l4(tmp_path):
+    ids = ["g33-mm-od-q29p5-s2-p3p175-g7", "g33-mm-od-q29p5-s2-p3p175-g7--g33_start2_shift",
+           "g33-mm-od-q29p5-s2-p3p175-g7--g33_k_up"]
+    kit.prepare(tmp_path, ids=ids)
+    kit.capture(tmp_path, FAKE, no_ini=True)
+    rep = kit.evaluate(tmp_path)
+    res = {f["id"]: f["result"] for f in rep["fixtures"]}
+    assert set(res.values()) == {"pass"}, res
+    assert rep["summary"]["g33-g7"]["verified"]
+    rec = json.loads((tmp_path / "evidence" / "g33-g7.json").read_text())
+    assert any("index" in x for x in rec["limitations"])
+    assert any("machine evidence" in p for p in Q.promotion_problems(rec, _variant(rec)))

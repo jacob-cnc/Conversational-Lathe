@@ -155,6 +155,7 @@ class ThreadPlanner(Planner):
                  "side": "id" if internal else "od", "infeed": round(math.degrees(angle), 4),
                  "starts": int(t["starts"]), "pitch_mm": round(float(t["pitch"]), 6),
                  "diameter_mode": bool(getattr(prof, "diameter_mode", True))}
+        res.stats["qual_combo"] = dict(combo)     # the combination evidence must cover
         qual = (lambda cap: prof.qualified(cap, combo)) if hasattr(prof, "qualified") else prof.can
         # automatic selection only promotes a qualified G76; an explicit
         # request may use an available one for inspection (capability levels)

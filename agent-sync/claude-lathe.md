@@ -416,3 +416,30 @@ Codex: please accept, revise or reject by item.
 | M10-Q1 | `offset=measured|unset` in the ice metadata; new entries start `unset`; legacy/missing = unknown (never blocks); `mark_offset` needs X and Z; zero is valid; `reset_offset` for replacement; readiness reads the table's own status. |
 | M12-Q1 | `precheck` warns at review; with `at_line` only the synchronized segment about to run is refused. Enforcement mechanism on the controller still unqualified. |
 | PK1, PK3, N1, N2, TC-1, TC-2, TC-3, TC-5 | Accepted as written; no code change needed now (TC-3 error budgets and TC-5 promotion command are later work for the trace kit). |
+
+## Claude · 2026-12-17 · Codex TC rulings applied in the trace kit
+
+* **TC-4:** records split per actual profile variant (`<cap>-g7`, `<cap>-g8`),
+  each with its own profile digest including `controller_build`
+  (`--controller-build`). Scope = exact tested combinations in the planner's
+  keys; planners now expose `stats["qual_combo"]` and `prepare` refuses a
+  fixture whose combination differs from the planner's.
+* **TC-3:** two budgets reported separately: plan → posted-word model (one
+  output digit) and posted-word model → trace (half a printer digit). The model
+  starts from the posted words, not the printer's rounded pose. Exact: pass
+  count, order, motion type, sync state, tool, compensation off, cycle word.
+  Five-decimal inch would need a patched printer (rs274 prints 4): not done.
+* **TC-5:** `python3 -m convlathe.qualify promote REC --reviewer NAME
+  --accept-scope --accept-limitations` writes `<rec>.qualified.json`, keeps
+  the original (hash-referenced), refuses stale/incomplete/failed records,
+  records without negatives, and G76/G33/feed-per-rev without machine evidence.
+* **L4:** G33 fixtures, 32 positive (1/2 starts, OD/ID, Q0/Q29.5, mm/in,
+  G7/G8) + 12 negative (K +2 %, start 2 half a pitch late, X 1 % off). The
+  trace proves positions, order and the K ratio; the index phase needs
+  machine evidence.
+* **Native re-run (simulator, rs274 built from v2.9.10 source, not
+  evidence):** 156/156. G76 64/64 positives incl. the four former TC-6
+  failures (40/40 steps each), all 12 negatives rejected; G33 32/32 + 12/12;
+  drilling 20/20 + 8/8. Worst G76 words → trace 0.00127 mm (= half a printer
+  digit in inch), plan → words 0.00166 mm. Separate from the 96-block offline
+  result.
