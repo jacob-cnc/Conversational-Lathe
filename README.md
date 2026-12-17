@@ -13,13 +13,13 @@ A proposed conversational turning application for the Industry ZX LinuxCNC lathe
 | [Six shop trials on paper](docs/shop-trials.md) | Follow edits through a journal, sleeve, blind bore, thread, face groove, cutoff and machine change. |
 | [Source review and reuse recommendations](docs/source-review.md) | Inspect pinned source evidence, candidate boundaries and reasons to decline a dependency. |
 
-## Owner decisions · Q1–Q15, initial Q16 scope and Q17–Q22
+## Owner decisions · Q1–Q15, initial Q16 scope and Q17–Q23
 
 Cover comprehensive two-axis turning. Start with geometry, with a direct dimensional shortcut for simple work. Allow operations to share all, some or none of a profile. Require only the stock facts the chosen cut needs and enough target information to generate machine-specific LinuxCNC programs.
 
 Material conditions can come from operator input, prior operations or simulated remaining material. Show the source and allow explicit overrides. Use a 2D planar section for visualization, validation and stock-aware planning. Require adequate evidence before material predictions change motion. See the [decisions and their implications](docs/decisions.md#root-decisions). Selected generated moves can become independent, editable Quick Move sequences. Use [Quick Moves, custom blocks and program events](docs/decisions.md#quick-moves-custom-blocks-and-events) for short sequences and reusable routines.
 
-The machine GUI owns the single LinuxCNC tool table. Insert designations populate editable fields. Support fully custom profiles and unassigned offline tools. Ask only for tool data needed by the selected operation or check.
+The controller maintains one authoritative LinuxCNC tool table. CAM can add library tools and renumber them. Only the controller can adjust offsets or wear. Insert designations populate editable fields. Support fully custom profiles and unassigned offline tools. Ask only for tool data needed by the selected operation or check.
 
 Manual tool changes occur only between adjacent toolpaths with different tool numbers. Use work coordinates, a machine-profile default and individual change-position overrides. Plan material-aware transfers with optional waypoints and independent program start and end positions.
 
@@ -50,6 +50,8 @@ Use [continuous validation and contextual review](docs/decisions.md#validation-a
 Keep [editable JSON and generated NGC](docs/decisions.md#project-files-and-portability) separate. Use ordinary Save As for another setup. Legacy Industry CAM projects will be reprogrammed manually.
 
 Handwritten block dimensions follow the active CAM units. When an imported program and controller use different units, the controller must flag the mismatch and prompt to switch to the program units in either direction. See [unit handling](docs/decisions.md#unit-handling).
+
+[Launch and integration](docs/decisions.md#application-and-controller-integration) support direct desktop launch on Windows or Linux and launch from the lathe GUI. CAM can work offline. Send to Edit opens a controller review with separate Load and Start actions.
 
 ## Working recommendation
 

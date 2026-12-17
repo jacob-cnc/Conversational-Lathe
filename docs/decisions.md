@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q22.** Further threading decisions, Q23–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q23.** Further threading decisions, Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -49,6 +49,7 @@ flowchart TD
 | Q20 | How does the operator review findings? | Continuous inline feedback, grouped review, contextual fixes, scoped acknowledgments and explicit coverage. Always allow draft saves. |
 | Q21 | Which files travel with the job? | Self-contained versioned JSON, separate generated NGC, selective native imports and independent templates. Use ordinary Save As for another setup. |
 | Q22 | How does manual programming fit the job? | Quick Moves, custom blocks, events and reusable routines. Match CAM dimensions to active units and prompt on a controller import mismatch. |
+| Q23 | How does CAM connect to the lathe? | Launch directly from the PC or from the controller. CAM can add and renumber library tools. The controller owns offsets, machine commands and execution. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -118,7 +119,7 @@ See the mill's [event model](https://github.com/jacob-cnc/Conversational-Mill/bl
 
 ### Q8 · Tool definition and ownership
 
-**Agreed.** The machine GUI owns the single LinuxCNC tool table and supplemental tool fields. Ask only for values used by the chosen operation or check. Missing holder geometry limits holder checks without preventing unrelated work.
+**Agreed.** The controller maintains the single authoritative LinuxCNC tool table and supplemental fields. Q23 permits explicit library additions and renumbering from CAM. Geometry offsets and wear remain controller-only. Ask only for values used by the chosen operation or check. Missing holder geometry limits holder checks without preventing unrelated work.
 
 | Level | Examples | Purpose |
 |---|---|---|
@@ -128,7 +129,7 @@ See the mill's [event model](https://github.com/jacob-cnc/Conversational-Mill/bl
 
 **Editable presets and custom tools.** An insert designation fills recognized fields for operator review. Every populated field stays editable. Allow tools with no designation and arbitrary cutting profiles for form tools. Preserve the effective edited geometry when saving and reopening. A designation alone cannot establish the actual mounting orientation.
 
-**Offline work.** Support read-only machine snapshots, portable project tool definitions and temporary tools without a station assignment. Reconcile the project with the target table before relying on a machine assignment. A project edit does not write to the machine table.
+**Offline work.** Support read-only machine snapshots, portable project tool definitions and temporary tools without a station assignment. Reconcile the project with the target table before relying on a machine assignment. Ordinary project edits do not write to the machine table. Use the explicit Q23 library actions when connected.
 
 **Proposed review case.** Start from a standard insert, change the nose radius to represent a regrind, save and reopen. Verify the edited radius survives and drives affected previews. When another designation is selected, show which edited fields would be replaced. Repeat with a custom form tool created offline and bind it to a machine tool without losing the profile.
 
@@ -429,11 +430,31 @@ Separate approval validity from file freshness. A spelling edit in an emitted co
 * Offer review-only or cancel if the operator declines. Recheck the current file and interpreter state before allowing Load or Start. A mode change must never start motion. Missing, mixed or unresolved unit declarations require separate review. Ignore declarations in comments. Test both mismatch directions, matching units, stale state and cancellation.
 * The existing [GUI unit state](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050/gui/unit_state.py) describes a display toggle. Verify the actual [LinuxCNC program units](https://linuxcnc.org/docs/2.9/html/config/python-interface.html) separately. See [G20 and G21](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g20-g21).
 
+### Application and controller integration
+
+**Q23 · Agreed with launch and tooling amendments.**
+
+1. Deliver a standalone conversational application integrated with the lathe GUI.
+2. Support offline programming on Windows and Linux without a running controller.
+3. Launch directly from the PC desktop or from Conversational in the controller. Either route opens or focuses the workspace. Provide Return to Lathe when available. Launching the controller is never a prerequisite for opening CAM.
+4. Read current machine, setup and tooling information. Give CAM explicit write access to add library tools and renumber existing library tools. Keep unrelated machine data read-only.
+5. Reserve machine commands, tool geometry offsets, wear corrections, work offsets and program execution for the controller. Library actions do not grant offset editing or general machine access.
+6. Send generated programs to Edit for review. Preserve unsaved controller edits. Keep Load and Start separate.
+7. Check for program unit mismatches at the controller on every import, including external files. Prompt for a switch in either direction under the Q22 unit policy.
+8. Provide a protected Industry ZX LinuxCNC factory profile and editable user profiles that can be duplicated, imported and exported. Track verified capabilities separately from preferences.
+9. Use Python and PyQt5 with a headless core for geometry, planning, validation and generation.
+10. Share the mill communication architecture where compatible. Extend it with explicit lathe library capabilities. No generic command channel is needed.
+11. Prioritize the 15.6-inch 1920 × 1080 shop displays. Fit the available desktop without manual resizing. Preserve layout preferences and recover after monitor or scaling changes on both platforms.
+12. Keep CAM independently deployable and maintainable from the controller GUI.
+
+**Proposed implementation for library writes.** Send explicit add or renumber requests to the controller service with a stable tool identity and expected table revision. Accept no offset or wear fields. Return the committed mapping or explain the conflict. An offline tool remains a draft until explicitly submitted. Reconnection never silently applies pending writes.
+
+**Review case.** Renumber T3 to T8. If T8 is occupied, show the conflict without overwriting it. On success preserve the same physical tool and its existing offset and wear values. Reconcile dependent operations, flag previously generated files and review literal tool calls in custom blocks. A newly added tool cannot inherit another tool’s offsets. If the controller cannot preserve the binding, leave the change unresolved. Exercise concurrent table edits and loss of connection.
+
 ### Remaining delivery proposals
 
 | ID | Question | Proposed answer | Alternative trigger |
 |---|---|---|---|
-| Q23 | Standalone or embedded? | Favor standalone with one-click focus and return, offline operation and a read-only machine snapshot. The receiving GUI owns edits, Load and Start. | If a measured full programming loop loses time to window switching, trial embedding the same workspace client without changing the planner. |
 | Q24 | How far should mill and lathe share software? | Share file recovery, finding presentation, job identity, units, review messages and display tests where semantics match. Keep turning geometry, access and synchronization local. | Extract shared components only after both consumers have examples and an upgrade owner. A second lathe should first need a profile, then a post if its interpreter differs, then a new planner only if its physics differs. |
 
 ## Three coherent paths through the tree
