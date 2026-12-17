@@ -89,6 +89,21 @@ class Land:
     thickness: float                 # max radial thickness inside the land
 
 
+class _Shifted:
+    """A swept component translated by ``off`` (z, r): the sub-steps of one
+    straight move are translations of the first, so no hull is rebuilt."""
+
+    __slots__ = ("sw", "dz", "dr", "z0", "z1", "comp")
+
+    def __init__(self, sw, off):
+        self.sw, self.dz, self.dr = sw, off[0], off[1]
+        self.z0, self.z1, self.comp = sw.z0 + off[0], sw.z1 + off[0], sw.comp
+
+    def span(self, z):
+        sp = self.sw.span(z - self.dz)
+        return None if sp is None else (sp[0] + self.dr, sp[1] + self.dr)
+
+
 class Section:
     def __init__(self, z_min: float, z_max: float, dz: float = 0.05, chord_tol: float = 0.005):
         self.z_min, self.z_max, self.dz = z_min, z_max, dz
@@ -260,48 +275,82 @@ class Section:
         return contacts
 
     def _sweep(self, a, b, cutter: Cutter, remove, move_id, kind, op_id=None) -> List[Contact]:
+        """One straight segment. Cutting components meet the material as it
+        was before the move and then remove their swept area. A holder on a
+        cutting move is judged in order (W1-Q2): against the material removed
+        *before the holder reaches each location*, by stepping along the move
+        in sub-steps no longer than half a column, cutting first, then testing
+        the holder swept over the same sub-step. Each corner of the holder is
+        thus judged where it actually is, leading or trailing. The ordered
+        pass runs only when the holder meets the material as it was, only
+        over the columns it met, in sub-steps of one column width."""
         out: List[Contact] = []
-        swept = [SweptComponent(c, a, b) for c in cutter.components]
-        z_lo = min(s.z0 for s in swept)
-        z_hi = max(s.z1 for s in swept)
-        i0 = max(0, int(math.floor((z_lo - self.z_min) / self.dz)))
-        i1 = min(self.n - 1, int(math.floor((z_hi - self.z_min) / self.dz)))
-        # A non-removing component (holder) that trails the feed direction
-        # only meets what the insert left behind along this move (W1-Q2);
-        # one that leads or runs alongside meets the material as it was.
-        trailing = set()
-        if remove:
-            d = (b[0] - a[0], b[1] - a[1])
-            dn = math.hypot(*d)
-            for k, c in enumerate(cutter.components):
-                if c.removes or dn < 1e-12:
-                    continue
-                h = c.center if c.poly is None else (sum(p[0] for p in c.poly) / len(c.poly),
-                                                     sum(p[1] for p in c.poly) / len(c.poly))
-                hn = math.hypot(*h)
-                if hn > 1e-12 and (d[0] * h[0] + d[1] * h[1]) / (dn * hn) < -0.5:
-                    trailing.add(k)
-        for i in range(i0, i1 + 1):
-            zc = self.col_z(i)
-            cuts = []
-            late = []
-            for k, sw in enumerate(swept):
-                span = sw.span(zc)
-                if span is None:
-                    continue
-                r0, r1 = max(span[0], 0.0), min(span[1], R_MAX)
-                if r1 <= r0:
-                    continue
-                if k in trailing:
-                    late.append((sw, r0, r1))
-                    continue
-                out += self._hits(i, zc, sw, r0, r1, move_id, kind, op_id)
-                if remove and sw.comp.removes:
-                    cuts.append((r0, r1))
-            for r0, r1 in cuts:
+        cut_comps = [c for c in cutter.components if c.removes]
+        hold_comps = [c for c in cutter.components if not c.removes]
+        swept_cut = [SweptComponent(c, a, b) for c in cut_comps]
+        swept_hold = [SweptComponent(c, a, b) for c in hold_comps]
+        pre_hold = []
+        for sw in swept_hold:
+            pre_hold += self._column_hits(sw, move_id, kind, op_id)
+        cuts = []
+        for sw in swept_cut:
+            out += self._column_hits(sw, move_id, kind, op_id, collect=cuts if remove else None)
+        if not remove or not pre_hold:
+            for i, r0, r1 in cuts:
                 self._set(i, r0, r1, CellState.AIR)
-            for sw, r0, r1 in late:
+            return out + pre_hold
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        n = max(1, int(math.ceil(L / self.dz)))
+        step = ((b[0] - a[0]) / n, (b[1] - a[1]) / n)
+        first = (a[0] + step[0], a[1] + step[1])
+        base_cut = [SweptComponent(c, a, first) for c in cut_comps]
+        base_hold = [SweptComponent(c, a, first) for c in hold_comps]
+        seen = set()
+        # only the columns the holder met can change their answer
+        hot = sorted({int(math.floor((h.z - self.z_min) / self.dz)) for h in pre_hold})
+        hot_set = set(hot)
+        zlo, zhi = self.col_z(hot[0]) - self.dz, self.col_z(hot[-1]) + self.dz
+        for j in range(n):
+            off = (step[0] * j, step[1] * j)
+            sub_cuts = []
+            for bc in base_cut:
+                sw = _Shifted(bc, off)
+                if sw.z1 < zlo or sw.z0 > zhi:
+                    continue
+                self._column_hits(sw, move_id, kind, op_id, collect=sub_cuts, record=False, only=hot_set)
+            for i, r0, r1 in sub_cuts:
+                self._set(i, r0, r1, CellState.AIR)
+            for bh in base_hold:
+                sw = _Shifted(bh, off)
+                if sw.z1 < zlo or sw.z0 > zhi:
+                    continue
+                for h in self._column_hits(sw, move_id, kind, op_id, only=hot_set):
+                    key = (round(h.z, 6), round(h.r0, 6), round(h.r1, 6), h.component)
+                    if key not in seen:
+                        seen.add(key)
+                        out.append(h)
+        for i, r0, r1 in cuts:
+            self._set(i, r0, r1, CellState.AIR)
+        return out
+
+    def _column_hits(self, sw, move_id, kind, op_id, collect=None, record=True, only=None) -> List[Contact]:
+        out: List[Contact] = []
+        i0 = max(0, int(math.floor((sw.z0 - self.z_min) / self.dz)))
+        i1 = min(self.n - 1, int(math.floor((sw.z1 - self.z_min) / self.dz)))
+        for i in range(i0, i1 + 1):
+            if only is not None and i not in only:
+                continue
+            zc = self.col_z(i)
+            span = sw.span(zc)
+            if span is None:
+                continue
+            r0, r1 = max(span[0], 0.0), min(span[1], R_MAX)
+            if r1 <= r0:
+                continue
+            if record:
                 out += self._hits(i, zc, sw, r0, r1, move_id, kind, op_id)
+            if collect is not None:
+                collect.append((i, r0, r1))
         return out
 
     def _hits(self, i, zc, sw, r0, r1, move_id, kind, op_id) -> List[Contact]:
