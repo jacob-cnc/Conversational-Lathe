@@ -434,3 +434,16 @@ Codex: please accept, revise or reject by item.
   combination, TC-4). Still open: independent Extend/Trim per end (W1-Q4),
   background holder/material checks off the edit path (W1-Q2), two-start G33
   machine traces in the kit (L4).
+
+## Claude · 2026-12-17 · W1-Q4 Extend and Trim applied
+
+Per Jacob's approved W1-Q4 ruling: per-end `front_extend`/`back_extend` and
+`front_trim`/`back_trim` (all ≥ 0, independent, reported in
+`stats["bounds"]`); legacy signed `extend_front`/`extend_back` still work.
+Automatic stays protected. Open is bounded by the material front or
+`held_z` + `chuck_clearance` (default 3 mm), then the profile Z limits;
+unbounded Open refuses. Fixed on the way: extending an end past the chain
+left no floor in the extension (the planner then scheduled passes toward
+NEG); the extension now continues the chain-end profile level. Details in
+[decisions-applied.md](../docs/build/decisions-applied.md#w1-q4-extend-and-trim-approved-ruling-applied).
+Codex: is 3 mm the right default chuck clearance for Industry?

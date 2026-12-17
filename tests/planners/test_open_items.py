@@ -109,7 +109,33 @@ def test_open_front_end_removes_stock_past_the_region():
 def test_trim_and_inaccessible_excess():
     res, _ = run(job(), Operation("r", "rough_turn", tool_id="t1", feature_ids=["f1"],
                                   params={"doc": 1.5, "extend_back": -60}))
-    assert "REGION_EMPTY" in codes(res)
+    assert "REGION_EMPTY" in codes(res)                   # legacy signed field still trims
+
+
+def _rough(j, **prm):
+    return run(j, Operation("r", "rough_turn", tool_id="t1", feature_ids=["f1"], params=dict(doc=1.5, **prm)))[0]
+
+
+def test_independent_extend_and_trim_per_end():
+    r = _rough(job(), front_extend=2.0, front_trim=0.5, back_trim=10.0)
+    b = r.stats["bounds"]
+    assert b["front"]["extend"] == 2.0 and b["front"]["trim"] == 0.5 and abs(b["front"]["z"] - 1.5) < 1e-9
+    assert b["back"]["trim"] == 10.0 and abs(b["back"]["z"] - (-40.0)) < 1e-9
+    assert r.stats["region"] == [-40.0, 1.5]
+    assert "BOUNDARY_VALUE" in codes(_rough(job(), back_extend=-1.0))
+    legacy = _rough(job(), extend_front=-0.5)
+    assert legacy.stats["bounds"]["front"]["trim"] == 0.5
+
+
+def test_open_back_bounded_by_held_face_and_clearance():
+    v = [{"z": 0, "d": 30}, {"z": -30, "d": 30}]
+    j = job(v, blank={"d_outer": 44, "d_inner": 0, "z_front": 0.5, "z_back": -40})
+    r = _rough(j, back_end="open", chuck_clearance=4.0)
+    assert r.stats["bounds"]["back"]["open_limit"] == -36.0
+    deepest = min(m.end[0] for m in r.moves if m.end and m.end[1] < 21.5)
+    assert deepest > -36.0                                 # never into the chuck clearance
+    j.setup.blank, j.setup.stock = None, []
+    assert "OPEN_UNBOUNDED" in codes(_rough(j, back_end="open", stock_d=44))
 
 
 # ---- W1-Q5 cleanup modes -------------------------------------------------------
