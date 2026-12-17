@@ -131,3 +131,70 @@ Each states what the code does today.
   breaks are reported as left for another operation. Tool back-clearance limits
   on descending profile slopes are not modelled; the section checks see the
   result.
+
+## W3 · Post, replay, tools, review
+
+**L-W3.1 · Control-comp reference profile.** For `comp="control"` spans the
+post offsets the nose-centre path back toward the part by the nose radius,
+picks G41/G42 from the path tangent against the tool tip direction, puts
+G41/G42 on the span's first (lead) move and G40 on the first motion after.
+Rounding arcs that collapse (convex part corners) emit nothing and map to the
+next line. The span's first move must be a line; otherwise the post falls
+back to computer comp with a WARNING. Accept, or should planners emit the
+reference profile directly?
+
+**L-W3.2 · Tool-table check after every load.** The post repeats the Industry
+`#5400/#5410/#5413` o-if check (D compared at 0.00005 in, in program units)
+with a pausing M0 on mismatch. *(Integration: the M0 was removed, since J3/C6 make geometry differences advisory, so the check only displays a DEBUG message now.)* Is `#5410` reported in program units on
+2.9.x when G21 output runs on an inch machine config? Industry assumed yes.
+
+**L-W3.3 · First-tool setup stop.** `first_tool` posts `(MSG, Setup: load Tn
+..., confirm stock and datum)` + `M0` before `Tn M6 G43`. Industry posts no
+stop before the first tool. Keep the stop?
+
+**L-W3.4 · Axial drilling plane.** LinuxCNC G81/G83 drill along the plane
+normal, so the post wraps drilling cycles in `G17 ... G80 G18`. Industry has
+no native drilling to compare. Confirm on the target (P1d) before qualifying.
+
+**L-W3.5 · Groove/part corner.** Following W2, blades reference the -Z
+corner; the post shifts them by `tool.tip_dir()`, which is -Z only when
+`hand == "right"`. Should the post force the -Z corner for groove/part
+tools regardless of `hand`?
+
+**L-W3.6 · Replay scope.** The replay skips o-if bodies (recorded as notes),
+records G76/G83 as single cycle moves (expansion compared against
+`Move.expand` is not done yet) and approximates the comp corner rule for
+arcs by tangents. Enough for P2 review, with native LinuxCNC replay
+(`rs274`) as the separate P6 check?
+
+
+## W4 · Desktop workspace (PyQt5)
+
+**G1 · Display units vs program units.** The toolbar mm/in toggle changes
+display only (a view preference, not saved). `Job.units` is edited in the job
+form as "Program units" and selects G20/G21 output. Should the display unit
+instead follow `Job.units` by default and the toggle be a temporary override?
+
+**G2 · Revision per edit.** Every committed form field is one
+`DocumentService` transaction, so `job.revision` moves on each field. The NGC
+panel marks output stale when `revision != PostResult.job_revision`. Is one
+transaction per field the right undo granularity, or should a form "Apply"
+group several fields?
+
+**G3 · Stock display.** Without a declared blank, `Section.from_setup` leaves
+everything below a local OD stock declaration UNKNOWN, so the view shows a
+large unknown region under the part. The GUI draws UNKNOWN as a faint tint and
+MATERIAL solid. Should the quick journal's local stock (`d_min` = journal Ø)
+be enough to show the band between journal and stock as MATERIAL (it does
+today via `d_min`), and should the rest stay visually "unknown" or be hidden?
+
+**G4 · Material display source.** The GUI shows incoming material per
+operation by replaying `Section.apply` over each `OpResult` (transfers are
+not applied). `plan.section` gives only the outgoing state. Would Codex prefer
+the job planner to publish per-op incoming sections (or W2's `outline()`) so
+the GUI never re-sweeps?
+
+**G5 · Missing services.** If `post` or `check_plan` is missing, Generate
+still plans and shows findings, but writes no NGC and says why. Generate is
+blocked by `blocking(findings, acknowledged)`; acknowledgment keys are stored
+in `job.acknowledged` as an undoable edit. Agree?

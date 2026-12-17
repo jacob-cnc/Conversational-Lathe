@@ -1,0 +1,143 @@
+"""Printable HTML setup sheet from a job revision (architecture A11, M11).
+
+Planned facts only: units, datum, stock and stickout where known, operation
+order, direct T numbers with a sketch of each tool, critical dimensions,
+spindle settings and manual notes. Offline requirements are labelled
+*planned*; a controller copy can add current exceptions (``exceptions``).
+No offsets or wear appear. The sheet is not required to run the program.
+"""
+
+from __future__ import annotations
+
+import html
+import math
+from typing import List, Optional
+
+from .. import __version__
+from ..model.document import Job, ProjectTool
+from ..units import Kind, Units, from_internal
+
+
+def _n(mm: Optional[float], u: Units, kind: Kind = Kind.LENGTH) -> str:
+    if mm is None:
+        return "-"
+    v = from_internal(float(mm), kind, u)
+    return f"{v:.{u.decimals}f}"
+
+
+def _e(s) -> str:
+    return html.escape(str(s if s is not None else ""))
+
+
+def tool_svg(t: ProjectTool, size: int = 90) -> str:
+    """Schematic sketch: insert outline and nose, tip direction marked."""
+    c = size / 2
+    dz, dr = t.tip_dir()
+    sx, sy = dz, -dr                      # svg y grows downward
+    parts = [f'<svg width="{size}" height="{size}" viewBox="0 0 {size} {size}" '
+             f'xmlns="http://www.w3.org/2000/svg">',
+             f'<rect x="0.5" y="0.5" width="{size - 1}" height="{size - 1}" fill="none" stroke="#bbb"/>']
+    if t.kind in ("groove_od", "groove_id", "groove_face", "part"):
+        w = 14
+        y = c - 20
+        parts.append(f'<rect x="{c - w / 2}" y="{y}" width="{w}" height="40" fill="#ddd" stroke="#333"/>')
+    elif t.kind == "drill":
+        parts.append(f'<polygon points="{c - 30},{c - 8} {c + 20},{c - 8} {c + 34},{c} {c + 20},{c + 8} '
+                     f'{c - 30},{c + 8}" fill="#ddd" stroke="#333"/>')
+    else:
+        ang = math.radians(t.front_angle or 80) if t.front_angle and t.front_angle < 90 else math.radians(55)
+        tip = (c + 28 * sx, c + 28 * sy)
+        a = (tip[0] - 40 * sx, tip[1])
+        b = (tip[0] - 40 * sx * math.cos(ang) * 0.6, tip[1] - 40 * sy)
+        parts.append(f'<polygon points="{tip[0]:.1f},{tip[1]:.1f} {a[0]:.1f},{a[1]:.1f} {b[0]:.1f},{b[1]:.1f}" '
+                     f'fill="#ddd" stroke="#333"/>')
+        parts.append(f'<circle cx="{tip[0] - 5 * sx:.1f}" cy="{tip[1] - 5 * sy:.1f}" r="4" fill="none" stroke="#c00"/>')
+    parts.append(f'<text x="4" y="{size - 5}" font-size="10">T{t.number}</text></svg>')
+    return "".join(parts)
+
+
+def setup_sheet_html(job: Job, profile=None, plan=None, post_result=None,
+                     exceptions: Optional[List[str]] = None) -> str:
+    u = job.units
+    s = job.setup
+    used: List[int] = []
+    for op in job.operations:
+        t = job.tool(op.tool_id)
+        if op.enabled and t and t.number not in used:
+            used.append(t.number)
+    rows_ops = []
+    for i, op in enumerate([o for o in job.operations if o.enabled], 1):
+        t = job.tool(op.tool_id)
+        p = op.params
+        rpm = p.get("rpm", "")
+        feed = p.get("feed")
+        rows_ops.append(
+            f"<tr><td>{i}</td><td>{_e(op.name or op.type)}</td><td>{_e(op.type)}</td>"
+            f"<td>{'T' + str(t.number) if t else '-'}</td><td>{_e(rpm)}</td>"
+            f"<td>{_n(feed, u, Kind.FEED_PER_REV) if feed is not None else '-'}</td></tr>")
+    rows_tools = []
+    for n in used:
+        t = job.tool_by_number(n)
+        rows_tools.append(
+            f"<tr><td>{tool_svg(t)}</td><td>T{t.number}</td><td>{_e(t.description)}</td>"
+            f"<td>{_e(t.kind)} / {_e(t.hand)}</td><td>{_e(t.insert)}</td>"
+            f"<td>{_n(t.nose_radius, u, Kind.RADIUS)}</td>"
+            f"<td>{_n(t.width, u) if t.width else '-'}</td>"
+            f"<td>{'Q' + str(t.orientation) if t.orientation else '-'}</td></tr>")
+    stock = []
+    if s.blank:
+        b = s.blank
+        stock.append(f"Blank: OD {_n(b.get('d_outer'), u, Kind.DIAMETER)}"
+                     + (f", ID {_n(b.get('d_inner'), u, Kind.DIAMETER)}" if b.get("d_inner") else "")
+                     + f", Z {_n(b.get('z_front'), u)} to {_n(b.get('z_back'), u)}")
+        if b.get("z_front") is not None and b.get("z_back") is not None:
+            stock.append(f"Stickout from the held side: {_n(b['z_front'] - b['z_back'], u)}")
+    for st in s.stock:
+        stock.append(f"Stock {_e(st.get('kind', '').upper())} D {_n(st.get('d'), u, Kind.DIAMETER)}, "
+                     f"Z {_n(st.get('z_front'), u)} to {_n(st.get('z_back'), u)}")
+    if not stock:
+        stock.append("Stock not declared")
+    dims = []
+    for f in job.features:
+        for k, v in f.params.items():
+            if isinstance(v, (int, float)) and (k.startswith(("d", "z", "pitch", "width", "depth"))):
+                kind = Kind.DIAMETER if k.startswith("d") else Kind.LENGTH
+                dims.append(f"<li>{_e(f.name or f.id)} {_e(k)}: {_n(v, u, kind)}</li>")
+    notes = job.metadata.get("notes") or []
+    if isinstance(notes, str):
+        notes = [notes]
+    spindle = ""
+    if profile is not None and profile.spindle.get("manual_speed"):
+        spindle = "<p><b>Manual spindle:</b> set each speed by hand; S words are advisory.</p>"
+    prog = ""
+    if post_result is not None:
+        prog = (f"<p>Program digest <code>{post_result.digest[:16]}</code>, "
+                f"{len(post_result.text.splitlines())} lines, units {post_result.units.value}.</p>")
+    exc = ""
+    if exceptions:
+        exc = "<h2>Current exceptions (controller copy)</h2><ul>" + "".join(
+            f"<li>{_e(x)}</li>" for x in exceptions) + "</ul>"
+    css = ("body{font-family:sans-serif;margin:16px;font-size:12px}"
+           "table{border-collapse:collapse;width:100%;margin-bottom:12px}"
+           "td,th{border:1px solid #999;padding:3px 6px;text-align:left;vertical-align:middle}"
+           "h1{font-size:18px}h2{font-size:14px;margin-top:16px}.tag{color:#666}"
+           "@media print{body{margin:0}}")
+    return f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Setup sheet - {_e(job.name)}</title>
+<style>{css}</style></head><body>
+<h1>Setup sheet: {_e(job.name)} <span class="tag">(planned, revision {job.revision})</span></h1>
+<p>Units {u.value} &middot; machine {_e(job.machine)} &middot; datum {_e(s.work_offset)}
+ &middot; held side {_e(s.held_side)} &middot; Conversational Lathe {__version__}</p>
+{spindle}{prog}
+<h2>Stock</h2><ul>{''.join(f'<li>{_e(x)}</li>' for x in stock)}</ul>
+<h2>Operations</h2>
+<table><tr><th>#</th><th>Name</th><th>Type</th><th>Tool</th><th>RPM</th><th>Feed/rev</th></tr>
+{''.join(rows_ops)}</table>
+<h2>Tools (planned, direct T numbers)</h2>
+<table><tr><th>Sketch</th><th>T</th><th>Description</th><th>Kind</th><th>Insert</th><th>Nose R</th>
+<th>Width</th><th>Q</th></tr>{''.join(rows_tools)}</table>
+<h2>Critical dimensions</h2><ul>{''.join(dims) or '<li>none recorded</li>'}</ul>
+<h2>Notes</h2><ul>{''.join(f'<li>{_e(n)}</li>' for n in notes) or '<li>none</li>'}</ul>
+{exc}
+</body></html>
+"""

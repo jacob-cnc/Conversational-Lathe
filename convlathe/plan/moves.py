@@ -90,4 +90,5 @@ class Plan:
     ops: List[OpResult] = field(default_factory=list)
     findings: list = field(default_factory=list)
     tool_changes: int = 0
+    incoming: Dict[str, object] = field(default_factory=dict)   # op_id -> Section before the op
     section: Optional[object] = None      # predicted outgoing material (material.Section)

@@ -1,0 +1,133 @@
+"""Field schemas for the contextual forms (no Qt).
+
+Each field names the stored key, a label, a dimensional ``Kind`` (so a value
+converts correctly at the display boundary, and a radial depth is never shown
+as a diameter), and a widget type. Stored values are always mm; the form
+converts with ``units.from_internal`` / ``to_internal``.
+
+Keys follow docs/build/contracts.md (operation types table and feature kinds).
+Parameters a planner stores that are not in the schema are still shown in an
+"other parameters" JSON box, so nothing is hidden or lost.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, List, Optional, Tuple
+
+from ..units import Kind
+
+
+@dataclass
+class F:
+    key: str
+    label: str
+    kind: Optional[Kind] = None          # numeric fields
+    widget: str = "number"               # number | int | choice | bool | text | json
+    choices: Tuple[str, ...] = ()
+    tip: str = ""
+
+
+FEED = F("feed", "Feed", Kind.FEED_PER_REV, tip="per revolution")
+RPM = F("rpm", "Spindle (advisory)", Kind.RPM, "int",
+        tip="Manual spindle on Industry ZX: S is advisory, M3 enables encoder feedback")
+
+OP_SCHEMAS = {
+    "face": [F("z", "Face Z", Kind.AXIAL), F("d_outer", "Outer Ø", Kind.DIAMETER),
+             F("d_inner", "Inner Ø", Kind.DIAMETER), F("doc", "Depth per pass", Kind.AXIAL),
+             F("finish_leave", "Finish leave", Kind.AXIAL), FEED, RPM],
+    "rough_turn": [F("side", "Side", widget="choice", choices=("od", "id")),
+                   F("direction", "Layers", widget="choice", choices=("z", "x"),
+                     tip="z = axial passes, x = radial (facing-style) passes"),
+                   F("doc", "Depth of cut (radial)", Kind.RADIUS),
+                   F("depth_mode", "Depth schedule", widget="choice",
+                     choices=("equal", "max_first", "balance_last_two")),
+                   F("min_doc", "Min depth", Kind.RADIUS),
+                   F("leave_radial", "Leave radial", Kind.RADIUS),
+                   F("leave_axial", "Leave axial", Kind.AXIAL),
+                   F("z_front", "Z front", Kind.AXIAL), F("z_back", "Z back", Kind.AXIAL),
+                   F("stock_d", "Stock Ø (if unknown)", Kind.DIAMETER), FEED, RPM],
+    "finish": [F("side", "Side", widget="choice", choices=("od", "id")),
+               F("passes", "Passes", Kind.COUNT, "int"),
+               F("leave", "Leave", Kind.RADIUS),
+               F("comp", "Compensation", widget="choice", choices=("computer", "control", "off")),
+               F("lead_in", "Lead in", Kind.LENGTH), F("lead_out", "Lead out", Kind.LENGTH), FEED, RPM],
+    "drill": [F("diameter", "Drill Ø", Kind.DIAMETER), F("z_start", "Z start", Kind.AXIAL),
+              F("depth", "Depth", Kind.AXIAL), F("peck", "Peck", Kind.AXIAL),
+              F("retract", "Retract", widget="choice", choices=("full", "chip_break")),
+              F("native", "Native cycle (G83)", widget="bool"), FEED, RPM],
+    "groove": [F("strategy", "Strategy", widget="choice", choices=("plunge", "progressive", "staggered")),
+               F("step", "Step", Kind.AXIAL), F("peck", "Peck", Kind.RADIUS),
+               F("leave_wall", "Leave wall", Kind.AXIAL), F("leave_floor", "Leave floor", Kind.RADIUS),
+               F("finish", "Finish pass", widget="bool"), FEED, RPM],
+    "part": [F("z", "Part Z", Kind.AXIAL),
+             F("datum", "Datum", widget="choice", choices=("finished_face", "front", "back", "center")),
+             F("d_stop", "Stop at Ø", Kind.DIAMETER), F("chamfer", "Chamfer", Kind.LENGTH),
+             F("feed_reduce_d", "Reduce feed below Ø", Kind.DIAMETER),
+             F("separation_pause", "Pause at separation", widget="bool"), FEED, RPM],
+    "thread": [F("passes", "Passes", Kind.COUNT, "int"), F("first_doc", "First depth", Kind.RADIUS),
+               F("infeed_angle", "Infeed angle", Kind.ANGLE), F("spring_passes", "Spring passes", Kind.COUNT, "int"),
+               F("native", "Native cycle (G76)", widget="bool"), RPM],
+    "quick_moves": [F("moves", "Moves", widget="json",
+                      tip='list of {"kind","z","d","inc","feed","arc"}')],
+    "event": [F("event", "Event", widget="choice",
+                choices=("stop", "inspection", "dwell", "spindle", "coolant", "comment",
+                         "retract", "work_offset", "custom")),
+              F("text", "Text / message", widget="text"),
+              F("seconds", "Dwell s", Kind.TIME)],
+}
+
+OP_LABELS = {"face": "Face", "rough_turn": "Rough turn", "finish": "Finish", "drill": "Drill",
+             "groove": "Groove", "part": "Part off", "thread": "Thread",
+             "quick_moves": "Quick moves", "event": "Event"}
+
+FEATURE_SCHEMAS = {
+    "span": [F("d", "Ø", Kind.DIAMETER), F("z_front", "Z front", Kind.AXIAL), F("z_back", "Z back", Kind.AXIAL)],
+    "face": [F("z", "Z", Kind.AXIAL), F("d_outer", "Outer Ø", Kind.DIAMETER), F("d_inner", "Inner Ø", Kind.DIAMETER)],
+    "groove": [F("z_ref", "Z reference", Kind.AXIAL),
+               F("ref_edge", "Reference edge", widget="choice", choices=("front", "back", "center")),
+               F("width", "Width", Kind.AXIAL), F("d_floor", "Floor Ø", Kind.DIAMETER),
+               F("d_top", "Top Ø", Kind.DIAMETER)],
+    "thread": [F("form", "Form", widget="text"), F("designation", "Designation", widget="text"),
+               F("z_front", "Z front", Kind.AXIAL), F("z_back", "Z back", Kind.AXIAL),
+               F("d_major", "Major Ø", Kind.DIAMETER), F("pitch", "Pitch", Kind.PITCH),
+               F("starts", "Starts", Kind.COUNT, "int"), F("internal", "Internal", widget="bool"),
+               F("taper_per_dia", "Taper (Ø per length)", Kind.COUNT)],
+    "hole": [F("d", "Ø", Kind.DIAMETER), F("z_front", "Z front", Kind.AXIAL), F("depth", "Depth", Kind.AXIAL)],
+    "profile": [],   # vertex table, handled by the form itself
+}
+
+FEATURE_KINDS = ("span", "profile", "face", "groove", "thread", "hole")
+
+TOOL_KINDS = ("turn_od", "bore", "groove_od", "groove_id", "groove_face", "part", "drill",
+              "thread_od", "thread_id", "form", "custom")
+
+TOOL_SCHEMA = [
+    F("number", "T number", Kind.COUNT, "int", tip="Direct T number, no offsets or wear in CAM"),
+    F("kind", "Kind", widget="choice", choices=TOOL_KINDS),
+    F("description", "Description", widget="text"),
+    F("hand", "Hand", widget="choice", choices=("right", "left")),
+    F("insert", "Insert", widget="text"),
+    F("nose_radius", "Nose radius", Kind.RADIUS),
+    F("orientation", "Orientation Q", Kind.COUNT, "int"),
+    F("width", "Blade width", Kind.LENGTH),
+    F("diameter", "Drill Ø", Kind.DIAMETER),
+    F("point_angle", "Point angle", Kind.ANGLE),
+    F("front_angle", "Front angle", Kind.ANGLE),
+    F("back_angle", "Back angle", Kind.ANGLE),
+    F("reach", "Reach", Kind.AXIAL),
+    F("min_bore", "Min bore Ø", Kind.DIAMETER),
+    F("lateral", "Lateral cutting", widget="bool"),
+]
+
+BLANK_SCHEMA = [F("d_outer", "Blank Ø", Kind.DIAMETER), F("d_inner", "Blank bore Ø", Kind.DIAMETER),
+                F("z_front", "Blank Z front", Kind.AXIAL), F("z_back", "Blank Z back", Kind.AXIAL)]
+
+# Default tool kind per operation, for the "pick a tool" hint
+OP_TOOL_KIND = {"face": "turn_od", "rough_turn": "turn_od", "finish": "turn_od", "drill": "drill",
+                "groove": "groove_od", "part": "part", "thread": "thread_od"}
+
+
+def unknown_keys(schema: List[F], params: dict) -> dict:
+    known = {f.key for f in schema}
+    return {k: v for k, v in params.items() if k not in known}
