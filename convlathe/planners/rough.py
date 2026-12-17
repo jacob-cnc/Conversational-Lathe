@@ -24,13 +24,29 @@ Pipeline (all in the cut frame, see _common):
    explain is inaccessible excess, reported separately from the intended
    leave with its location and maximum (``INACCESSIBLE_STOCK``).
 
-Region ends (W1-Q4). The permitted removal region runs from ``z_front`` to
-``z_back`` (default: the chain's Z extent), each optionally moved by
-``extend_front`` / ``extend_back`` (mm, positive outward, negative trims).
-Each end is ``protected`` (Automatic: material beyond it is never cut; air
-beyond it is tool travel space) or ``open`` (material beyond it may be
-removed down to the profile level at that end, e.g. bar stock past a
-turned end). The nose reference may pass an end whenever the swept nose
+Region ends (W1-Q4, approved). The permitted removal region runs from
+``z_front`` to ``z_back`` (default: the chain's Z extent). Each end has three
+independent settings:
+
+* ``<end>_extend`` (mm >= 0) moves that end outward (away from the region);
+* ``<end>_trim`` (mm >= 0) moves it inward; both may be set, the net move is
+  extend - trim, and both are reported. The signed legacy fields
+  ``extend_front`` / ``extend_back`` (positive extends, negative trims) still
+  work and add to these;
+* ``<end>_end`` = ``auto`` (= ``protected``) or ``open``. Protected: material
+  beyond the end is never cut; stock overhanging the selected front end
+  alone never authorizes cutting it. Open: stock beyond the end may be
+  removed down to the profile level at that end, but only up to the
+  established machining limit: ``open_limit_<end>`` (a Z) when given, else
+  the known end of the material (front) or the held face plus a chuck
+  clearance (back: ``held_z`` + ``chuck_clearance``, default 3 mm or the
+  profile's ``chuck_clear_mm``). Either is further bounded by the machine
+  profile's Z limits. An open end with no established limit is refused
+  (``OPEN_UNBOUNDED``).
+
+Travel through confirmed empty space is independent of permission to
+remove material: air beyond a protected end is still tool travel space.
+The nose reference may pass an end whenever the swept nose
 stays off protected material: protection lives in the envelope, not in the
 reference position. Passes are scheduled on known material only; unknown
 space is never taken as proof of a clear entry: a rapid through it is
@@ -112,14 +128,49 @@ class RoughTurn(Planner):
         z_back = pf(op, "z_back", min(zs))
         if z_front < z_back:
             z_front, z_back = z_back, z_front
-        z_front += pf(op, "extend_front", 0.0)
-        z_back -= pf(op, "extend_back", 0.0)
+        bounds = {}
+        for end in ("front", "back"):
+            ext, trim = pf(op, f"{end}_extend", 0.0), pf(op, f"{end}_trim", 0.0)
+            if ext < 0 or trim < 0:
+                res.findings.append(refuse(op, "BOUNDARY_VALUE", f"Extend and Trim at the {end} end are "
+                                           f"distances and cannot be negative (extend {ext:g}, trim {trim:g}).",
+                                           actions=[f"set {end}_extend", f"set {end}_trim"]))
+                return res
+            legacy = pf(op, f"extend_{end}", 0.0)     # signed legacy field
+            ext += max(legacy, 0.0)
+            trim += max(-legacy, 0.0)
+            bounds[end] = {"base": round(z_front if end == "front" else z_back, 4),
+                           "extend": ext, "trim": trim}
+        z_front += bounds["front"]["extend"] - bounds["front"]["trim"]
+        z_back -= bounds["back"]["extend"] - bounds["back"]["trim"]
         if z_front - z_back < 2 * dw:
             res.findings.append(refuse(op, "REGION_EMPTY", f"The trimmed region Z{z_back:.3f} to "
                                        f"Z{z_front:.3f} is empty.", actions=["reduce the trim"]))
             return res
         ends = {"front": _end_mode(p(op, "front_end", "auto")),
                 "back": _end_mode(p(op, "back_end", "auto"))}
+        limits = {}
+        for end in ("front", "back"):
+            bounds[end]["z"] = round(z_front if end == "front" else z_back, 4)
+            bounds[end]["mode"] = ends[end]
+            if ends[end] != "open":
+                continue
+            lim = _open_limit(op, ctx, end)
+            if lim is None:
+                res.findings.append(refuse(op, "OPEN_UNBOUNDED", f"The {end} end is Open but no machining limit "
+                                           f"is established beyond it (no material end"
+                                           + (" or held face" if end == "back" else "")
+                                           + f"). Set open_limit_{end} or declare the stock.",
+                                           actions=[f"set open_limit_{end}", "declare a blank", "protect the end"]))
+                return res
+            if (end == "front" and lim <= z_front) or (end == "back" and lim >= z_back):
+                ends[end] = "protected"       # nothing beyond the end inside the limit
+                bounds[end]["mode"] = "protected"
+                res.findings.append(info(op, "OPEN_NOTHING_BEYOND", f"The {end} end is Open but its limit "
+                                         f"Z{lim:.3f} is not beyond the end; treated as protected."))
+                continue
+            limits[end] = lim
+            bounds[end]["open_limit"] = round(lim, 4)
         stock_fn, src, f = stock_u_fn(op, ctx, fr, side, z_front)
         res.stats["stock_source"] = src
         if f:
@@ -128,8 +179,10 @@ class RoughTurn(Planner):
 
         wa, wb = sorted((fr.to_w(z_front), fr.to_w(z_back)))   # region in w
         margin = nr_eff + la + max(clr_a, 0.5) + 2 * dw
-        if "open" in ends.values():   # an open end may remove stock past it, up to the stock end
-            margin = max(margin, pf(op, "open_reach", 25.0))
+        reach = [abs(limits["front"] - z_front)] if "front" in limits else []
+        reach += [abs(z_back - limits["back"])] if "back" in limits else []
+        if reach:                      # the grid must cover stock up to the open limits
+            margin = max(margin, max(reach) + nr_eff + clr_a + 2 * dw)
         hf = HeightField(wa - margin, wb + margin, dw)
         mat = [stock_fn(fr.h * w) for w in hf.ws]
         prof = profile_u(hf, fr, pls)
@@ -144,10 +197,16 @@ class RoughTurn(Planner):
                                            location=(z, 0.0), actions=["add a drill operation", "set stock_d"]))
                 return res
 
+        # an extended end continues the profile level at that end of the chain
+        known = [i for i in range(hf.n) if prof[i] is not None]
+        if known:
+            lo_k, hi_k = known[0], known[-1]
+            prof = [prof[i] if prof[i] is not None else
+                    (prof[lo_k] if i < lo_k else prof[hi_k] if i > hi_k else None) for i in range(hf.n)]
         floor_raw = [prof[i] if (in_region[i] and prof[i] is not None) else NEG for i in range(hf.n)]
         floor = hf.dilate_box(floor_raw, la)
         floor = [(v + lr) if v > NEG / 2 else v for v in floor]
-        floor = _region_floor(hf, fr, floor, mat, in_region, z_front, z_back, ends)
+        floor = _region_floor(hf, fr, floor, mat, in_region, z_front, z_back, ends, limits)
         pad = 0.005      # covers chord and grid discretization of the envelope
         env = [e + pad if e > NEG / 2 else e for e in hf.dilate_disk(floor, nr_eff)]
         if fr.s < 0:   # a bore bar cannot cross the axis
@@ -203,6 +262,7 @@ class RoughTurn(Planner):
                           "side": side, "doc": doc, "depth_mode": mode,
                           "leave_radial": lr, "leave_axial": la, "cleanup": cleanup,
                           "region": [round(z_back, 4), round(z_front, 4)], "ends": ends,
+                          "bounds": bounds,
                           "end_edge": {"usable": round(em.usable, 3), "assumed": em.assumed,
                                        "source": em.source}})
         return finish_result(res, mb)
@@ -417,10 +477,52 @@ def _end_mode(v) -> str:
     return "open" if v == "open" else "protected"   # Automatic = protected
 
 
-def _region_floor(hf, fr, floor, mat, in_region, z_front, z_back, ends):
+def _open_limit(op, ctx, end) -> Optional[float]:
+    """Established machining limit beyond an open end: an explicit
+    ``open_limit_<end>``, else the known material end (front) or the held
+    face (back). None when nothing is established."""
+    lim = None
+    v = p(op, f"open_limit_{end}")
+    if v is not None:
+        try:
+            lim = float(v)
+        except (TypeError, ValueError):
+            return None
+    setup = ctx.job.setup
+    mat = ctx.material
+    if lim is None and end == "back":
+        held = getattr(mat, "held_z", None) if mat is not None else None
+        if held is None and str(getattr(setup, "held_side", "chuck")) == "chuck":
+            zs = [(setup.blank or {}).get("z_back")] + [st.get("z_back") for st in setup.stock]
+            zs = [float(z) for z in zs if z is not None]
+            held = min(zs) if zs else None
+        if held is None:
+            return None
+        clear = pf(op, "chuck_clearance", defaults(ctx).get("chuck_clear_mm", 3.0))
+        lim = held + clear
+    elif lim is None:
+        if mat is not None and hasattr(mat, "z_front") and mat.z_front() is not None:
+            lim = float(mat.z_front())
+        else:
+            zs = [(setup.blank or {}).get("z_front")] + [st.get("z_front") for st in setup.stock]
+            if p(op, "stock_z_front") is not None:
+                zs.append(p(op, "stock_z_front"))
+            zs = [float(z) for z in zs if z is not None]
+            lim = max(zs) if zs else None
+        if lim is None:
+            return None
+    zl = getattr(ctx.profile, "z_limits_mm", None)     # machine profile Z limits
+    if zl:
+        lim = min(lim, float(zl[1])) if end == "front" else max(lim, float(zl[0]))
+    return lim
+
+
+def _region_floor(hf, fr, floor, mat, in_region, z_front, z_back, ends, limits=None):
     """Outside the permitted region: protected ends keep the incoming
     material as the floor (never cut); an open end continues the floor
-    level found at that end, so stock past it may be removed."""
+    level found at that end, so stock past it may be removed, but only up to
+    its established limit; beyond the limit the material is protected."""
+    limits = limits or {}
     idx_in = [i for i in range(hf.n) if in_region[i]]
     out = list(floor)
     if not idx_in:
@@ -432,7 +534,9 @@ def _region_floor(hf, fr, floor, mat, in_region, z_front, z_back, ends):
             continue
         z = fr.h * hf.ws[i]
         side = "front" if z > z_front else "back"
-        if ends[side] == "open" and edge_val[side] > NEG / 2 and mat[i] > NEG / 2:
+        lim = limits.get(side)
+        inside = lim is not None and (z <= lim + EPS if side == "front" else z >= lim - EPS)
+        if ends[side] == "open" and inside and edge_val[side] > NEG / 2 and mat[i] > NEG / 2:
             out[i] = min(mat[i], edge_val[side])
         else:
             out[i] = mat[i]

@@ -456,3 +456,16 @@ revision.
   0.19 s, and an unchanged job re-checks in 0.01–0.06 s. A job with one heavy
   operation (two-start) still re-checks that operation in full. Still not done:
   refining only the potential contact regions inside an operation.
+
+## Claude · 2026-12-17 · W1-Q4 Extend and Trim applied
+
+Per Jacob's approved W1-Q4 ruling: per-end `front_extend`/`back_extend` and
+`front_trim`/`back_trim` (all ≥ 0, independent, reported in
+`stats["bounds"]`); legacy signed `extend_front`/`extend_back` still work.
+Automatic stays protected. Open is bounded by the material front or
+`held_z` + `chuck_clearance` (default 3 mm), then the profile Z limits;
+unbounded Open refuses. Fixed on the way: extending an end past the chain
+left no floor in the extension (the planner then scheduled passes toward
+NEG); the extension now continues the chain-end profile level. Details in
+[decisions-applied.md](../docs/build/decisions-applied.md#w1-q4-extend-and-trim-approved-ruling-applied).
+Codex: is 3 mm the right default chuck clearance for Industry?

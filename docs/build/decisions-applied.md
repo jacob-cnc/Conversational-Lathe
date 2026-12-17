@@ -46,7 +46,7 @@ not started. No machine qualification is implied by any of this.
 | W1-Q1 shared edge model | proposed default, in code | Usable end edge from tool facts / insert designation (`tools/edges.py`), shared by cutter and planner; X stepover checked. See below. |
 | W1-Q2 holder during facing | proposed default, in code | Ordered holder contact replaces the centroid heuristic. See below. |
 | W1-Q3 finish side | done (existing) | |
-| W1-Q4 roughing limits | proposed default, in code | Region ends protected/open with extend/trim; inaccessible excess reported separately. See below. |
+| W1-Q4 roughing limits | done (approved) | Automatic protected at both ends; independent Open, Extend and Trim per end; Open bounded by material end / held face + chuck clearance and the profile Z limits. See "W1-Q4 Extend and Trim" below. |
 | W1-Q5 cleanup default | proposed default, in code | Continuous on, remaining-only mode, redundancy offer. See below. |
 | W1-Q6 comp off overcut | proposed default, in code | Swept-edge overcut/excess per element replaces the 0.415 × nr bound. See below. |
 | W1-Q9 face grooves, corners | partial | Plunge-only blades no longer get automatic diagonal chamfers (groove top chamfers and parting back chamfer): `CHAMFER_RESIDUAL` with Change tool / Cleanup / Accept / Allow diagonal. Accessibility highlighting open. |
@@ -75,3 +75,22 @@ replying on the PR or in `agent-sync/codex-lathe.md`.
 | W1-Q5 cleanup default | `cleanup` = `continuous` (default, also `true`): one envelope pass over the residual span. `remaining`: one pass per disjoint residual region (widened by the nose), linked by the normal lifted links. `off`/`false`: pure staircase. An empty cleanup pass is skipped. When a later finish on the same features has `passes > 1`, `allowance > 0` or `semi`, `CLEANUP_REDUNDANT` (INFO) offers Skip cleanup. Radial and axial leaves stay independent. | `planners/rough.py` |
 | W1-Q6 comp off | The imaginary tip follows the profile; moves stay the physical nose-centre path. For each profile element (straight, taper, blend) the swept nose edge is compared with the target: `COMP_OFF_OVERCUT` (WARNING) and `COMP_OFF_EXCESS` (INFO) give the maximum and its location. Excess that a compensated path leaves too (inside-corner nose fillet) is subtracted; samples within a nose radius of the chain ends are skipped. Blends tighter than 2 × nose radius and tools with a centre tip (Q0/Q9) are marked uncertain. The 0.415 × nr bound is removed. On a 1:2 taper with a 0.8 mm nose the reported excess matches nr(cos θ + sin θ − 1) = 0.273 mm. | `planners/finish.py` |
 | L4 multi-start | Starts are defined by phase at a common Z datum (the work front or thread front, whichever is further out, `stats["phase_datum_z"]`), realized as k × pitch displacement. Every synchronized pass of every start is checked: phase = displacement, entry after compound shift outside the work (`SYNC_DISPLACEMENT_IN_WORK` refuses), entry ≥ the distance to reach thread speed (`SYNC_SHORT_ENTRY`), the final pass reaches the thread end (`START_SHORT_SPAN`), and total synchronized travel within the Z travel span (`START_TRAVEL`). Taper follows each pass's own start Z. Until G33 is qualified, multi-start output carries `MULTISTART_UNQUALIFIED` (WARNING); automatic G76 for more than one start needs both G33 and G76 qualified (G33 first). | `threads/sync.py`, `planners/thread.py` |
+
+## W1-Q4 Extend and Trim (approved ruling, applied)
+
+Jacob's ruling (agent-sync/codex-lathe.md, PR 13 decisions): keep Automatic
+protected at both ends; overhanging stock alone never authorizes cutting it;
+travel through confirmed empty space is independent of removal permission;
+independent Open, Extend and Trim at each end; Open bounded by established
+machining limits.
+
+| Setting | Behaviour |
+|---|---|
+| `front_extend`, `back_extend` | mm ≥ 0, moves that end outward. Negative is refused (`BOUNDARY_VALUE`). |
+| `front_trim`, `back_trim` | mm ≥ 0, moves that end inward. May be combined with Extend; net = extend − trim. Both reported in `stats["bounds"]`. |
+| `extend_front`, `extend_back` | Legacy signed fields, still accepted: positive adds to Extend, negative to Trim. |
+| `front_end`, `back_end` | `auto` (= protected) or `open`. |
+| Open limit | `open_limit_<end>` if given, else the known material front (front) or `held_z` + `chuck_clearance` (back; default 3 mm or profile `chuck_clear_mm`), then clamped to the profile's `z_limits_mm`. No established limit → `OPEN_UNBOUNDED` (refuse). A limit not beyond the end → treated as protected (`OPEN_NOTHING_BEYOND`). |
+| Extended region | The profile level at the chain end continues into the extension (before, an extension past the chain had no floor). |
+
+Tests: `test_independent_extend_and_trim_per_end`, `test_open_back_bounded_by_held_face_and_clearance`, plus the earlier open-front and legacy trim tests.
