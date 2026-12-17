@@ -102,6 +102,7 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
             continue
 
         local: List[Move] = []
+        op_start_pos = pos     # sweep the first transfer too (W2 note)
         # ---- tool setup / change (Q9, J1) -------------------------------
         if tool is not None and (current_tool is None or tool.number != current_tool.number):
             if motion:
@@ -135,7 +136,7 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
                 m.op_id = op.id
         if section is not None and motion:
             try:
-                section.apply([m for m in local if m.is_motion()], current_tool)
+                section.apply([m for m in local if m.is_motion()], current_tool, start=op_start_pos)
             except Exception as exc:  # pragma: no cover
                 plan.findings.append(Finding("MATERIAL_UPDATE", Severity.WARNING, repr(exc), op_id=op.id))
         out += local
