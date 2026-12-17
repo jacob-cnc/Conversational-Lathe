@@ -109,6 +109,11 @@ class SectionView(QGraphicsView):
         self.units = units
         self.viewport().update()
 
+    def visible_z(self) -> tuple:
+        """(z_lo, z_hi) of the visible part of the section, mm."""
+        r = self.mapToScene(self.viewport().rect()).boundingRect()
+        return (r.left(), r.right())
+
     def select(self, op_id: Optional[str] = None, feature_id: Optional[str] = None) -> None:
         self.selected_op, self.selected_feature = op_id, feature_id
         self.rebuild()

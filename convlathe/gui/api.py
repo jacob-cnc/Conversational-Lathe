@@ -179,9 +179,24 @@ def complete(services: Services, job, profile, plan, units=None, want_post: bool
     return out
 
 
+HIGH_RES_DZ = 0.001     # L6: display only; never a machining tolerance
+
+
 def section_states(job, plan, initial) -> list:
     """Incoming material per op in plan order, plus the final state.
-    Returns [(op_id, Section)], the last entry has op_id None."""
+    Returns [(op_id, Section)], the last entry has op_id None.
+
+    G4: one authoritative material history. The job planner publishes the
+    incoming state of every op and the outgoing state; the GUI uses those
+    and only re-sweeps (through the same swept_moves) for an older plan."""
+    incoming = getattr(plan, "incoming", None) or {}
+    final = getattr(plan, "section", None)
+    ops = getattr(plan, "ops", [])
+    if final is not None and all(o.op_id in incoming for o in ops if o.moves):
+        states = [(o.op_id, incoming[o.op_id]) for o in ops if o.op_id in incoming]
+        states.append((None, final))
+        return states
+    from convlathe.plan.job_planner import swept_moves
     states = []
     cur = initial.copy()
     for opr in getattr(plan, "ops", []):
@@ -190,6 +205,25 @@ def section_states(job, plan, initial) -> list:
         tool = job.tool(op.tool_id) if op else None
         if tool is None and opr.tool_number is not None:
             tool = job.tool_by_number(opr.tool_number)
-        cur.apply(opr.moves, tool)
+        cur.apply(swept_moves(opr.moves), tool)
     states.append((None, cur))
     return states
+
+
+def high_res_section(job, plan, op_id, z_window, dz: float = HIGH_RES_DZ):
+    """L6: the material before ``op_id`` (None = final) at ``dz`` over the
+    visible Z window only. Display only: posted motion and validation keep
+    their own resolution and are unaffected."""
+    from convlathe.material.section import Section
+    from convlathe.plan.job_planner import swept_moves
+    sec = Section.from_setup(job, dz=dz, z_window=z_window)
+    for opr in getattr(plan, "ops", []):
+        if op_id is not None and opr.op_id == op_id:
+            break
+        op = job.operation(opr.op_id)
+        tool = job.tool(op.tool_id) if op and op.tool_id else None
+        if tool is None and opr.tool_number is not None:
+            tool = job.tool_by_number(opr.tool_number)
+        if tool is not None and opr.moves:
+            sec.apply(swept_moves(opr.moves), tool)
+    return sec

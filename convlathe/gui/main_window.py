@@ -180,6 +180,13 @@ class MainWindow(QMainWindow):
         vm = mb.addMenu("&View")
         tb.addSeparator()
         self._act("&Fit section", self.view.fit, "F", vm, tb)
+        self.hires_action = QAction("High resolution (0.001 mm)", self, checkable=True)
+        self.hires_action.setToolTip("Display only: refines the visible material section to 0.001 mm. "
+                                     "Never changes posted motion or validation. Zoom to 10 mm or less.")
+        self.hires_action.toggled.connect(lambda _on: self._show_section_for(
+            self.sel[1] if self.sel[0] == "op" else None))
+        vm.addAction(self.hires_action)
+        tb.addAction(self.hires_action)
         grp = QActionGroup(self)
         self.unit_actions = {}
         for u in (Units.MM, Units.INCH):
@@ -223,7 +230,24 @@ class MainWindow(QMainWindow):
                          feature_id=ident if kind == "feature" else None)
         self._show_section_for(ident if kind == "op" else None)
 
+    HIRES_MAX_WINDOW_MM = 10.0
+
     def _show_section_for(self, op_id: Optional[str]) -> None:
+        if getattr(self, "hires_action", None) is not None and self.hires_action.isChecked() \
+                and self.result is not None and self.result.plan is not None:
+            z0, z1 = self.view.visible_z()
+            if z1 - z0 <= self.HIRES_MAX_WINDOW_MM:
+                try:
+                    sec = api.high_res_section(self.doc.job, self.result.plan, op_id, (z0, z1))
+                    self.view.set_section(sec)
+                    self.statusBar().showMessage(f"Section spacing {sec.dz:g} mm over Z {z0:.2f} to "
+                                                 f"{z1:.2f} (display only)", 8000)
+                    return
+                except Exception as exc:
+                    self.statusBar().showMessage(f"High resolution failed: {exc}", 8000)
+            else:
+                self.statusBar().showMessage(f"High resolution needs a visible window of "
+                                             f"{self.HIRES_MAX_WINDOW_MM:g} mm or less; showing 0.05 mm", 8000)
         states = self.result.section_states if self.result else []
         if not states:
             self.view.set_section(self._initial_section())

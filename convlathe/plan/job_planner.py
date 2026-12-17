@@ -45,6 +45,18 @@ def _pose(d: Optional[dict], fallback: dict) -> Pt:
     return (float(d["z"]), float(d["d"]) / 2.0)
 
 
+def swept_moves(moves) -> list:
+    """Motion that removes material, with native cycles replaced by their
+    expansion: the one sweep used for material history (G4)."""
+    out = []
+    for m in moves:
+        if m.kind is MoveKind.CYCLE:
+            out += [e for e in (m.expand or []) if e.is_motion()]
+        elif m.is_motion():
+            out.append(m)
+    return out
+
+
 def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -> Plan:
     _load_planners()
     profile = profile or get_profile(job.machine)
@@ -146,14 +158,7 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
             plan.incoming[op.id] = section.copy()
         if section is not None and motion:
             try:
-                # native cycles remove material through their expansion (G4)
-                swept = []
-                for m in local:
-                    if m.kind is MoveKind.CYCLE:
-                        swept += [e for e in (m.expand or []) if e.is_motion()]
-                    elif m.is_motion():
-                        swept.append(m)
-                section.apply(swept, current_tool, start=op_start_pos)
+                section.apply(swept_moves(local), current_tool, start=op_start_pos)
             except Exception as exc:  # pragma: no cover
                 plan.findings.append(Finding("MATERIAL_UPDATE", Severity.WARNING, repr(exc), op_id=op.id))
         out += local

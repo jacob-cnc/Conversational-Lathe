@@ -101,9 +101,11 @@ class Section:
 
     # ---- construction ---------------------------------------------------
     @classmethod
-    def from_setup(cls, job, dz: Optional[float] = 0.05) -> "Section":
+    def from_setup(cls, job, dz: Optional[float] = 0.05, z_window: Optional[tuple] = None) -> "Section":
         """Declared stock and blank; everything else UNKNOWN. ``dz=None``
-        picks a resolution from the part length (0.01 to 0.05 mm)."""
+        picks a resolution from the part length (0.01 to 0.05 mm).
+        ``z_window`` limits the section to (z_lo, z_hi), e.g. for a
+        high-resolution display of the visible region (L6)."""
         zs = [0.0, 5.0]
         st = job.setup
         decl = list(st.stock)
@@ -118,6 +120,10 @@ class Section:
                 if isinstance(f.params.get(k), (int, float)):
                     zs.append(f.params[k])
         z_min, z_max = min(zs) - 10.0, max(zs) + 10.0
+        if z_window is not None:
+            z_min, z_max = max(z_min, min(z_window)), min(z_max, max(z_window))
+            if z_max - z_min < 1e-6:
+                z_max = z_min + 1.0
         if dz is None:
             dz = min(0.05, max(0.01, (z_max - z_min) / 4000.0))
         sec = cls(z_min, z_max, dz)
