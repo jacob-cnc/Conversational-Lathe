@@ -127,7 +127,7 @@ def test_face_levels_and_centre():
 def test_finish_comp_modes():
     j = job([{"z": 0, "d": 30}, {"z": -20, "d": 30}, {"z": -20, "d": 40}, {"z": -50, "d": 40}])
     res, _ = run(j, Operation("f", "finish", tool_id="t1", feature_ids=["f1"], params={"comp": "control"}))
-    assert all(m.comp == "control" for m in res.moves)
+    assert all(m.comp == "control" for m in res.moves if m.kind.value != "rapid")
     first_cut = next(m for m in res.moves if m.purpose is Purpose.ENTRY)
     assert abs(first_cut.end[1] - 15.8) < 1e-9                     # nose centre on the offset
     assert any(m.kind is MoveKind.ARC_CCW for m in res.moves)       # rounded outside corner

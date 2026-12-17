@@ -94,9 +94,33 @@ def face_groove():
     return j
 
 
+def bead_recess():
+    """Profile with a shoulder, an R5 recess, a neck and a step (T03 style)."""
+    j = new_job("mm", "Profile with R5 recess")
+    j.setup.blank = {"d_outer": 44.0, "d_inner": 0.0, "z_front": 0.0, "z_back": -80.0}
+    v = [{"z": 0, "d": 0}, {"z": 0, "d": 30, "corner": {"type": "chamfer", "size": 1.0}},
+         {"z": -10, "d": 30}, {"z": -10, "d": 40},
+         {"z": -20, "d": 40, "arc": {"radius": 5, "ccw": False}}, {"z": -30, "d": 40}, {"z": -34, "d": 40},
+         {"z": -34, "d": 30}, {"z": -40, "d": 30, "corner": {"type": "fillet", "radius": 1.0}},
+         {"z": -40, "d": 42}, {"z": -60, "d": 42}]
+    f = Feature(new_id("feat"), "profile", "Profile", "od", params={"vertices": v})
+    j.features.append(f)
+    t1 = ensure_tool(j, 1, "turn_od", nose_radius=0.8, description="CNMG rougher", insert="CNMG")
+    t2 = ensure_tool(j, 2, "turn_od", nose_radius=0.4, description="VNMG finisher", insert="VNMG",
+                     front_angle=93.0, back_angle=52.0)
+    j.operations += [
+        Operation(new_id("op"), "rough_turn", "Rough profile", tool_id=t1.id, feature_ids=[f.id],
+                  params={"side": "od", "doc": 1.5, "leave_radial": 0.2, "leave_axial": 0.1,
+                          "feed": 0.2, "rpm": 800}),
+        Operation(new_id("op"), "finish", "Finish profile", tool_id=t2.id, feature_ids=[f.id],
+                  params={"side": "od", "feed": 0.08, "rpm": 1200, "comp": "control"}),
+    ]
+    return j
+
+
 if __name__ == "__main__":
     for name, job in [("journal-metric", journal()), ("sleeve-tube", sleeve(False)),
                       ("sleeve-solid", sleeve(True)), ("npt-half-inch", npt_thread()),
-                      ("two-start", two_start()), ("face-groove", face_groove())]:
+                      ("two-start", two_start()), ("face-groove", face_groove()), ("bead-recess", bead_recess())]:
         io.save(job, HERE / f"{name}.json")
         print("wrote", name)

@@ -53,7 +53,15 @@ def compare(plan, post_result, replay_result, tol: Optional[float] = None) -> Co
         if pm is None or got is None:
             out.unchecked_lines.append(rm.line)
             continue
-        err = math.hypot(pm.end[0] - got[0], pm.end[1] - got[1])
+        cands = [pm.end]
+        if rm.comp != "off":
+            # A convex corner under G41/G42: the planned rounding arc collapses
+            # in the reference and is mapped to the next line, while the
+            # replay puts the nose at the end of that arc on this line.
+            nxt = post_result.line_map.get(rm.line + 1, [])
+            cands += [by_id[i].end for i in nxt if i in by_id and by_id[i].end
+                      and by_id[i].kind.value in ("arc_cw", "arc_ccw")]
+        err = min(math.hypot(c[0] - got[0], c[1] - got[1]) for c in cands)
         out.checked += 1
         out.max_error = max(out.max_error, err)
         if err > tol:

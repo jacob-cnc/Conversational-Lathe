@@ -164,6 +164,13 @@ class Finish(Planner):
             mb.rapid(p_out[0], r_safe, Purpose.EXIT if k == len(paths) - 1 else Purpose.LINK)
         mb.pass_id = None
         mb.rapid(z_out, r_safe, Purpose.EXIT)
+        if comp == "control":
+            # Rapids around a pass stay uncompensated, so each controller-comp
+            # span is exactly: lead-in feed (G41/G42), profile, lead-out feed;
+            # G40 lands on the retract rapid.
+            for m in mb.moves:
+                if m.kind is MoveKind.RAPID:
+                    m.comp = "computer"
         res.stats.update({"offsets": offsets, "comp": comp, "side": side, "r_safe": r_safe})
         return finish_result(res, mb)
 

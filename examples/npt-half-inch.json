@@ -10,7 +10,8 @@
   "machine": "industry-zx",
   "revision": 0,
   "setup": {
-    "start_pose": null,
+    "held_side": "chuck",
+    "park": null,
     "stock": [
       {
         "id": "s1",
@@ -21,62 +22,61 @@
         "d_min": 0.0
       }
     ],
+    "start_pose": null,
     "blank": null,
-    "park": null,
-    "held_side": "chuck",
     "work_offset": "G54"
   },
   "features": [
     {
       "kind": "thread",
-      "name": "1/2 NPT",
-      "side": "od",
-      "id": "feat_f36c1de57c",
       "provenance": null,
+      "side": "od",
       "params": {
         "designation": "1/2 NPT",
         "z_front": 0.0,
         "z_back": -19.049999999999997
-      }
+      },
+      "name": "1/2 NPT",
+      "id": "feat_9929bacf9d"
     }
   ],
   "tools": [
     {
-      "diameter": null,
-      "hand": "right",
-      "nose_radius": 0.05,
-      "description": "60\u00b0 threading",
-      "point_angle": null,
-      "lateral": false,
-      "front_angle": null,
-      "width": null,
-      "orientation": null,
-      "source": "project",
-      "kind": "thread_od",
-      "number": 6,
-      "back_angle": null,
-      "insert": "16ER",
       "profile": null,
-      "id": "tool_6eea2707b5",
+      "min_bore": null,
+      "insert": "16ER",
+      "lateral": false,
+      "number": 6,
+      "point_angle": null,
+      "orientation": null,
+      "front_angle": null,
+      "hand": "right",
+      "diameter": null,
+      "description": "60\u00b0 threading",
+      "width": null,
       "reach": null,
-      "min_bore": null
+      "kind": "thread_od",
+      "back_angle": null,
+      "source": "project",
+      "nose_radius": 0.05,
+      "id": "tool_e38304a3ab"
     }
   ],
   "operations": [
     {
       "overrides": {},
+      "tool_id": "tool_e38304a3ab",
       "params": {
         "rpm": 250,
         "spring_passes": 1
       },
-      "enabled": true,
       "name": "Thread 1/2 NPT",
-      "type": "thread",
-      "tool_id": "tool_6eea2707b5",
-      "id": "op_93441dee8f",
       "feature_ids": [
-        "feat_f36c1de57c"
-      ]
+        "feat_9929bacf9d"
+      ],
+      "type": "thread",
+      "enabled": true,
+      "id": "op_08757c5bb8"
     }
   ],
   "acknowledged": [],

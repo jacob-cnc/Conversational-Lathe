@@ -10,20 +10,18 @@
   "machine": "industry-zx",
   "revision": 0,
   "setup": {
-    "start_pose": null,
-    "stock": [],
-    "blank": null,
-    "park": null,
     "held_side": "chuck",
+    "park": null,
+    "stock": [],
+    "start_pose": null,
+    "blank": null,
     "work_offset": "G54"
   },
   "features": [
     {
       "kind": "thread",
-      "name": "1-8 2-start",
-      "side": "od",
-      "id": "feat_3ee7c4ec41",
       "provenance": null,
+      "side": "od",
       "params": {
         "form": "60",
         "d_major": 25.4,
@@ -31,46 +29,48 @@
         "starts": 2,
         "z_front": 0.0,
         "z_back": -25.4
-      }
+      },
+      "name": "1-8 2-start",
+      "id": "feat_ed2f8f1391"
     }
   ],
   "tools": [
     {
-      "diameter": null,
-      "hand": "right",
-      "nose_radius": 0.05,
-      "description": "60\u00b0 threading",
-      "point_angle": null,
-      "lateral": false,
-      "front_angle": null,
-      "width": null,
-      "orientation": null,
-      "source": "project",
-      "kind": "thread_od",
-      "number": 6,
-      "back_angle": null,
-      "insert": "",
       "profile": null,
-      "id": "tool_dde7469262",
+      "min_bore": null,
+      "insert": "",
+      "lateral": false,
+      "number": 6,
+      "point_angle": null,
+      "orientation": null,
+      "front_angle": null,
+      "hand": "right",
+      "diameter": null,
+      "description": "60\u00b0 threading",
+      "width": null,
       "reach": null,
-      "min_bore": null
+      "kind": "thread_od",
+      "back_angle": null,
+      "source": "project",
+      "nose_radius": 0.05,
+      "id": "tool_49c5b91173"
     }
   ],
   "operations": [
     {
       "overrides": {},
+      "tool_id": "tool_49c5b91173",
       "params": {
         "rpm": 150,
         "approach": 12.7
       },
-      "enabled": true,
       "name": "Two-start thread",
-      "type": "thread",
-      "tool_id": "tool_dde7469262",
-      "id": "op_6245da0e00",
       "feature_ids": [
-        "feat_3ee7c4ec41"
-      ]
+        "feat_ed2f8f1391"
+      ],
+      "type": "thread",
+      "enabled": true,
+      "id": "op_bd3226b98d"
     }
   ],
   "acknowledged": [],

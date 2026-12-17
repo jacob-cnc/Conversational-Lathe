@@ -10,53 +10,53 @@
   "machine": "industry-zx",
   "revision": 0,
   "setup": {
-    "start_pose": null,
+    "held_side": "chuck",
+    "park": null,
     "stock": [],
+    "start_pose": null,
     "blank": {
       "d_outer": 60.0,
       "d_inner": 0.0,
       "z_front": 0.0,
       "z_back": -50.0
     },
-    "park": null,
-    "held_side": "chuck",
     "work_offset": "G54"
   },
   "features": [
     {
       "kind": "groove",
-      "name": "Face groove",
-      "side": "face",
-      "id": "feat_ae46643fde",
       "provenance": null,
+      "side": "face",
       "params": {
         "z_face": 0.0,
         "depth": 4.0,
         "d_inner": 30.0,
         "d_outer": 40.0
-      }
+      },
+      "name": "Face groove",
+      "id": "feat_fe38091b48"
     }
   ],
   "tools": [
     {
-      "diameter": null,
-      "hand": "right",
-      "nose_radius": 0.2,
-      "description": "3 mm face groover",
-      "point_angle": null,
-      "lateral": false,
-      "front_angle": null,
-      "width": 3.0,
-      "orientation": null,
-      "source": "project",
-      "kind": "groove_face",
-      "number": 7,
-      "back_angle": null,
-      "insert": "",
       "profile": null,
-      "id": "tool_650bef36d5",
-      "reach": null,
       "min_bore": null,
+      "insert": "",
+      "lateral": false,
+      "number": 7,
+      "point_angle": null,
+      "orientation": null,
+      "front_angle": null,
+      "hand": "right",
+      "diameter": null,
+      "description": "3 mm face groover",
+      "width": 3.0,
+      "reach": null,
+      "kind": "groove_face",
+      "back_angle": null,
+      "source": "project",
+      "nose_radius": 0.2,
+      "id": "tool_73091603c1",
       "first_cut_d": [
         34.0,
         50.0
@@ -66,19 +66,19 @@
   "operations": [
     {
       "overrides": {},
+      "tool_id": "tool_73091603c1",
       "params": {
         "feed": 0.03,
         "rpm": 400,
         "peck": 1.0
       },
-      "enabled": true,
       "name": "Face groove",
-      "type": "groove",
-      "tool_id": "tool_650bef36d5",
-      "id": "op_f5233ab404",
       "feature_ids": [
-        "feat_ae46643fde"
-      ]
+        "feat_fe38091b48"
+      ],
+      "type": "groove",
+      "enabled": true,
+      "id": "op_e1fd5854f3"
     }
   ],
   "acknowledged": [],
