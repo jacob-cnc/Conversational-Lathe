@@ -38,6 +38,13 @@ class Regenerator:
                  on_checks: Optional[Callable[[Result], None]] = None):
         self.on_result = on_result
         self.on_checks = on_checks
+        self.check_cache = None
+        if on_checks is not None:
+            try:
+                from .validation.checks import CheckCache
+                self.check_cache = CheckCache()      # unaffected operations reuse their checks
+            except ImportError:
+                pass
         self.debounce_s = debounce_s
         self._token = 0
         self._lock = threading.Lock()
@@ -76,7 +83,7 @@ class Regenerator:
             return
         t1 = time.perf_counter()
         try:
-            found, err = run_checks(plan, job), None
+            found, err = run_checks(plan, job, cache=self.check_cache), None
         except Exception as exc:
             found, err = [], repr(exc)
         if self._current(token):

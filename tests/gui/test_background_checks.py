@@ -57,3 +57,22 @@ def test_window_shows_checks_when_they_finish(tmp_path, monkeypatch):
     assert res.plan is plan
     w.doc.svc._saved_digest = w.doc.svc._digest()
     w.close()
+
+
+def test_check_cache_reuses_unaffected_operations():
+    from convlathe.validation.checks import CheckCache
+
+    def sig(fs):
+        return [(f.code, f.severity.value, f.message, f.op_id, tuple(f.move_ids), f.location) for f in fs]
+
+    job = io.load(EX / "sleeve-tube.json")
+    cache = CheckCache()
+    plan = plan_job(job, checks=False)
+    assert sig(run_checks(plan, job, cache=cache)) == sig(run_checks(plan, job))
+    edited = job.clone()
+    last = [o for o in edited.operations if o.enabled][-1]
+    last.params["feed"] = (last.params.get("feed") or 0.1) * 1.1
+    plan2 = plan_job(edited, checks=False)
+    hits = cache.hits
+    assert sig(run_checks(plan2, edited, cache=cache)) == sig(run_checks(plan2, edited))
+    assert cache.hits - hits >= len([o for o in edited.operations if o.enabled]) - 1
