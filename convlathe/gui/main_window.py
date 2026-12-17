@@ -191,6 +191,14 @@ class MainWindow(QMainWindow):
             self.sel[1] if self.sel[0] == "op" else None))
         vm.addAction(self.hires_action)
         tb.addAction(self.hires_action)
+        self.debug_action = QAction("Visual &debug overlay", self, checkable=True)
+        self.debug_action.setShortcut(QKeySequence("F12"))
+        self.debug_action.setShortcutContext(Qt.ApplicationShortcut)
+        self.debug_action.setToolTip("Display only: move ids, nose and tip points, tool reference corner, "
+                                     "material cells, contacts and findings (F12)")
+        self.debug_action.toggled.connect(self.view.set_debug)
+        vm.addAction(self.debug_action)
+        self.addAction(self.debug_action)
         grp = QActionGroup(self)
         self.unit_actions = {}
         for u in (Units.MM, Units.INCH):
@@ -499,6 +507,7 @@ class MainWindow(QMainWindow):
     def _show_findings(self, res) -> None:
         job = self.doc.job
         self.findings.set_findings(res.findings, job, self._notes())
+        self.view.set_findings(res.findings)
         # tree colouring by worst finding per op
         state = {}
         for f in res.findings:

@@ -28,11 +28,23 @@ $AppDir = Join-Path $env:LOCALAPPDATA "ConversationalLathe"
 $Venv = Join-Path $AppDir "venv"
 $Src = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 
+# Windows PowerShell 5.1 turns any stderr line from a native program into a
+# terminating NativeCommandError under "Stop" when stderr is redirected or the
+# host captures it (py.exe prints "No suitable Python runtime found" for a
+# missing version; pip prints warnings). Native calls run with "Continue" and
+# are judged by their exit code only.
+function Invoke-Native {
+    param([string]$Exe, [string[]]$ArgList, [switch]$Quiet)
+    $ErrorActionPreference = "Continue"
+    if ($Quiet) { & $Exe @ArgList 2>&1 | Out-Null } else { & $Exe @ArgList 2>&1 | ForEach-Object { "$_" } }
+    return
+}
+
 function Find-Python {
     if ($Python) { return @($Python) }
     if (Get-Command py -ErrorAction SilentlyContinue) {
         foreach ($v in "3.13", "3.11", "3.12") {
-            & py "-$v" -c "import sys" 2>$null
+            Invoke-Native py @("-$v", "-c", "import sys") -Quiet
             if ($LASTEXITCODE -eq 0) { return @("py", "-$v") }
         }
     }
@@ -64,7 +76,7 @@ if ($From) {
 # Fresh venv each time so a Python upgrade never leaves a stale one behind.
 New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
 if (Test-Path $Venv) { Remove-Item -Recurse -Force $Venv }
-& $pyExe @pyArgs -m venv $Venv
+Invoke-Native $pyExe ($pyArgs + @("-m", "venv", $Venv))
 if ($LASTEXITCODE -ne 0) { throw "venv creation failed." }
 $vpy = Join-Path $Venv "Scripts\python.exe"
 
@@ -72,7 +84,7 @@ $pipArgs = @("-m", "pip", "install", "--disable-pip-version-check", "--no-input"
 if ($Wheelhouse) { $pipArgs += @("--no-index", "--find-links", (Resolve-Path $Wheelhouse).Path) }
 if ($Editable) { $pipArgs += "-e" }
 $pipArgs += ($target + "[gui]")
-& $vpy @pipArgs
+Invoke-Native $vpy $pipArgs
 if ($LASTEXITCODE -ne 0) { throw "pip install failed (offline? pass -Wheelhouse with PyQt5 wheels)." }
 
 # Shortcuts point at the gui-script launcher, which opens no console window.
@@ -89,8 +101,14 @@ foreach ($dir in $targets) {
 }
 
 $record = Join-Path $AppDir "install-record.json"
-& (Join-Path $Venv "Scripts\convlathe.exe") doctor --json | Out-File -Encoding utf8 $record
-& (Join-Path $Venv "Scripts\convlathe.exe") doctor
+$cli = Join-Path $Venv "Scripts\convlathe.exe"
+$ErrorActionPreference = "Continue"
+# UTF-8 without a BOM: Windows PowerShell's Out-File -Encoding utf8 adds one,
+# which Python's json.load rejects.
+$json = (& $cli doctor --json) -join "`n"
+[IO.File]::WriteAllText($record, $json + "`n", (New-Object System.Text.UTF8Encoding $false))
+& $cli doctor
+$ErrorActionPreference = "Stop"
 Write-Host ""
 Write-Host "installed: Start menu > Conversational Lathe"
 Write-Host "command line: $Venv\Scripts\convlathe.exe"

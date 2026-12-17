@@ -95,6 +95,9 @@ class SectionView(QGraphicsView):
         self.playback_index: Optional[int] = None
         self._segments: List[tuple] = []
         self._marker = None
+        self.debug = False
+        from .debug_overlay import DebugOverlay
+        self.overlay = DebugOverlay(self)
 
     # ---- data in ------------------------------------------------------------
     def set_data(self, job, plan=None, section=None) -> None:
@@ -104,6 +107,16 @@ class SectionView(QGraphicsView):
     def set_section(self, section) -> None:
         self.section = section
         self.rebuild()
+
+    def set_debug(self, on: bool) -> None:
+        """F12 visual debug overlay (display only)."""
+        self.debug = bool(on)
+        self.viewport().update()
+
+    def set_findings(self, findings) -> None:
+        self.overlay.findings = list(findings or [])
+        if self.debug:
+            self.viewport().update()
 
     def set_units(self, units: Units) -> None:
         self.units = units
@@ -367,6 +380,8 @@ class SectionView(QGraphicsView):
             painter.drawText(lx + 28, yy + 4, name)
         painter.drawText(8, 14, f"Z → right, X shown as Ø ({self.units.value})")
         painter.restore()
+        if self.debug:
+            self.overlay.paint(painter)
 
     def _fmt(self, v: float) -> str:
         s = f"{v:.3f}".rstrip("0").rstrip(".")
@@ -391,6 +406,9 @@ class SectionView(QGraphicsView):
     def mouseMoveEvent(self, ev) -> None:
         p = self.mapToScene(ev.pos())
         self.cursor_moved.emit(p.x(), -p.y())
+        if self.debug:
+            self.overlay.cursor = (p.x(), -p.y())
+            self.viewport().update()
         super().mouseMoveEvent(ev)
 
     def mouseReleaseEvent(self, ev) -> None:
