@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q15.** Implementation details and Q16–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q15 and Q16A–D.** Further threading decisions, Q17–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -42,6 +42,7 @@ flowchart TD
 | Q13 | How are approaches, retracts and transfers planned? | Plan and validate every transition before posting. Default to minimum retract where supported. Retain valid graphical overrides. |
 | Q14 | How is a program represented and edited? | One controller-independent plan with traceable movements, events and cycle intent. Support independent posted replay and explicit conversion to editable Quick Moves. |
 | Q15 | How are cycles posted? | Support native and explicit output with profile preferences, operation overrides and mandatory equivalence checks. Defer G70/G71/G72 qualification. |
+| Q16A–D | How is a thread defined? | Use a standard, linked geometry or manual dimensions. Preserve editable targets, inspection limits and optional supporting operations. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -247,7 +248,21 @@ Each operation must declare its entry and final pose, in-cut links, material eff
 6. Require equivalent cutting geometry, remaining stock, pass schedule, entries, exits, retracts, feeds, spindle behavior, compensation, final position and outgoing controller state. Check against replay of the emitted program. Never silently discard a requested parameter or waypoint.
 7. Retain architectural support for LinuxCNC G70, G71 and G72 while deferring output qualification. Later tests should include arc extrema, monotonicity, stock allowances, access and return routes. See the [LinuxCNC cycle reference](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g71-g72).
 
-### Q16–Q17 · Proposed decisions
+### Thread definition
+
+**Q16A–D · Agreed.** These nine decisions cover thread definition, parameters, tolerances and associated operations. Pass distribution, infeed and machine qualification are separate decisions.
+
+1. Allow selection by standard and designation, by existing cylindrical or tapered geometry, or by standalone manual fields. Geometry-derived dimensions can be overridden or unlinked independently.
+2. Introduce verified standard data progressively for UNC, UNF, UNEF, UNS, ISO Metric coarse and fine, general-purpose and centralizing ACME, Stub ACME, metric trapezoidal, NPT, NPTF, NPS, BSPP, BSPT, BSW, BSF and buttress threads. Support custom definitions. Verify each size, class and applicable limits before offering it as standard data.
+3. Support right- and left-hand threads, subject to target and tooling capabilities.
+4. Support straight and tapered, internal and external, single- and multi-start threads. Show pitch, starts and lead together. Recalculate lead and synchronization requirements when starts change.
+5. Accept TPI, inches per thread or millimetres per thread independently of job and output units.
+6. Display applicable major, pitch and minor diameter limits with editable targets. Offer tolerance midpoint, minimum or maximum material, custom target and explicit thread depth where meaningful. Distinguish nominal size, actual prepared diameter, theoretical form and cutting target.
+7. Support custom forms including independent asymmetric flank angles, crest and root widths or radii, depth, pitch, lead and taper direction and magnitude.
+8. Offer optional creation of major or minor diameter preparation, pilot bore, entry chamfer, thread and exit reliefs, and inspection stops. Keep them ordinary editable features or operations with appropriate references.
+9. Keep populated fields editable. Retain the original standard as a reference and identify departures. Do not imply that a modified definition still meets the selected class without verification.
+
+### Remaining threading and cutoff proposals
 
 | ID | Question | Proposed answer | Consequence |
 |---|---|---|---|
