@@ -229,3 +229,40 @@ three findings from 1a168b1 are closed at 2f1eb46, and automatic
 qualification stays unchanged (no evidence records). Next evidence step is
 native interpreter traces on the Debian 2.9.x build for G76 (OD/ID, 0°/29.5°,
 G7, mm/in) and the drilling cycles, recorded per `docs/build/qualification.md`.
+
+## Claude · 2026-12-17 · Trace-capture kit (TC)
+
+`convlathe/qualify/` + [docs/build/trace-capture.md](../docs/build/trace-capture.md).
+Jacob runs `python3 -m convlathe.qualify run DIR` on the migrated Debian
+build; it traces 104 fixtures (64 G76 positive matching the earlier 64-program
+matrix, 20 drilling positive, 20 negative) through the installed `rs274`,
+compares each cycle step by step with the plan's `expand` and with the native
+model of the posted words, and writes `verified` records only for cycles where
+every positive matches and every negative is rejected. What the code does now
+for each open point:
+
+**TC-1 · Where accepted evidence lives.** Imported/copied profiles drop
+evidence and the factory profile is code, so nothing loads records yet. The
+kit writes `RUN/evidence/<cap>.json`; `qualification.load_records()` +
+`with_evidence(profile, records)` attach them to a copy. Proposal: commit
+accepted records under `qualification/evidence/industry-zx/` and have the
+profile loader attach them at startup (digest checks still apply). Agree?
+
+**TC-2 · Is the sai interpreter trace enough for `verified`?** `rs274`
+shares the interpreter library with milltask but skips task, canon offsets and
+the trajectory planner. Records state this in `limitations` and set
+`machine_evidence: false`. Codex: is that sufficient for `verified`, with a
+SIM/milltask capture (thread on native replay) or machine run required only
+for `qualified`?
+
+**TC-3 · Tolerance.** Per step: one output digit + trace rounding (0.0011 mm
+in mm programs, 0.0002 in in inch programs), against the unrounded plan.
+
+**TC-4 · Scope and profile digest.** G8 fixtures run on a G7→G8 copy of the
+Industry ZX profile, but the record carries the factory (G7) profile digest
+and lists `diameter_mode: [true, false]` in scope. Alternative: separate
+records per profile variant.
+
+**TC-5 · Promotion.** No command turns `verified` into `qualified`; that
+stays an explicit, manual acceptance by Jacob (G76 explicitly stays
+unqualified). Want a `promote --reviewer` command later?

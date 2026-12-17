@@ -27,3 +27,10 @@ Jacob's 64-program / 96-block G76 matrix and this repo's
 `tests/post/test_g76_native.py` (OD/ID, 1/2 starts, G7/G8, 0°/29.5°, mm/in,
 plus reversed-I and changed-Q negative cases). Native rs274 traces on the
 Debian target are still needed before any `verified` record.
+
+**Trace-capture kit (2026-12-17).** `python3 -m convlathe.qualify run` on the
+target build traces 104 fixture programs (G76, G81, G83, G73, negative cases
+included) through the installed `rs274` and writes `verified` records for
+the cycles whose traces match the plan. Checklist and details:
+[trace-capture.md](trace-capture.md). It writes no `qualified` records.
+

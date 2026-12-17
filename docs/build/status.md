@@ -5,6 +5,8 @@ Testing is intentionally light (46 pytest cases). **Nothing here is
 software-qualified against LinuxCNC or machine-verified.** "Implemented" means
 the code plans, posts and self-replays the case; the matrix's qualification
 evidence (native rs274 replay, SIM, P1d target capture) is still owed.
+The trace-capture kit for G76/G81/G83/G73 is ready to run on the target
+build ([trace-capture.md](trace-capture.md)); no traces exist yet.
 
 Status: **Implemented** · **Partial** (works with stated limits) · **Gap** (refuses or absent).
 
