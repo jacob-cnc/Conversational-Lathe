@@ -22,7 +22,9 @@ BEYOND_REACH           refuse    an ID tool or drill goes deeper than its reach
 BORE_TOO_SMALL         refuse    a bar enters a bore smaller than its min_bore
 OUTSIDE_LIMITS         warning   nose centre outside the profile travel (program
                                  coordinates, work and tool offsets not known)
-CROSSES_CENTRE         refuse    an OD tool's nose centre goes below the axis
+CROSSES_CENTRE         refuse    an OD tool's nose centre goes below the axis (warning
+                                 for facing/parting cleanup beyond the nose radius)
+CENTRE_CLEANUP         info      facing/parting crosses centre within the nose radius (W2-Q5)
 RESIDUAL_STOCK         info      material left above the operation's leave
 DETACHED_BODY          warning   a body came loose without a separation event
 PART_SEPARATED         info      separation event; the piece is no longer tracked
@@ -159,16 +161,34 @@ def check_plan(plan, job, profile, section: Optional[Section] = None) -> List[Fi
         # ---- travel limits and centre --------------------------------
         if not (x_lo - TOL <= r <= x_hi + TOL and z_lo - TOL <= z <= z_hi + TOL):
             col.add("OUTSIDE_LIMITS", Severity.WARNING,
-                    "Move goes outside the machine profile travel (program coordinates)",
+                    "Move goes outside the machine profile travel in program coordinates; the work "
+                    "offset is not known to CAM, so actual travel is uncertain",
                     op_id=m.op_id, move_id=m.move_id, loc=(z, r),
                     inputs={"x_limits_r": [x_lo, x_hi], "z_limits": [z_lo, z_hi]},
                     actions=["Check work offset", "Edit the operation"])
         if tool is not None and not internal and not drill and r < -TOL:
-            col.add("CROSSES_CENTRE", Severity.REFUSE,
-                    f"T{tool.number} nose centre goes {-r:.3f} mm below centre: an OD tool would cut "
-                    "with the wrong side of the edge",
-                    op_id=m.op_id, move_id=m.move_id, loc=(z, r),
-                    actions=["Stop at centre", "Use a tool set up for the far side"])
+            # W2-Q5: judge the edge and the operation, not the sign alone
+            m_op = job.operation(m.op_id) if m.op_id else None
+            op_type = m_op.type if m_op is not None else None
+            radial = pos is not None and abs(pos[0] - z) < 1e-6
+            cleanup = op_type in ("face", "part") and radial and m.kind is MoveKind.FEED
+            if cleanup and -r <= nr + TOL:
+                col.add("CENTRE_CLEANUP", Severity.INFO,
+                        f"{op_type.capitalize()} cleanup crosses centre by {-r:.3f} mm at the nose centre "
+                        "(within the nose radius)",
+                        op_id=m.op_id, move_id=m.move_id, loc=(z, r), key=f"{m.op_id}:centre")
+            elif cleanup:
+                col.add("CROSSES_CENTRE", Severity.WARNING,
+                        f"T{tool.number} nose centre goes {-r:.3f} mm below centre, more than its nose "
+                        f"radius: the far side of the edge would cut",
+                        op_id=m.op_id, move_id=m.move_id, loc=(z, r),
+                        actions=["Stop at centre", "Reduce overtravel"])
+            else:
+                col.add("CROSSES_CENTRE", Severity.REFUSE,
+                        f"T{tool.number} nose centre goes {-r:.3f} mm below centre: an OD tool would cut "
+                        "with the wrong side of the edge",
+                        op_id=m.op_id, move_id=m.move_id, loc=(z, r),
+                        actions=["Stop at centre", "Use a tool set up for the far side"])
 
         # ---- reach and bore entry --------------------------------------
         if tool is not None and (internal or drill) and z_face is not None:

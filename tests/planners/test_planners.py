@@ -5,7 +5,7 @@ import math
 from convlathe.geometry.features import feature_chain
 from convlathe.material.section import Section
 from convlathe.model.document import Feature, Job, Operation, ProjectTool
-from convlathe.plan.moves import MoveKind, Purpose
+from convlathe.plan.moves import Move, MoveKind, Purpose
 from convlathe.planners import PlanContext, get_planner
 from convlathe.planners._common import depth_schedule
 from convlathe.profiles import INDUSTRY_ZX
@@ -172,3 +172,40 @@ def test_groove_and_part():
     assert min(m.end[1] for m in part.moves if m.end) >= 0.0       # nose centre never below the axis
     web, _ = run(j, Operation("p", "part", tool_id="p1", params={"z": -50, "d_stop": 6}))
     assert not any(m.kind is MoveKind.EVENT for m in web.moves)
+
+
+def _part(j, params, sec):
+    op = Operation("p", "part", tool_id="p1", params=params)
+    return get_planner("part").plan(op, PlanContext(j, INDUSTRY_ZX, material=sec, tool=j.tool("p1")))
+
+
+def test_part_separation_by_connectivity():
+    """W1-Q8: solid bar, through tube, intentional web, blind bore ending within the kerf."""
+    j = job()
+    sec = Section.from_setup(j)
+    solid = _part(j, {"z": -50}, sec)
+    assert solid.stats["separation"] == "separated" and solid.stats["intent"] == "cutoff"
+    assert solid.stats["r_end"] == 0.0
+
+    tube_job = job(blank={"d_outer": 44, "d_inner": 20, "z_front": 0.5, "z_back": -80})
+    tube = _part(tube_job, {"z": -50}, Section.from_setup(tube_job))
+    assert tube.stats["separation"] == "separated" and abs(tube.stats["bore_r"] - 10) < 0.2
+
+    web = _part(j, {"z": -50, "d_stop": 6}, Section.from_setup(j))
+    assert web.stats["intent"] == "web" and web.stats["separation"] == "connected"
+    assert not any(m.kind is MoveKind.EVENT for m in web.moves)
+
+    # blind bore Ø20 ending 1 mm inside the 2.5 mm kerf: the blade must still reach centre
+    blind = Section.from_setup(j)
+    drill = ProjectTool("dd", 9, kind="drill", diameter=20, point_angle=180, nose_radius=0.0)
+    blind.apply([Move(MoveKind.RAPID, (2.0, 0.0), Purpose.APPROACH),
+                 Move(MoveKind.FEED, (-51.5, 0.0), Purpose.CUT, feed=0.1)], drill)
+    res = _part(j, {"z": -50}, blind)       # kerf spans z -52.5 .. -50
+    assert res.stats["bore_r"] == 0.0 and res.stats["r_end"] == 0.0
+    assert res.stats["separation"] == "separated"
+
+
+def test_part_overtravel_not_clamped():
+    j = job()
+    bad = _part(j, {"z": -50, "overtravel": 0.5}, Section.from_setup(j))
+    assert any(f.code == "OVERTRAVEL_UNSUPPORTED" for f in bad.findings)

@@ -288,20 +288,44 @@ class Part(Planner):
             res.findings.append(refuse(op, "STOCK_UNKNOWN", "Stock diameter at the parting position is unknown."))
             return res
         res.stats["stock_source"] = src
+        # W1-Q8: the bore is judged across the whole kerf, not at one sample;
+        # any column without a bore means the blade must reach the axis there
         r_bore = 0.0
         if ctx.material is not None:
-            ri = ctx.material.radial_extent(z_lo + bl.w / 2, "id")
-            if ri is not None and ri > 1e-6:
-                r_bore = ri
+            n = max(3, int(bl.w / max(getattr(ctx.material, "dz", 0.1), 1e-3)) + 1)
+            samples = [ctx.material.radial_extent(z_lo + bl.w * k / (n - 1), "id") for k in range(n)]
+            if samples and all(ri is not None and ri > 1e-6 for ri in samples):
+                r_bore = min(samples)
         elif (ctx.job.setup.blank or {}).get("d_inner"):
             r_bore = float(ctx.job.setup.blank["d_inner"]) / 2.0
         d_stop = pf(op, "d_stop", 0.0)
         full = d_stop <= 2 * r_bore + 1e-9
-        overtravel = min(pf(op, "overtravel", 0.1), bl.nr)
+        # overtravel is measured at the blade bottom past the bore or axis; it
+        # is resolved against the edge geometry and travel, never clamped
+        overtravel = pf(op, "overtravel", 0.1)
+        if overtravel < 0:
+            res.findings.append(refuse(op, "OVERTRAVEL", "Overtravel must be zero or positive."))
+            return res
         if full:
-            r_end = max(r_bore - overtravel, 0.0) + bl.nr if r_bore > 0 else max(bl.nr - overtravel, 0.0)
+            r_end = (r_bore - overtravel if r_bore > 0 else -overtravel) + bl.nr
         else:
             r_end = d_stop / 2.0 + bl.nr
+        if full and r_bore <= 0 and r_end < 0:
+            # nose centre below the axis: the blade's far corner would cut
+            # with the wrong side of the edge
+            res.findings.append(refuse(op, "OVERTRAVEL_UNSUPPORTED",
+                                       f"Overtravel {overtravel:.3f} mm past centre puts the blade's "
+                                       f"nose centre {-r_end:.3f} mm below the axis (nose radius "
+                                       f"{bl.nr:.3f} mm). Use at most {bl.nr:.3f} mm.",
+                                       location=(zc, r_end)))
+            return res
+        x_lo = (getattr(ctx.profile, "x_limits_r_mm", None) or (None,))[0]
+        if x_lo is not None and r_end - bl.nr < x_lo - 1e-9:
+            res.findings.append(refuse(op, "OUTSIDE_TRAVEL",
+                                       f"The blade bottom would reach r {r_end - bl.nr:.3f} mm, past "
+                                       f"the X travel limit {x_lo:.3f} mm (radius).",
+                                       location=(zc, r_end)))
+            return res
         feed = pf(op, "feed", 0.04)
         rd = p(op, "feed_reduce_d")
         factor = pf(op, "feed_reduce", 0.5)
@@ -346,14 +370,52 @@ class Part(Planner):
             else:
                 mb.feed(zc, target, f, Purpose.CUT)
                 cur = target
+        state = _separation_state(ctx, tool, mb.moves, z_lo + bl.w)
         if full:
+            # intended complete cutoff keeps the program pause (default)
             pause = p(op, "separation_pause", defaults(ctx).get("separation_pause", True))
             mb.event({"type": "separation", "pause": bool(pause), "z": z_lo + bl.w,
+                      "intent": "cutoff", "predicted": state,
                       "message": "Part separates here"})
+            if state == "connected":
+                res.findings.append(warn(op, "SEPARATION_NOT_PREDICTED",
+                                         "A complete cutoff is intended but the material model still "
+                                         "connects the part across the kerf.", location=(zc, r_end)))
+            elif state == "uncertain":
+                res.findings.append(warn(op, "SEPARATION_UNCERTAIN",
+                                         "Connectivity across the kerf touches unknown material; "
+                                         "separation cannot be confirmed.", location=(zc, r_end)))
         else:
-            res.findings.append(info(op, "WEB_LEFT", f"Parting stops at Ø{d_stop:.3f}: the part stays "
-                                     "attached (no separation)."))
+            if state == "separated":
+                res.findings.append(warn(op, "WEB_SEPARATES",
+                                         f"A web of Ø{d_stop:.3f} is planned but the material model "
+                                         "predicts the part comes loose (no web remains in the kerf).",
+                                         location=(zc, r_end)))
+            else:
+                res.findings.append(info(op, "WEB_LEFT", f"Parting stops at Ø{d_stop:.3f}: the part "
+                                         "stays attached by a web (no separation event)."))
         mb.rapid(zc, r_start + clr_r, Purpose.EXIT)
         res.stats.update({"z_lo": z_lo, "z_hi": z_lo + bl.w, "full": full, "r_end": r_end,
-                          "datum": datum, "bore_r": r_bore})
+                          "datum": datum, "bore_r": r_bore, "separation": state,
+                          "intent": "cutoff" if full else "web"})
         return finish_result(res, mb)
+
+
+def _separation_state(ctx, tool, moves, z_front_of_kerf: float) -> str:
+    """W1-Q8: predicted connectivity after the planned cut, from the shared
+    material model: separated | connected | uncertain (no material model)."""
+    sec = getattr(ctx, "material", None)
+    if sec is None or not hasattr(sec, "bodies"):
+        return "uncertain"
+    try:
+        trial = sec.copy()
+        trial.apply([m for m in moves if m.is_motion()], tool)
+        bodies = trial.bodies()
+    except Exception:              # pragma: no cover - the model is advisory here
+        return "uncertain"
+    front = [b for b in bodies if b.z0 >= z_front_of_kerf - 2 * trial.dz]
+    if any(b.status == "uncertain" for b in front):
+        return "uncertain"
+    if any(b.status == "detached" for b in front):
+        return "separated"
+    return "connected"
