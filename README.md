@@ -1,0 +1,31 @@
+# Conversational Lathe
+
+**Research and architecture · Round 2 · No implementation**
+
+A proposed conversational turning application for the Industry ZX LinuxCNC lathe, with room for additional machines and controllers. The first usability test is a simple journal entered from four drawing dimensions. The harder test is turning that job into a two-tool sleeve without redrawing it or overlooking a lost bore opening.
+
+## Review guide
+
+| Read | Purpose |
+|---|---|
+| [24 architectural questions and proposed answers](docs/decisions.md) | Follow the decision tree. Start with local stock, tool handling, compensation and planner ownership. |
+| [Six shop trials on paper](docs/shop-trials.md) | Follow edits through a journal, sleeve, blind bore, thread, face groove, cutoff and machine change. |
+| [Source review and reuse recommendations](docs/source-review.md) | Inspect pinned source evidence, candidate boundaries and reasons to decline a dependency. |
+
+## Working recommendation
+
+Let the machinist start from a cut or a drawing. Both create the same editable features. Each operation identifies what must already be true, what it removes and what it leaves. Changing the order should reveal consequences before the operator commits.
+
+Keep the existing turning planner as the first candidate. Evaluate the material sweep separately. Compare LibLathe for complete operations and Cavalier Contours for difficult offsets. Adopt an outside component only when it solves a demonstrated problem without creating another owner of geometry, motion or machine state.
+
+**What changed since the first study?** Existing pass records cover more transitions than the initial review established. Test the gaps before proposing a rewrite. Retain control compensation as a comparison baseline. Try the existing planar sweep before introducing another stock engine. Treat the machine's tool acknowledgment and physical intervention as separate facts.
+
+## Relationship to the mill
+
+The [mill architecture](https://github.com/jacob-cnc/Conversational-Mill/blob/e751f98775e7b502d20f2ece8071810449340e06/docs/architecture.md) and [review decisions](https://github.com/jacob-cnc/Conversational-Mill/blob/e751f98775e7b502d20f2ece8071810449340e06/docs/review-decisions.md) supply priorities including quick dimensional entry, operator control, readable output, offline use and machine-owned execution. Turning adds its own questions about entry through existing openings, diameter conventions, compensation, spindle synchronization and separation of the workpiece.
+
+The [existing lathe engine](https://github.com/jacob-cnc/Industry-CAM-Engine) remains a separate project. This repository contains proposals, not approved machine behavior. No source code, controller changes, executable examples or machine qualification are included.
+
+## Next research review
+
+Compare the choices against a representative shop program, a tool change and a wear correction. Record which values the operator actually changes, which assumptions come from configuration and which can only be confirmed at the machine. Keep implementation and any future machine trials separate decisions.

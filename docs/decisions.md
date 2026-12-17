@@ -1,0 +1,130 @@
+# Proposed architectural questions and answers
+
+[Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
+
+**All answers are proposals.** Begin with Q1–Q4. Several branches can coexist for different jobs. The diagram shows decision dependencies, not the order of machine movements.
+
+```mermaid
+flowchart TD
+  A["Q1 Product boundary"] --> B["Q2 Entry point"]
+  A --> C["Q3 Target knowledge"]
+  B --> D["Q4 Shared geometry"]
+  D --> E["Q5–7 Local limits, blank or computed state"]
+  C --> F["Q8–10 Tool evidence and physical change"]
+  E --> G["Q11–13 Planner and compensation"]
+  F --> G
+  G --> H{"Q14 Motion family"}
+  H --> I["Q15 Ordinary passes or roughing cycles"]
+  H --> J["Q16 Synchronized threads"]
+  H --> K["Q17 Separation and regrip"]
+  I --> L["Q18–20 Review and replay"]
+  J --> L
+  K --> L
+  L --> M["Q21–24 Files, integration and expansion"]
+```
+
+## Root decisions
+
+| ID | Question | Proposed answer | If the premise changes |
+|---|---|---|---|
+| Q1 | What class of work drives the first product? | Ordinary two-axis turning, boring, axial holes, grooves, threading and cutoff on the shop LinuxCNC lathe. Keep the job independent of the controller. | Gang tooling adds inactive tools to Q9. Live tooling adds angular state to Q7 and changes Q14. Treat it as a new capability study. |
+| Q2 | Start with a drawing, a feature or a cut? | Open on a short list of cuts. Each form creates editable local geometry. Offer profile-first entry when a drawing exists. | If most real jobs arrive as DXF, make profile selection the default entry for that workspace. Keep Q4 unchanged. |
+| Q3 | How much of the machine must be known to start? | None for dimensions. A named target for output. A current verified snapshot for connected review. Save historical consumed values alongside a reference and fingerprint. | A missing target preserves the job. A changed one produces a field-level difference before regeneration. |
+| Q4 | When should geometry be shared? | Share by explicit use, including Split finish. Duplicate Operation reuses geometry. Make independent copies the affected span. Never link equal numbers automatically. | If a segment splits, rebind only unambiguous references. Highlight ambiguous consumers for selection before planning. |
+
+**Why start here?** Requiring a complete setup at Q3 makes the simple journal laborious. Treating Q4 as independent copies makes a shoulder revision risky. Both can be avoided by separating entry convenience from the stored model.
+
+## Material branch
+
+### Q5 · Can a cut exist without global stock?
+
+**Yes.** Require the limits needed by that strategy. A journal can use local diameter and Z bounds plus known transfer limits. Unknown space stays unknown. If the user requests whole-blank removal or automatic air-cut elimination, ask for adequate starting material under Q6. If the route itself depends on a missing opening, resolve that fact before generating it.
+
+### Q6 · Who supplies a required opening or relief?
+
+Prefer a declared setup fact or an identified preceding cut. Record extent, source and uncertainty for each. Re-evaluate the affected consumers on suppression or reorder. A measured pre-bore can replace a drill dependency only by reconciling the starting section. Never let two contradictory blanks silently coexist.
+
+### Q7 · Which material representation deserves authority?
+
+Start with the existing planar sweep as a candidate, bounded by physical error and independent examples. Keep analytic design edges separate. Preserve multiple bands, disconnected pieces and unknown regions. A display cache can be coarser. If speed is inadequate, trial interval sections with exact boundary events and refinement. If neither can prove the local clearance, preserve explicit passes or report the unresolved route. No stock-dependent skipping based on a picture.
+
+**Downstream cost.** Q7 determines whether Q11 can omit air passes and Q17 can infer separation. It does not prevent a form-only preview. For interrupted work, threads or angular features limit the section claim or revisit the representation.
+
+## Tool and setup branch
+
+| ID | Question | Proposed answer | Branch or challenge |
+|---|---|---|---|
+| Q8 | Is the LinuxCNC tool table sufficient? | Let the machine own tool numbers and offsets. Bind confirmed supplemental geometry to tool identity and revision. Ask for only the values the strategy consumes. | A manual turning pass may need little. A groove needs width and datum edge. A bore may require projection and bar section. A pictogram provides no motion evidence. |
+| Q9 | What does a tool change mean? | Represent the outgoing pose, transfer, intervention, selection, offset activation and readiness explicitly. Qualify the sequence per target. | Manual, gang and turret diverge in [trial 6](shop-trials.md). The same M-code cannot stand in for all physical states. |
+| Q10 | What can the operator override? | Allow a scoped acceptance of a feasible partial result or known coverage limitation. Preserve residual material. Keep confirmed interference, invalid geometry and unsupported controller behavior unresolved. | For an intentional residual, offer Leave for next tool. For a disputed setup, let the operator correct the underlying fact and recompute rather than dismiss a collision. |
+
+**Example review text** — “The rougher leaves 0.35 mm at shoulder B. Finish tool T4 can address it. Keep for T4 · Choose another tool · Show section.” Offer the first choice only after checking T4. If no tool is assigned, record unfinished work visibly.
+
+## Planning branch
+
+### Q11 · Reuse Industry, adopt LibLathe or write a new planner?
+
+Offer the existing planner first refusal on ordinary turning. Compare LibLathe on identical OD and ID fixtures. A small hand-calculated straight pass is a reference, not a third production engine. Require complete transfers, feature identity, predictable failures and explainable residuals. Prefer the existing candidate on a practical tie. Replace a complete operation strategy only when an alternative demonstrably improves supported geometry, correctness or maintenance.
+
+### Q12 · Where should nose compensation live?
+
+The first study favored CAM computation. **For the first comparison retain the existing control-compensated path as the baseline and leave production ownership open.** The source review revealed explicit compensation contours already present in pass records. Throwing those away before measuring the shop's wear adjustment workflow would be premature.
+
+| Path | Advantage | Cost and decision test |
+|---|---|---|
+| Controller compensation | Retains a familiar offset workflow | Need verified lead-in, lead-out, orientation and interpreter replay. Favor it if an insert change preserves accuracy and review remains clear. |
+| CAM compensation | Reference coordinates can be inspected directly in offline work | Requires a validated touch-off transform and replanning after relevant geometry changes. Favor it if controller behavior cannot be reproduced adequately and physical comparison passes. |
+| Neither yet qualified | Keep drafts and independently supported straight work | Hold unsupported profiles. Never stack compensation or silently change method. |
+
+Compare the **physical cutting edge**, final material, wear edit and outgoing controller state. Matching text is a poor criterion.
+
+### Q13 · Who plans links?
+
+Each operation must declare its entry and final pose, in-cut links, material effects and modal requirements. The job planner owns transfers between them, including park. The post cannot add unreviewed motion. Compare planned versus replayed paths to locate omissions. A route returning through a bore mouth and one withdrawing outside a shaft are different strategies. Reuse the available transition logic where it meets this contract.
+
+## Motion branches
+
+| ID | Question | Proposed answer | Consequence |
+|---|---|---|---|
+| Q14 | Is one generic list of axis moves enough? | Keep lines and arcs plus typed events for synchronization, intervention and separation. Preserve the operation and pass identifier through every representation. | Preview can report that thread phase is unverified while still showing entry and retreat. |
+| Q15 | Should roughing use G71/G72? | Begin with explicit passes. Offer a native cycle only for a qualified profile family after replay checks. | [LinuxCNC documents monotonicity and fragility](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g71-g72). Test arc interiors, return, finish stock and tool access independently. A rejected cycle need not reject the drawing. |
+| Q16 | What qualifies threading? | Treat synchronization, feed per revolution and CSS as separate capabilities. Compare G76 with explicit synchronized passes where appropriate. Preserve lead, hand, entry, exit and relief. | Missing sync leaves a draft. A speed signal alone cannot qualify threading. CSS additionally needs a verified center and setup-bound speed limit. See [LinuxCNC modes](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html). |
+| Q17 | Does cutoff end the job? | End authority over the detached body. Continue on the held remainder only with a valid new state. | A web keeps the body attached. An uncertain separation cannot support automatic continuation. A flip creates a new setup with confirmed grip and datum. |
+
+## Review and delivery branches
+
+### Q18 · Which preview should the operator believe?
+
+Clearly label intent, predicted material and replay of the emitted program. Let the user select one operation, a sequence with its incoming state or the full program. Only the full program produces a reviewable file. Link the highlighted line to the row, pass, before/after section and affected finding. Distinguish local estimates from replay using the intended LinuxCNC interpreter and configuration. Neither proves physical setup.
+
+### Q19 · What survives an edit?
+
+Keep permanent IDs. Recompute from the first changed input until material, pose, modes and dependencies converge again. Separate approval validity from file freshness. A spelling edit changes bytes but should not reopen a geometric exception. A changed holder invalidates the affected clearance assessment even when output coordinates are identical.
+
+### Q20 · How do we keep a review from becoming a wall of dialogs?
+
+Show one expandable list by operation. Group repeated consequences under the initiating problem. Selecting “pilot removed” should reveal the bore, withdrawal and cutoff affected. Preserve the user's edit as a draft. Offer a single undo. Keep separate states for incomplete, unchecked, accepted deviation and blocked. Do not use a single green indicator for partially modeled work.
+
+| ID | Question | Proposed answer | Alternative trigger |
+|---|---|---|---|
+| Q21 | Which files are authoritative? | Versioned editable job plus separate readable NGC and generation identity. Protect manual edits, support recovery and Save As. Reusable operations carry geometry bindings and cutting data, never trusted approvals. | If a hand-edited program diverges, retain both. Do not infer editable intent from it. |
+| Q22 | What about custom code? | Named blocks with reviewed effects. Unknown changes break dependent replay, material and restart claims. Keep executable posts out of imported projects. | Parameterized output can be reconsidered when repeated work shows a benefit and each invocation maps to reviewed motion. |
+| Q23 | Standalone or embedded? | Favor standalone with one-click focus and return, offline operation and a read-only machine snapshot. The receiving GUI owns edits, Load and Start. | If a measured full programming loop loses time to window switching, trial embedding the same workspace client without changing the planner. |
+| Q24 | How far should mill and lathe share software? | Share file recovery, finding presentation, job identity, units, review messages and display tests where semantics match. Keep turning geometry, access and synchronization local. | Extract shared components only after both consumers have examples and an upgrade owner. A second lathe should first need a profile, then a post if its interpreter differs, then a new planner only if its physics differs. |
+
+## Three coherent paths through the tree
+
+**A · Fast local job.** Q2 form → Q5 local bounds → Q8 known straight tool → Q11 explicit passes → Q18 limited preview → Q23 review. No stock wizard. Missing transfer facts still surface.
+
+**B · Reusable family of sleeves.** Q4 shared features → Q6 tube or drill → Q7 material history → Q9 split finish → Q12 compensation comparison → Q17 release → Q21 OP2 copy. The setup can change without redrawing the part.
+
+**C · Another controller.** Q3 different profile → Q9 different change procedure → Q14–16 re-evaluate cycles and sync → Q18 new replay evidence. Unsupported features remain editable. A profile switch never rewrites the part to fit a weaker target.
+
+## Decisions worth challenging first
+
+1. **Q5–7** — Can the proposed local facts keep simple work short without manufacturing clearance evidence?
+2. **Q9 and Q12** — Which physical tool and wear workflow must survive a change to the current shop program?
+3. **Q11 and Q13** — Can the existing planner expose every transfer cheaply enough to keep it intact?
+4. **Q23** — Does the whole loop from launch through return beat the current tab on the shop screen?
+
+These four answers determine most downstream work. Controller cycle preferences and display acceleration can wait for evidence.
