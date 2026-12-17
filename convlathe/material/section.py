@@ -260,27 +260,53 @@ class Section:
         z_hi = max(s.z1 for s in swept)
         i0 = max(0, int(math.floor((z_lo - self.z_min) / self.dz)))
         i1 = min(self.n - 1, int(math.floor((z_hi - self.z_min) / self.dz)))
+        # A non-removing component (holder) that trails the feed direction
+        # only meets what the insert left behind along this move (W1-Q2);
+        # one that leads or runs alongside meets the material as it was.
+        trailing = set()
+        if remove:
+            d = (b[0] - a[0], b[1] - a[1])
+            dn = math.hypot(*d)
+            for k, c in enumerate(cutter.components):
+                if c.removes or dn < 1e-12:
+                    continue
+                h = c.center if c.poly is None else (sum(p[0] for p in c.poly) / len(c.poly),
+                                                     sum(p[1] for p in c.poly) / len(c.poly))
+                hn = math.hypot(*h)
+                if hn > 1e-12 and (d[0] * h[0] + d[1] * h[1]) / (dn * hn) < -0.5:
+                    trailing.add(k)
         for i in range(i0, i1 + 1):
             zc = self.col_z(i)
             cuts = []
-            for sw in swept:
+            late = []
+            for k, sw in enumerate(swept):
                 span = sw.span(zc)
                 if span is None:
                     continue
                 r0, r1 = max(span[0], 0.0), min(span[1], R_MAX)
                 if r1 <= r0:
                     continue
-                for aa, bb, st in self.cols[i]:
-                    if st is CellState.AIR:
-                        continue
-                    lo, hi = max(aa, r0), min(bb, r1)
-                    if hi - lo > 1e-9:
-                        out.append(Contact(move_id, kind, zc, lo, hi, hi - lo, sw.comp.name,
-                                           st.value, sw.comp.assumed, op_id))
+                if k in trailing:
+                    late.append((sw, r0, r1))
+                    continue
+                out += self._hits(i, zc, sw, r0, r1, move_id, kind, op_id)
                 if remove and sw.comp.removes:
                     cuts.append((r0, r1))
             for r0, r1 in cuts:
                 self._set(i, r0, r1, CellState.AIR)
+            for sw, r0, r1 in late:
+                out += self._hits(i, zc, sw, r0, r1, move_id, kind, op_id)
+        return out
+
+    def _hits(self, i, zc, sw, r0, r1, move_id, kind, op_id) -> List[Contact]:
+        out = []
+        for aa, bb, st in self.cols[i]:
+            if st is CellState.AIR:
+                continue
+            lo, hi = max(aa, r0), min(bb, r1)
+            if hi - lo > 1e-9:
+                out.append(Contact(move_id, kind, zc, lo, hi, hi - lo, sw.comp.name,
+                                   st.value, sw.comp.assumed, op_id))
         return out
 
     # ---- bodies, lands, outline ------------------------------------------

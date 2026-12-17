@@ -15,6 +15,7 @@ Components are disks or convex polygons. Optional per-tool overrides live in
 ``ProjectTool.extra``:
 
     "edge_length": mm of insert body beyond the nose centre (default 12.7)
+    "end_edge", "end_angle": trailing end edge of turning tools (3 mm, 3 deg)
     "holder": {"z0": .., "z1": .., "r0": .., "r1": ..}   relative to the nose
               centre, r measured outward for OD tools and inward for ID tools
     "ref_corner": "back" | "front"   which blade corner the plan's nose
@@ -31,6 +32,8 @@ Pt = Tuple[float, float]
 FAR = 1.0e4          # "outward to infinity" for polygons, mm (kept finite for precision)
 DEFAULT_EDGE = 12.7  # half-inch insert body
 DEFAULT_NR = 0.2
+DEFAULT_END_EDGE = 3.0   # mm of end edge behind the nose (turning tools)
+DEFAULT_END_ANGLE = 3.0  # degrees the end edge rises away from the work
 
 
 @dataclass
@@ -105,6 +108,8 @@ def cutter_for(tool) -> Cutter:
     else:
         comps.append(Component("nose", True, radius=nr))
         ez0, ez1 = -nr, nr
+        if kind in ("turn_od", "bore", "form", "custom"):
+            comps.append(_end_edge(tool, nr, L, sgn, extra))
     comps.append(Component("edge", True, poly=_rel_strip(ez0, ez1, 0.0, L, sgn)))
 
     holder = extra.get("holder")
@@ -114,6 +119,18 @@ def cutter_for(tool) -> Cutter:
         comps.append(Component("holder", False, poly=_rel_strip(ez0, ez1, L, FAR, sgn),
                                assumed=True))
     return Cutter(comps, internal=internal, holder_modeled=bool(holder), kind=kind)
+
+
+def _end_edge(tool, nr, L, sgn, extra) -> Component:
+    """Trailing end (minor) edge: runs from the bottom of the nose away from
+    the cutting direction, rising at the end-cutting-edge angle. It is what
+    clears the slab between radial (X) roughing layers (W1-Q1)."""
+    E = float(extra.get("end_edge", DEFAULT_END_EDGE))
+    ang = math.radians(float(extra.get("end_angle", DEFAULT_END_ANGLE)))
+    trail = 1.0 if (getattr(tool, "hand", "right") or "right") == "right" else -1.0
+    rise = E * math.tan(ang)
+    pts = [(0.0, -nr), (E, -nr + rise), (E, L), (0.0, L)]
+    return Component("edge", True, poly=[(trail * z, sgn * r) for z, r in pts])
 
 
 def _rel_strip(z0, z1, d0, d1, sgn) -> List[Pt]:
