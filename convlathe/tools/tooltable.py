@@ -167,6 +167,37 @@ def parse(text: str) -> ToolTable:
     return tt
 
 
+# M10-Q1: controller-owned setup status in the ice metadata.
+OFFSET_AXES = ("X", "Z")
+
+
+def offset_status(e: "ToolEntry") -> str:
+    """measured | unset | unknown. Missing (legacy) metadata is unknown, never unset."""
+    v = str(e.meta.get("offset", "")).lower() if e.is_ice else ""
+    return v if v in ("measured", "unset") else "unknown"
+
+
+def mark_offset(e: "ToolEntry", established_axes) -> bool:
+    """Touch-off: mark measured only once every required axis is established.
+    Zero is a valid measured value. Returns whether the entry is now measured."""
+    if not e.is_ice:
+        return False
+    if all(a in {str(x).upper() for x in established_axes} for a in OFFSET_AXES):
+        e.set_meta("offset", "measured")
+        return True
+    return False
+
+
+def reset_offset(e: "ToolEntry") -> None:
+    """Explicit reset when the physical tool is replaced."""
+    if e.is_ice:
+        e.set_meta("offset", "unset")
+
+
+def setup_from_table(table: "ToolTable") -> Dict[int, str]:
+    return {e.number: offset_status(e) for e in table.entries}
+
+
 def read(path: str) -> ToolTable:
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         return parse(f.read())
@@ -207,7 +238,7 @@ def entry_from_project_tool(t: ProjectTool, profile, machine_units: Units = Unit
     words = {"P": float(t.number), "X": 0.0, "Z": 0.0, "D": 2 * t.nose_radius / k,
              "I": float(t.front_angle or 0.0), "J": float(t.back_angle or 0.0),
              "Q": float(_tool_q(t, profile))}
-    meta = {"ice": "2", "xwear": "0.000000000", "zwear": "0.000000000",
+    meta = {"ice": "2", "offset": "unset", "xwear": "0.000000000", "zwear": "0.000000000",
             "type": _KIND_TO_INDUSTRY.get((t.kind, t.hand), "custom"),
             "insert": t.insert or "", "blade": f"{(t.width or 0.0) / k:.3f}",
             "desc": t.description or ""}

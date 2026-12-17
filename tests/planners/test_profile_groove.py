@@ -41,3 +41,15 @@ def test_unreachable_floor_refused_then_partial():
                              params={"accept_partial": True}))
     assert ok.moves and ok.stats["partial"]
     assert any(f.code == "PROFILE_PARTIAL" and f.severity.value == "warning" for f in ok.findings)
+
+
+def test_unreachable_floor_by_intent():
+    """G05-Q1: rough/cleanup cut the reachable part; rough_finish asks for another tool."""
+    j = job()
+    j.features.append(Feature("nv", "groove", params={"profile": NARROW}))
+    for intent in ("rough", "cleanup"):
+        r, _ = run(j, Operation("g", "groove", tool_id="g1", feature_ids=["nv"], params={"intent": intent}))
+        assert r.moves and any(f.code == "PROFILE_PARTIAL" for f in r.findings)
+    rf, _ = run(j, Operation("g", "groove", tool_id="g1", feature_ids=["nv"], params={"intent": "rough_finish"}))
+    assert rf.moves and not rf.stats["finish"]
+    assert any(f.code == "PROFILE_FINISH_NEEDS_TOOL" for f in rf.findings)

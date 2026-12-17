@@ -21,9 +21,11 @@ residual on slopes is reported.
 
 Material the blade can never reach (a floor narrower than the blade, a
 V bottom, a fillet tighter than the nose) is **refused** with the reachable
-partial work offered; ``accept_partial: true`` plans that partial work and
-keeps the residual as a warning (acceptance case: 3 mm flat blade vs a 2 mm
-floor).
+partial work offered when the operation's ``intent`` is ``complete`` (the
+default). ``intent`` rough | cleanup | partial (or ``accept_partial: true``)
+plans the reachable work and keeps the residual as a warning; ``rough_finish``
+roughs what is reachable and asks for another tool for the finish (G05-Q1;
+acceptance case: 3 mm flat blade vs a 2 mm floor).
 """
 
 from __future__ import annotations
@@ -243,7 +245,23 @@ def plan_profile_groove(op, ctx, tool, feat, res: OpResult, bl, side: str, top_r
         loc = (zs[geo_at], s * surf[geo_at])
         acts = ["Choose a narrower blade or a profiling tool",
                 "Accept the reachable partial work (accept_partial)", "Create a cleanup operation"]
-        if not p(op, "accept_partial", False):
+        # G05-Q1: decide by machining intent. Roughing, cleanup and deliberate
+        # partial work cut the reachable region with a visible residual;
+        # complete finishing needs the unreachable profile resolved first;
+        # rough+finish roughs what is reachable and asks for another tool.
+        intent = str(p(op, "intent", "complete")).lower()
+        if p(op, "accept_partial", False):
+            intent = "partial"
+        if intent == "rough_finish":
+            want_finish = False
+            res.findings.append(Finding(
+                "PROFILE_FINISH_NEEDS_TOOL", Severity.WARNING,
+                f"Roughing the reachable groove only; finishing the profile needs another tool or "
+                f"operation (up to {geo_res:.3f} mm near z {loc[0]:.3f} is out of reach of T{tool.number}).",
+                op_id=op.id, feature_id=feat.id, location=loc,
+                actions=["Add a finishing operation with another tool", "Edit the groove geometry"],
+                inputs={"residual": round(geo_res, 3)}))
+        if intent not in ("rough", "cleanup", "partial", "rough_finish"):
             res.findings.append(Finding(
                 "PROFILE_UNREACHABLE", Severity.REFUSE,
                 f"T{tool.number}'s {bl.w:g} mm blade (nose {bl.nr:g}) cannot reach the groove profile: "

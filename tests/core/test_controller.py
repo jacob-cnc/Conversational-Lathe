@@ -64,3 +64,21 @@ def test_spindle_precheck_and_diagnosis():
     assert d.cause == "missing_index"
     d = diagnose(Snapshot(rpm=0, line=line, index_enable=True, index_wait_s=3), segs, INDUSTRY_ZX)
     assert d.cause == "spindle_stopped"
+
+
+def test_m10_offset_status_from_ice_metadata():
+    from convlathe.controller.readiness import check_readiness
+    from convlathe.tools import tooltable as tt
+    table = tt.parse("T1 P1 X0 Z0 D0.032 Q2 ;ice=2|offset=unset|type=turning_rh\n"
+                     "T2 P2 X0 Z0 D0.032 Q2 ;ice=2|type=turning_rh\n"
+                     "T3 P3 X0.1 Z0.2 D0.032 Q2 ;plain comment\n")
+    e1 = table.get(1)
+    assert tt.offset_status(e1) == "unset" and tt.offset_status(table.get(2)) == "unknown"
+    prog = "T1 M6\nG0 X1\nT2 M6\nT3 M6\nM30\n"
+    r = check_readiness(prog, table.by_number())
+    assert [f.code for f in r.blocking()] == ["OFFSET_UNDEFINED"]          # only the unset one
+    assert not tt.mark_offset(e1, ["X"]) and tt.offset_status(e1) == "unset"   # Z still missing
+    assert tt.mark_offset(e1, ["X", "Z"]) and tt.offset_status(e1) == "measured"   # zero is valid
+    assert check_readiness(prog, tt.parse(table.text()).by_number()).ok        # survives a round trip
+    tt.reset_offset(e1)
+    assert tt.offset_status(e1) == "unset"

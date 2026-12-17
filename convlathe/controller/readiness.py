@@ -168,7 +168,12 @@ def check_readiness(text: str, table: Dict[int, object], setup: Optional[Dict[in
     ``setup`` maps tool number -> "measured" | "unset" (else unknown).
     ``loaded_tool`` is the controller's current tool, when known.
     """
-    setup = setup or {}
+    if setup is None:
+        # M10-Q1: the controller's own ice metadata (offset=measured|unset);
+        # missing legacy state is unknown and never blocks
+        from ..tools.tooltable import offset_status
+        setup = {n: offset_status(e) for n, e in table.items()
+                 if hasattr(e, "meta") and hasattr(e, "is_ice")}
     req, expected, calls = required_tools(text, start_line)
     res = Readiness(ok=True, required=req, expected_loaded=expected, calls=calls)
     for c in calls:
