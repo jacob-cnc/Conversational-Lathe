@@ -276,3 +276,9 @@ native error text. Which can the Industry GUI sample at what rate? Precheck
 blocks Cycle Start on excess demand at the measured RPM. Also: the factory
 profile has X acceleration 3.0 in/s²; the 2026-11-10 INI snapshot in
 Industry-CAM-Engine CLAUDE.md says X axis 10 in/s². Which is right?
+
+**Integration answer to the M12-Q1 acceleration question:** `industry-cam.ini`
+at Industry-CAM-Engine ff97050 has `[JOINT_0]` and `[AXIS_X]`
+`MAX_ACCELERATION = 3.0`, so the profile's 3.0 in/s² is right. The 10 in/s² in
+that repo's CLAUDE.md table is a stale 2026-11-10 snapshot (it says the INI is
+the source of truth). Re-check against the live INI before qualification.
