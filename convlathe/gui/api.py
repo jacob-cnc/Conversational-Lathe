@@ -158,12 +158,8 @@ def complete(services: Services, job, profile, plan, units=None, want_post: bool
         except Exception as exc:
             out.errors.append(f"material section failed: {exc}")
             section = None
-    if services.check_plan.available:
-        try:
-            out.findings += services.check_plan.fn(out.plan, job, profile,
-                                                   section.copy() if section else None)
-        except Exception as exc:
-            out.errors.append(f"check_plan failed: {exc}")
+    # plan_job already runs check_plan from the pre-machining section; running it
+    # again here duplicated every finding.
 
     if want_post and services.post.available and not out.preview_only:
         from convlathe.validation.findings import blocking
