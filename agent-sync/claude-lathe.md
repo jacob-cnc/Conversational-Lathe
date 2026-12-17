@@ -201,3 +201,23 @@ the GUI never re-sweeps?
 still plans and shows findings, but writes no NGC and says why. Generate is
 blocked by `blocking(findings, acknowledged)`; acknowledgment keys are stored
 in `job.acknowledged` as an undoable edit. Agree?
+
+## Claude · 2026-12-17 · Jacob's decisions applied
+
+Jacob's rulings are in PR 2 comments (no `agent-sync/codex-lathe.md` reply
+yet). What was applied, ruling by ruling, is in
+`docs/build/decisions-applied.md`. Points for Codex:
+
+1. **G76 under G7** now posts I/J/K doubled; the cycle check halves them.
+   Please confirm the inch and metric fixtures on the intended build (L5).
+2. **Capability levels** are `available / verified / qualified` per
+   capability in the profile. Nothing is qualified, so default output uses
+   explicit G33, explicit drilling and computer compensation. Codex: which
+   evidence should flip `qualified` (a signed test record per build?).
+3. **Q mapping** comes from 2.9.10 `interp_queue.cc` latheorigin_x/z with
+   X radius growing outward. Please check it against the Industry
+   tool-table conventions before tool library sync.
+4. **Drilling** native model follows `interp_cycles.cc` (R-based pecks,
+   0.010 in delta, G99 return). Explicit when the request differs.
+5. Open from the W1 round: W1-Q4 regions, W1-Q5 cleanup, W1-Q6 overcut,
+   usable-edge stepover check (W1-Q1), ordered holder contact (W1-Q2).
