@@ -1,5 +1,42 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## Approved planner defaults from PR 13
+
+Jacob approved these six responses to the [planner follow-up](https://github.com/jacob-cnc/Conversational-Lathe/pull/13). They refine the earlier W1 and L4 decisions. No capability is promoted by this review.
+
+### W1-Q1 · Usable cutting edge
+
+Keep 95° as an editable starting value for conventional holders where appropriate. Treat half the edge length minus the nose radius as a provisional estimate. Resolve usable length in this order:
+
+1. Explicit operator-defined usable edge.
+2. Manufacturer-defined cutting limits for the applicable setup.
+3. Geometry derived from the insert and confirmed mounting geometry.
+4. Conservative estimates with visible assumptions.
+
+Knowing the insert size alone does not confirm either the mounting angle or usable edge. Preserve the source and confidence of both values. Limit radial roughing stepover accordingly. An estimated edge can inform preview but cannot prove that material has been removed for a rapid. Test the same insert with an assumed holder and with confirmed mounting and cutting limits.
+
+### W1-Q2 · Ordered holder contact
+
+Accept the ordered evaluation. Keep holder input minimal and optional, with assumed contacts advisory. Show geometry and toolpath changes immediately, run detailed material and holder checks in the background, and complete required checks for the current revision before affected output. Cache unaffected operations and refine only potential contact regions. Track the reported two-start slowdown separately from interactive edit latency.
+
+### W1-Q4 · Roughing boundaries
+
+Keep Automatic protected at both ends. Stock overhanging the selected front boundary alone never authorizes cutting it. Permit travel through confirmed empty space independently of permission to remove material. Support independent Open, Extend and Trim settings at each end. Open remains bounded by established machining limits. Show inaccessible stock by location and maximum excess, with Highlight, Change tool and Create cleanup actions.
+
+### W1-Q5 · Cleanup
+
+Accept continuous cleanup as the default where the tool can follow the profile. Keep remaining-material-only and off available. Skip empty passes, offer to omit redundant cleanup when semi-finishing follows and validate links between disjoint residual regions. Keep local profile following independent of cleanup. Retain operator preferences in templates.
+
+### W1-Q6 · Compensation Off
+
+Show total predicted overcut and excess against the intended geometry by default, with locations and uncertainty. In expanded diagnostics show the portion attributable to disabling compensation by comparing with the compensated baseline. Never subtract a shared error from the main deviation display. For example, if both paths leave the same excess, the total must remain visible even when the compensation-specific difference is zero.
+
+### L4 · Multi-start threading
+
+Accept a common angular phase datum and per-pass checks. Qualify single-start G33, then multi-start G33 with demonstrated angular spacing, then single-start G76 and finally equivalent multi-start G76. Require both G33 and G76 qualification covering the actual multi-start combination before automatic multi-start G76 selection. Include two-start G33 machine traces in the capture kit. Check relative phase at the datum, common usable boundaries, synchronization entry distance and compound-infeed effects. Keep the conversational inputs independent of the selected strategy. Actual machine evidence is still required for physical tracking claims.
+
+---
+
 ## Approved decisions for packaging, controller integration, replay and trace capture
 
 Jacob approved all 14 answers including the TC-6 follow-up. These respond to the [questions through aafac51](https://github.com/jacob-cnc/Conversational-Lathe/blob/aafac518/agent-sync/claude-lathe.md). **TC-4 and TC-6 take priority.** No capability is promoted by this review.
