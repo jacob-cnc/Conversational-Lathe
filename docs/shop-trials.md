@@ -67,15 +67,18 @@ A Ø40 tube has Ø10 ID. A face groove occupies radii 8–10 to depth 3 mm. At d
 
 **Fork C · flip.** Save As for OP2. Select the new datum and held surface. Preview transformed features. Ask for the measured grip and relevant remaining dimensions. Keep the first program intact. An old simulated section can help explain the drawing but supplies no new clamping evidence.
 
-## 6 · Same program, different tool handling
+## 6 · Manual changes in a revised program
 
-Move the split-finish journal between three targets. Preserve the drawing, tool requirements and pass intent.
+Start with T1 face, T1 rough, T2 finish, T1 cleanup. The setup identifies T1 as the first required tool. Preview the following edits independently.
 
-| Target | What changes in review | What cannot be assumed |
-|---|---|---|
-| First shop lathe with a manual intervention | Identify the park route, operator intervention, selected tool, active offsets and resumed state separately | A tool-change acknowledgment proves the physical swap |
-| Gang tooling | Review the swept space of adjacent tools throughout the transfer | Clearing the active insert clears the gang |
-| Indexed turret | Require a qualified indexing envelope, station map and readiness evidence | The first machine's park and manual procedure apply |
+| Action | Expected result |
+|---|---|
+| Preview the original order | Two manual changes, T1 to T2 and T2 to T1. No change between face and rough. |
+| Override only the first change position | The return to T1 still uses the machine-profile default. Both positions use work coordinates. |
+| Suppress the T2 finish | The remaining T1 paths require no change. Flag the unused override. |
+| Add an inspection pause between face and rough | Keep the pause without introducing a tool change. |
+| Add a withdrawal waypoint inside a bore | Show and check each leg of the transfer, including the path through the mouth. |
+| Edit the program end position | Preserve the start position and both tool-change positions. |
 
 When an offline job reconnects and the station number matches but the insert changed, show the stored and current nose values side by side. Offer Rebind and replan or Stay offline. A return to Edit should report the reviewed file and target identity. If Edit contains unsaved changes, preserve both versions and ask at the receiving end.
 

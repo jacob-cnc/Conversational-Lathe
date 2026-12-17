@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q8.** Implementation details and Q9–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q9.** Implementation details and Q10–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -35,6 +35,7 @@ flowchart TD
 | Q6 | Where can material conditions come from? | Support operator input, earlier operations and simulated remaining material. Show the source and allow overrides. |
 | Q7 | How should the application track and use material? | Use a 2D planar section. Design for visualization, validation and stock-aware planning from the outset. |
 | Q8 | How are tools defined? | One authoritative LinuxCNC table with supplemental fields, three levels of detail, editable presets, unassigned offline tools and custom cutting profiles. |
+| Q9 | When and where do tools change? | Manual only for now. Change only between adjacent toolpaths with different tool numbers. Use a machine-profile default or an individual override in work coordinates. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -118,11 +119,21 @@ See the mill's [event model](https://github.com/jacob-cnc/Conversational-Mill/bl
 
 **Proposed review case.** Start from a standard insert, change the nose radius to represent a regrind, save and reopen. Verify the edited radius survives and drives affected previews. When another designation is selected, show which edited fields would be replaced. Repeat with a custom form tool created offline and bind it to a machine tool without losing the profile.
 
-### Q9–Q10 · Proposed decisions
+### Q9 · Manual tool changes and positioning
+
+**Agreed.** Manual changes are the current scope. Gang tooling and automatic turrets are deferred.
+
+1. Compare adjacent toolpaths in execution order. Insert a change only when the tool number differs. No forced same-tool changes or standalone change events. An inspection pause is separate.
+2. Store a default change position in the machine profile. Allow an override for an individual change. Omit a program-wide change-position override. Express positions in work coordinates only.
+3. Configure program start and end positions independently of each other and of the tool-change position.
+4. Plan material-aware transfers automatically. Allow intermediate waypoints and check the resulting route against the same material and tool geometry.
+
+**Proposed interpretation for review.** Identify the required first tool during setup. The first toolpath has no preceding toolpath, so it creates no automatic change event. Recompute adjacency after suppression or reordering. Flag any override whose original transition disappeared instead of applying it elsewhere. If a custom block leaves the active tool uncertain, flag the unresolved state before continuing. See [trial 6](shop-trials.md).
+
+### Q10 · Proposed decision
 
 | ID | Question | Proposed answer | Branch or challenge |
 |---|---|---|---|
-| Q9 | What does a tool change mean? | Represent the outgoing pose, transfer, intervention, selection, offset activation and readiness explicitly. Qualify the sequence per target. | Manual, gang and turret diverge in [trial 6](shop-trials.md). The same M-code cannot stand in for all physical states. |
 | Q10 | What can the operator override? | Allow a scoped acceptance of a feasible partial result or known coverage limitation. Preserve residual material. Keep confirmed interference, invalid geometry and unsupported controller behavior unresolved. | For an intentional residual, offer Leave for next tool. For a disputed setup, let the operator correct the underlying fact and recompute rather than dismiss a collision. |
 
 **Example review text** — “The rougher leaves 0.35 mm at shoulder B. Finish tool T4 can address it. Keep for T4 · Choose another tool · Show section.” Offer the first choice only after checking T4. If no tool is assigned, record unfinished work visibly.
@@ -185,7 +196,7 @@ Show one expandable list by operation. Group repeated consequences under the ini
 
 **B · Reusable family of sleeves.** Q4 shared features → Q6 tube or drill → Q7 material history → Q9 split finish → Q12 compensation comparison → Q17 release → Q21 OP2 copy. The setup can change without redrawing the part.
 
-**C · Another controller.** Q3 different profile → Q9 different change procedure → Q14–16 re-evaluate cycles and sync → Q18 new replay evidence. Unsupported features remain editable. A profile switch never rewrites the part to fit a weaker target.
+**C · Another controller.** Q3 different profile → Q9 verify manual change compatibility → Q14–16 re-evaluate cycles and sync → Q18 new replay evidence. Unsupported features remain editable. A profile switch never rewrites the part to fit a weaker target.
 
 ## Decisions worth challenging first
 
