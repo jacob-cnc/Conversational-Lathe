@@ -60,6 +60,7 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
             plan.findings.append(Finding("MATERIAL_UNAVAILABLE", Severity.WARNING, str(exc)))
             section = None
 
+    initial_section = section.copy() if section is not None else None  # check_plan replays from here
     start = _pose(job.setup.start_pose, profile.defaults["start"])
     park = _pose(job.setup.park, profile.defaults["park"])
     pos: Pt = start
@@ -155,7 +156,7 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
                                      "motion without a confirmed first tool"))
     try:
         from ..validation.checks import check_plan  # W2
-        plan.findings += check_plan(plan, job, profile, section)
+        plan.findings += check_plan(plan, job, profile, initial_section)
     except ImportError:
         pass
     return plan
