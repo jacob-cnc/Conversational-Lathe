@@ -1,7 +1,7 @@
 """Threading planner (architecture A6, Q16, matrix S01-S07, M12).
 
-Straight single- or multi-start threads post as native G76 when the profile
-offers it and ``native`` is not False: one CYCLE move per start, each start
+Straight single- or multi-start threads post as native G76 when G76 is
+qualified on the profile (or ``native`` is True and it is available): one CYCLE move per start, each start
 displaced k x pitch ahead of the work at the common Z datum (equal usable
 extent; no shift of the designed thread boundaries). Tapered threads (NPT)
 and ``native: False`` use explicit G33 passes with K corrected for the taper.
@@ -12,9 +12,6 @@ Every pass of every start is checked (threads.sync.check_starts). Until G33
 is qualified on the target, multi-start output carries
 ``MULTISTART_UNQUALIFIED``; automatic G76 for more than one start needs both
 G33 and G76 qualified (G33 first, then G76 equivalence).
-
-Tapered threads (NPT)
-and ``native: False`` use explicit G33 passes with K corrected for the taper.
 
 Thread moves are given at the tool point (``ref="tip"``): the form centre at
 the cutting tip, which is how threading tools are touched off.
