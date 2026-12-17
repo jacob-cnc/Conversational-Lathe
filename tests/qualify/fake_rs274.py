@@ -80,9 +80,9 @@ def main(argv):
         if cyc == "76":
             to_mm = k
             steps = g76_motion((st["z"] * to_mm, st["x"] * to_mm), words["Z"] * to_mm,
-                               words["I"] * to_mm * half, words["J"] * to_mm * half,
-                               words["K"] * to_mm * half, words.get("Q", 0.0), words.get("R", 1.0),
-                               int(words.get("H", 0)))
+                               words["I"] * half, words["J"] * half,
+                               words["K"] * half, words.get("Q", 0.0), words.get("R", 1.0),
+                               int(words.get("H", 0)), unit=to_mm)
             for kind, z, r in steps:
                 if bug == "g76_full_z" and kind == "thread":
                     z = words["Z"] * to_mm

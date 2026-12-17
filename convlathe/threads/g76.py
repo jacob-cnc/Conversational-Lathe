@@ -25,7 +25,9 @@ Step = Tuple[str, float, float]      # (kind, z, r): kind rapid | thread
 
 
 def g76_depths(i: float, j: float, k: float, r: float, h: int) -> List[float]:
-    """Radial depths from the drive line, as the interpreter's loop makes them."""
+    """Radial depths from the drive line, as the interpreter's loop makes them.
+    Pass i/j/k in the posted units (after the G7 halving) so the float
+    comparisons are the interpreter's own (TC-6)."""
     full = abs(i)
     end_depth = abs(k) + full
     deg = r if r and r >= 1.0 else 1.0
@@ -38,7 +40,12 @@ def g76_depths(i: float, j: float, k: float, r: float, h: int) -> List[float]:
 
 
 def g76_motion(start: Tuple[float, float], end_z: float, i: float, j: float, k: float,
-               q_deg: float, r: float = 1.0, h: int = 0) -> List[Step]:
+               q_deg: float, r: float = 1.0, h: int = 0, unit: float = 1.0) -> List[Step]:
+    """``start``/``end_z`` in mm; ``i``/``j``/``k`` in units of ``unit`` mm
+    (1.0 = mm; 25.4 = inch words as posted, halved under G7). The pass loop
+    runs in those units, like the interpreter, and results come back in mm."""
+    depths = [d * unit for d in g76_depths(i, j, k, r, h)]
+    i, j, k = i * unit, j * unit, k * unit
     z0, safe = start
     boring = i > 0.0
     s = 1.0 if boring else -1.0                 # direction of cutting in r
@@ -49,7 +56,7 @@ def g76_motion(start: Tuple[float, float], end_z: float, i: float, j: float, k: 
         ang = -ang
     target = end_z + abs(k) * math.tan(ang)
     steps: List[Step] = []
-    for depth in g76_depths(i, j, k, r, h):
+    for depth in depths:
         zoff = (depth - full) * math.tan(ang)
         steps.append(("rapid", z0 - zoff, safe - s * (end_depth - depth)))
         steps.append(("rapid", z0 - zoff, safe + s * depth))

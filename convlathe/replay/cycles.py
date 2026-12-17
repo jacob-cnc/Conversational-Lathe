@@ -95,9 +95,9 @@ def _check_g76(m, words, line_no, lines, post_result, start, out) -> None:
         if start is None:
             problems.append("no start pose to compare from")
         else:
-            native = g76_motion(start, words["Z"] * to_mm, i, words["J"] * to_mm * half,
-                                words["K"] * to_mm * half, words.get("Q", 0.0), words.get("R", 1.0),
-                                int(words.get("H", 0)))
+            native = g76_motion(start, words["Z"] * to_mm, words["I"] * half, words["J"] * half,
+                                words["K"] * half, words.get("Q", 0.0), words.get("R", 1.0),
+                                int(words.get("H", 0)), unit=to_mm)
             planned = [("thread" if e.kind.value == "thread" else "rapid", e.end[0], e.end[1])
                        for e in m.expand if e.is_motion()]
             n_nat = sum(1 for k_, _, _ in native if k_ == "thread")

@@ -77,8 +77,8 @@ def model_steps(text: str, line: int, to_mm: float, start: Tuple[float, float]) 
     if g == "G76":
         from ..threads.g76 import g76_motion
         half = 0.5 if diameter_mode_at(text, line) else 1.0
-        steps = g76_motion(start, w["Z"] * to_mm, w["I"] * to_mm * half, w["J"] * to_mm * half,
-                           w["K"] * to_mm * half, w.get("Q", 0.0), w.get("R", 1.0), int(w.get("H", 0)))
+        steps = g76_motion(start, w["Z"] * to_mm, w["I"] * half, w["J"] * half, w["K"] * half,
+                           w.get("Q", 0.0), w.get("R", 1.0), int(w.get("H", 0)), unit=to_mm)
         return g, [(k, z, r) for k, z, r in steps]
     from ..replay.cycles import G83_RAPID_DELTA_IN, drill_points
     delta = G83_RAPID_DELTA_IN * 25.4

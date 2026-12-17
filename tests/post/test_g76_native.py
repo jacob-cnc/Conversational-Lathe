@@ -71,3 +71,17 @@ def test_checker_catches_reversed_i_and_changed_angle(units):
     # same pass count, different compound angle
     q0 = dataclasses.replace(res, text=res.text.replace("Q29.5", "Q0"))
     assert check_native_cycles(plan, q0)
+
+
+def test_tc6_rounding_tie_gets_no_sliver_pass():
+    """TC-6: inch 1.5 mm pitch under G7 made J*sqrt(9) == K in decimal but one
+    ulp short in the interpreter's inch float sum; the post bumps J."""
+    from convlathe.threads.g76 import g76_depths
+    assert len(g76_depths(-0.0787 / 2, 0.024151 / 2, 0.072453 / 2, 2, 0)) == 10   # the sliver
+    job = _job("od", 0.0, 1)
+    job.features[0].params["pitch"] = 1.5
+    plan, res, prof = _post(job, "in")
+    line = next(ln for ln in res.text.splitlines() if ln.startswith("G76"))
+    assert "J0.024152" in line
+    rep = replay(res.text, prof, {t.number: t for t in job.tools})
+    assert not check_native_cycles(plan, res, rep)

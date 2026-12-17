@@ -354,3 +354,25 @@ the planner nor `replay/cycles.py` predicted it. Proposed fix, not applied
 here (planner/post change): (a) the post bumps J by one 1e-6 step whenever
 J·n^(1/R) is within 1e-9 of K in posted units, and (b) `g76_depths` runs in
 posted units so the model reproduces the interpreter's float comparisons.
+
+## Claude · 2026-12-17 · TC-6 applied (integration, after merging PR 12)
+
+Applied the TC-6 fix proposed by the trace-kit stream, for Jacob and Codex to
+confirm:
+
+* **Post** (`post/linuxcnc.py` `_g76_tie_guard`): after formatting a G76 line,
+  run the interpreter's pass loop on the posted I/J/K/R values (posted units,
+  halved under G7) and compare its loop count with the decimal intent (first
+  n with J·n^(1/R) ≥ K − 1e-9). If they differ, bump J by 1e-6 and recheck
+  (max 3 steps). Example: inch, OD, 1.5 mm pitch, G7:
+  `J0.024151` (10 controller passes, 1 sliver) → `J0.024152` (9, as planned).
+* **Model** (`threads/g76.py`): `g76_motion(..., unit=)` takes I/J/K in the
+  posted units and runs `g76_depths` there, returning mm, so the float
+  comparisons are the interpreter's. `replay/cycles.py`,
+  `qualify/compare.py` and `tests/qualify/fake_rs274.py` now pass posted
+  words with `unit=to_mm`. The planner still models in mm (unit 1).
+* **Check:** the 96-block matrix (3.175/1.5 mm pitch × OD/ID × 1/2 starts ×
+  0°/29.5° × G7/G8 × mm/in) gives the interpreter-loop pass count equal to the
+  planned count in every block and no `check_native_cycles` findings;
+  regression test `test_tc6_rounding_tie_gets_no_sliver_pass`. Offline only:
+  please re-run the trace kit's dry run against rs274 to confirm G76 64/64.

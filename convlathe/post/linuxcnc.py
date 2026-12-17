@@ -71,6 +71,37 @@ _DRILL_CYCLES = {"G73", "G81", "G82", "G83"}
 _CAP_FOR = {"G76": "g76", "G83": "g83", "G81": "g81", "G73": "g73", "G33": "g33"}
 
 
+def _g76_tie_guard(out: List[str], w) -> List[str]:
+    """TC-6: when J*n^(1/R) meets K exactly in decimal, the interpreter's own
+    float sum (|I| + J*n^(1/R) < |I| + K, posted units, halved under G7) can
+    land one ulp short and add a sliver pass. Bump J by one 1e-6 step until
+    the float loop gives the pass count the decimal values intend."""
+    from ..threads.g76 import g76_depths
+    try:
+        idx = {t[0]: n for n, t in enumerate(out) if t[:1].isalpha() and n > 0}
+        word = lambda k_: float(out[idx[k_]][1:])          # noqa: E731
+        i, j, k = word("I"), word("J"), word("K")
+        r = word("R") if "R" in idx else 1.0
+    except (KeyError, ValueError):
+        return out
+    half = 0.5 if w.profile.diameter_mode else 1.0
+    deg = r if r >= 1.0 else 1.0
+
+    def intended(jv):          # decimal intent: pass n is the first to reach K (J*n^(1/R) >= K - 1e-9)
+        n = 1
+        while jv * n ** (1.0 / deg) < k - 1e-9 and n <= 1000:
+            n += 1
+        return n
+
+    for _ in range(3):
+        got = len(g76_depths(i * half, j * half, k * half, r, 0)) - 1
+        if got == intended(j) - 1:
+            break
+        j = round(j + 1e-6, 6)
+        out[idx["J"]] = f"J{fmt(j, w.u, 6)}"
+    return out
+
+
 def _ascii(text: str) -> str:
     text = str(text).replace("\u00b0", " deg").replace("\u00d8", "D").replace("\u2300", "D")
     text = text.encode("ascii", "replace").decode("ascii")
@@ -693,6 +724,8 @@ def _cycle(w: _Writer, m: Move, mid: str):
             out.append(f"{k}{int(v)}")
         else:
             out.append(f"{k}{fmt(float(v), Units.MM, 4)}")
+    if g == "G76":
+        out = _g76_tie_guard(out, w)
     plane = c.get("plane") or ("G17" if g in _DRILL_CYCLES else None)
     if plane and plane != "G18":
         w.emit(plane, [mid], "cycle plane (axial drilling)")
