@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q10.** Implementation details and Q11–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q11.** Implementation details and Q12–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -37,6 +37,7 @@ flowchart TD
 | Q8 | How are tools defined? | One authoritative LinuxCNC table with supplemental fields, three levels of detail, editable presets, unassigned offline tools and custom cutting profiles. |
 | Q9 | When and where do tools change? | Manual only for now. Change only between adjacent toolpaths with different tool numbers. Use a machine-profile default or an individual override in work coordinates. |
 | Q10 | What can the operator accept? | Four validation levels. Allow feasible exceptions, preserve residuals, offer direct cleanup and remember decisions until relevant inputs change. |
+| Q11 | How do we choose planners? | One shared interface and replaceable strategies by operation family. Preserve the geometry editing experience across planners. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -154,7 +155,17 @@ See the mill's [event model](https://github.com/jacob-cnc/Conversational-Mill/bl
 
 ### Q11 · Reuse Industry, adopt LibLathe or write a new planner?
 
-Offer the existing planner first refusal on ordinary turning. Compare LibLathe on identical OD and ID fixtures. A small hand-calculated straight pass is a reference, not a third production engine. Require complete transfers, feature identity, predictable failures and explainable residuals. Prefer the existing candidate on a practical tie. Replace a complete operation strategy only when an alternative demonstrably improves supported geometry, correctness or maintenance.
+**Agreed.** The seven planning decisions apply across the two-axis scope.
+
+1. Define a common interface so each operation planner can be replaced independently.
+2. Prefer existing Industry CAM Engine components when alternatives perform comparably.
+3. Compare open-source candidates separately for each operation family using the same representative jobs.
+4. Share one geometry, tooling, material and validation system. The material service computes the result of proposed moves for every planner.
+5. Offer multiple selectable machining strategies within an operation. Present machining choices to the operator, keeping library selection internal.
+6. Before posting, require each planner to expose all cuts, approaches, links, exits and resulting remaining material through that interface. Identify any unknown coverage explicitly. The job plan also accounts for transfers between operations.
+7. Develop custom functionality where available solutions fall short or integration costs are disproportionate.
+
+**Required across planners.** Preserve Industry CAM's quick corner breaks and smart arc definitions. These belong to the editable geometry. Changing the roughing strategy must preserve them. See the [roughing thought experiment](roughing.md) for examples and open questions. No specific backend has been selected.
 
 ### Q12 · Where should nose compensation live?
 
