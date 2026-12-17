@@ -4,7 +4,10 @@ Integration branch `claude/project-thread-nzq8j0` ([PR 2](https://github.com/jac
 Testing is intentionally light (46 pytest cases). **Nothing here is
 software-qualified against LinuxCNC or machine-verified.** "Implemented" means
 the code plans, posts and self-replays the case; the matrix's qualification
-evidence (native rs274 replay, SIM, P1d target capture) is still owed.
+evidence (SIM, P1d target capture) is still owed. Native rs274 replay
+against a LinuxCNC 2.9.10 source build passes all 8 examples
+([native-replay.md](native-replay.md)); a simulator is not qualification
+evidence.
 
 Status: **Implemented** · **Partial** (works with stated limits) · **Gap** (refuses or absent).
 
@@ -71,5 +74,6 @@ Status: **Implemented** · **Partial** (works with stated limits) · **Gap** (re
 * Desktop: PyQt5 workspace (tree, section, forms, findings, NGC with line sync,
   playback, quick journal). Offscreen smoke tests only.
 * Known limits: controller compensation falls back to computer with a
-  warning at cusp-like corners; no native `rs274` replay yet (L-W3.6);
+  warning at cusp-like corners; native `rs274` replay runs in a simulator
+  build only (`docs/build/native-replay.md`, not qualification evidence);
   holder geometry assumed unless given.
