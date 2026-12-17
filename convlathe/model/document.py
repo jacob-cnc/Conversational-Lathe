@@ -121,8 +121,14 @@ class ProjectTool:
 
     def tip_dir(self) -> tuple:
         """Imaginary-tip direction relative to the nose centre in (z, r) signs."""
-        dz = -1.0 if self.hand == "right" else 1.0
         dr = 1.0 if self.internal else -1.0
+        if self.kind in ("groove_od", "groove_id", "part"):
+            # blades reference a corner, not a hand (W2-Q2, L-W3.5)
+            front = (self.extra or {}).get("ref_corner", "back") == "front"
+            return (1.0 if front else -1.0, dr)
+        if self.kind == "groove_face":
+            return (-1.0, -1.0)      # inner corner, at the plunge end
+        dz = -1.0 if self.hand == "right" else 1.0
         return (dz, dr)
 
     def to_dict(self) -> dict:

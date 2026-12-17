@@ -94,7 +94,24 @@ def cutter_for(tool) -> Cutter:
         return Cutter(comps, internal=False, holder_modeled=bool(holder), kind=kind)
 
     width = getattr(tool, "width", None)
-    if kind in ("groove_od", "groove_id", "part", "groove_face") and width:
+    if kind == "groove_face" and width:
+        # Face grooving: the blade spans radially (reference = inner corner
+        # nose, blade extends outward by width) and plunges along -Z; the
+        # insert body and holder trail in +Z.
+        w = max(float(width), 2 * nr)
+        span = w - 2 * nr
+        comps.append(Component("nose", True, radius=nr, center=(0.0, 0.0)))
+        if span > 1e-9:
+            comps.append(Component("nose", True, radius=nr, center=(0.0, span)))
+            comps.append(Component("nose", True, poly=_rect(-nr, 0.0, 0.0, span)))
+        comps.append(Component("edge", True, poly=_rect(0.0, L, -nr, span + nr)))
+        holder = extra.get("holder")
+        if holder:
+            comps.append(_holder(holder, 1.0))
+        else:
+            comps.append(Component("holder", False, poly=_rect(L, FAR, -nr, span + nr), assumed=True))
+        return Cutter(comps, internal=False, holder_modeled=bool(holder), kind=kind)
+    if kind in ("groove_od", "groove_id", "part") and width:
         w = max(float(width), 2 * nr)
         span = w - 2 * nr
         z_off = 0.0 if extra.get("ref_corner", "back") == "back" else -span

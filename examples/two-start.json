@@ -10,20 +10,16 @@
   "machine": "industry-zx",
   "revision": 0,
   "setup": {
+    "park": null,
+    "held_side": "chuck",
+    "blank": null,
     "stock": [],
     "start_pose": null,
-    "work_offset": "G54",
-    "blank": null,
-    "held_side": "chuck",
-    "park": null
+    "work_offset": "G54"
   },
   "features": [
     {
-      "id": "feat_d0535ad992",
-      "provenance": null,
-      "kind": "thread",
       "name": "1-8 2-start",
-      "side": "od",
       "params": {
         "form": "60",
         "d_major": 25.4,
@@ -31,46 +27,50 @@
         "starts": 2,
         "z_front": 0.0,
         "z_back": -25.4
-      }
+      },
+      "provenance": null,
+      "id": "feat_1f84325905",
+      "side": "od",
+      "kind": "thread"
     }
   ],
   "tools": [
     {
-      "point_angle": null,
-      "orientation": null,
-      "diameter": null,
-      "id": "tool_5e00282281",
-      "kind": "thread_od",
-      "hand": "right",
-      "back_angle": null,
-      "insert": "",
-      "description": "60\u00b0 threading",
-      "min_bore": null,
-      "lateral": false,
-      "number": 6,
       "nose_radius": 0.05,
-      "width": null,
-      "source": "project",
-      "profile": null,
       "front_angle": null,
-      "reach": null
+      "id": "tool_a65417a06b",
+      "kind": "thread_od",
+      "lateral": false,
+      "back_angle": null,
+      "min_bore": null,
+      "orientation": null,
+      "insert": "",
+      "source": "project",
+      "hand": "right",
+      "width": null,
+      "reach": null,
+      "diameter": null,
+      "point_angle": null,
+      "description": "60\u00b0 threading",
+      "profile": null,
+      "number": 6
     }
   ],
   "operations": [
     {
-      "tool_id": "tool_5e00282281",
-      "feature_ids": [
-        "feat_d0535ad992"
-      ],
-      "name": "Two-start thread",
-      "overrides": {},
       "params": {
         "rpm": 150,
         "approach": 12.7
       },
-      "id": "op_4eb9ed93b3",
+      "tool_id": "tool_a65417a06b",
+      "enabled": true,
+      "feature_ids": [
+        "feat_1f84325905"
+      ],
       "type": "thread",
-      "enabled": true
+      "id": "op_db6b80cfde",
+      "name": "Two-start thread",
+      "overrides": {}
     }
   ],
   "acknowledged": [],

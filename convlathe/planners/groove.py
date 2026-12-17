@@ -104,9 +104,8 @@ class Groove(Planner):
         g = dict(feat.params)
         side = feat.side if feat.side in ("od", "id", "face") else "od"
         if side == "face":
-            res.findings.append(refuse(op, "UNSUPPORTED", "Face grooving (G03) is not implemented yet.",
-                                       feature_id=feat.id))
-            return res
+            from .face_groove import plan_face_groove
+            return plan_face_groove(op, ctx, tool, feat, res)
         if side == "id" and not tool.internal:
             res.findings.append(refuse(op, "TOOL_SIDE", f"T{tool.number} is not an internal grooving tool."))
             return res

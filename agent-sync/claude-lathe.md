@@ -130,7 +130,7 @@ Each states what the code does today.
   middle. Full parting stops the nose centre at max(nr − overtravel, 0), never
   below the axis, and emits `{"type": "separation", "pause": <bool>}`. A web
   (`d_stop` above the bore) emits no separation event.
-* **W1-Q9 Not yet implemented.** Face grooving (G03) refuses. Groove corner
+* **W1-Q9 Not yet implemented.** *(Integration: face grooving is now implemented in `planners/face_groove.py` with a first-cut diameter range check, `extra["first_cut_d"]`; the cutter models a radial blade plunging in -Z.)* Face grooving (G03) refused. Groove corner
   breaks are reported as left for another operation. Tool back-clearance limits
   on descending profile slopes are not modelled; the section checks see the
   result.
@@ -162,7 +162,7 @@ no native drilling to compare. Confirm on the target (P1d) before qualifying.
 **L-W3.5 · Groove/part corner.** Following W2, blades reference the -Z
 corner; the post shifts them by `tool.tip_dir()`, which is -Z only when
 `hand == "right"`. Should the post force the -Z corner for groove/part
-tools regardless of `hand`?
+tools regardless of `hand`? *(Integration: yes, `ProjectTool.tip_dir()` now follows `ref_corner`, not `hand`, for groove and part tools.)*
 
 **L-W3.6 · Replay scope.** The replay skips o-if bodies (recorded as notes),
 records G76/G83 as single cycle moves (expansion compared against

@@ -10,9 +10,12 @@
   "machine": "industry-zx",
   "revision": 1,
   "setup": {
+    "park": null,
+    "held_side": "chuck",
+    "blank": null,
     "stock": [
       {
-        "id": "stock_a80cc15dde",
+        "id": "stock_6416e4d94d",
         "kind": "od",
         "d": 32.0,
         "z_front": 0.0,
@@ -21,75 +24,66 @@
       }
     ],
     "start_pose": null,
-    "work_offset": "G54",
-    "blank": null,
-    "held_side": "chuck",
-    "park": null
+    "work_offset": "G54"
   },
   "features": [
     {
-      "id": "feat_0c17865783",
-      "provenance": null,
-      "kind": "span",
       "name": "\u00d828",
-      "side": "od",
       "params": {
         "d": 28.0,
         "z_front": 0.0,
         "z_back": -22.0
-      }
+      },
+      "provenance": null,
+      "id": "feat_c360196c96",
+      "side": "od",
+      "kind": "span"
     }
   ],
   "tools": [
     {
-      "point_angle": null,
-      "orientation": null,
-      "diameter": null,
-      "id": "tool_c2bcf58bb7",
-      "kind": "turn_od",
-      "hand": "right",
-      "back_angle": null,
-      "insert": "",
-      "description": "Rougher",
-      "min_bore": null,
-      "lateral": false,
-      "number": 1,
       "nose_radius": 0.8,
-      "width": null,
-      "source": "project",
-      "profile": null,
       "front_angle": null,
-      "reach": null
+      "id": "tool_18f0528232",
+      "kind": "turn_od",
+      "lateral": false,
+      "back_angle": null,
+      "min_bore": null,
+      "orientation": null,
+      "insert": "",
+      "source": "project",
+      "hand": "right",
+      "width": null,
+      "reach": null,
+      "diameter": null,
+      "point_angle": null,
+      "description": "Rougher",
+      "profile": null,
+      "number": 1
     },
     {
-      "point_angle": null,
-      "orientation": null,
-      "diameter": null,
-      "id": "tool_4076c7dc4f",
-      "kind": "turn_od",
-      "hand": "right",
-      "back_angle": null,
-      "insert": "",
-      "description": "Finisher",
-      "min_bore": null,
-      "lateral": false,
-      "number": 2,
       "nose_radius": 0.4,
-      "width": null,
-      "source": "project",
-      "profile": null,
       "front_angle": null,
-      "reach": null
+      "id": "tool_97586bba10",
+      "kind": "turn_od",
+      "lateral": false,
+      "back_angle": null,
+      "min_bore": null,
+      "orientation": null,
+      "insert": "",
+      "source": "project",
+      "hand": "right",
+      "width": null,
+      "reach": null,
+      "diameter": null,
+      "point_angle": null,
+      "description": "Finisher",
+      "profile": null,
+      "number": 2
     }
   ],
   "operations": [
     {
-      "tool_id": "tool_c2bcf58bb7",
-      "feature_ids": [
-        "feat_0c17865783"
-      ],
-      "name": "Rough \u00d828",
-      "overrides": {},
       "params": {
         "side": "od",
         "direction": "z",
@@ -100,17 +94,17 @@
         "rpm": 800,
         "stock_d": 32.0
       },
-      "id": "op_e220156d5f",
+      "tool_id": "tool_18f0528232",
+      "enabled": true,
+      "feature_ids": [
+        "feat_c360196c96"
+      ],
       "type": "rough_turn",
-      "enabled": true
+      "id": "op_3b501caf4d",
+      "name": "Rough \u00d828",
+      "overrides": {}
     },
     {
-      "tool_id": "tool_4076c7dc4f",
-      "feature_ids": [
-        "feat_0c17865783"
-      ],
-      "name": "Finish \u00d828",
-      "overrides": {},
       "params": {
         "side": "od",
         "passes": 1,
@@ -118,9 +112,15 @@
         "rpm": 1200,
         "comp": "computer"
       },
-      "id": "op_9f20e99154",
+      "tool_id": "tool_97586bba10",
+      "enabled": true,
+      "feature_ids": [
+        "feat_c360196c96"
+      ],
       "type": "finish",
-      "enabled": true
+      "id": "op_09e7b5c320",
+      "name": "Finish \u00d828",
+      "overrides": {}
     }
   ],
   "acknowledged": [],

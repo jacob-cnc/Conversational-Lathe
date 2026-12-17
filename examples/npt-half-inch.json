@@ -10,6 +10,9 @@
   "machine": "industry-zx",
   "revision": 0,
   "setup": {
+    "park": null,
+    "held_side": "chuck",
+    "blank": null,
     "stock": [
       {
         "id": "s1",
@@ -21,62 +24,59 @@
       }
     ],
     "start_pose": null,
-    "work_offset": "G54",
-    "blank": null,
-    "held_side": "chuck",
-    "park": null
+    "work_offset": "G54"
   },
   "features": [
     {
-      "id": "feat_c12807e037",
-      "provenance": null,
-      "kind": "thread",
       "name": "1/2 NPT",
-      "side": "od",
       "params": {
         "designation": "1/2 NPT",
         "z_front": 0.0,
         "z_back": -19.049999999999997
-      }
+      },
+      "provenance": null,
+      "id": "feat_c265a3f82a",
+      "side": "od",
+      "kind": "thread"
     }
   ],
   "tools": [
     {
-      "point_angle": null,
-      "orientation": null,
-      "diameter": null,
-      "id": "tool_9c686a5219",
-      "kind": "thread_od",
-      "hand": "right",
-      "back_angle": null,
-      "insert": "16ER",
-      "description": "60\u00b0 threading",
-      "min_bore": null,
-      "lateral": false,
-      "number": 6,
       "nose_radius": 0.05,
-      "width": null,
-      "source": "project",
-      "profile": null,
       "front_angle": null,
-      "reach": null
+      "id": "tool_ba8978edd8",
+      "kind": "thread_od",
+      "lateral": false,
+      "back_angle": null,
+      "min_bore": null,
+      "orientation": null,
+      "insert": "16ER",
+      "source": "project",
+      "hand": "right",
+      "width": null,
+      "reach": null,
+      "diameter": null,
+      "point_angle": null,
+      "description": "60\u00b0 threading",
+      "profile": null,
+      "number": 6
     }
   ],
   "operations": [
     {
-      "tool_id": "tool_9c686a5219",
-      "feature_ids": [
-        "feat_c12807e037"
-      ],
-      "name": "Thread 1/2 NPT",
-      "overrides": {},
       "params": {
         "rpm": 250,
         "spring_passes": 1
       },
-      "id": "op_727504524a",
+      "tool_id": "tool_ba8978edd8",
+      "enabled": true,
+      "feature_ids": [
+        "feat_c265a3f82a"
+      ],
       "type": "thread",
-      "enabled": true
+      "id": "op_5aadf2bed7",
+      "name": "Thread 1/2 NPT",
+      "overrides": {}
     }
   ],
   "acknowledged": [],

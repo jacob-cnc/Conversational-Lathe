@@ -80,9 +80,23 @@ def two_start():
     return j
 
 
+def face_groove():
+    """Shop trial 5 style: an annular face groove from a solid blank."""
+    j = new_job("mm", "Face groove Ø30–Ø40 x 4")
+    j.setup.blank = {"d_outer": 60.0, "d_inner": 0.0, "z_front": 0.0, "z_back": -50.0}
+    f = Feature(new_id("feat"), "groove", "Face groove", "face",
+                params={"z_face": 0.0, "depth": 4.0, "d_inner": 30.0, "d_outer": 40.0})
+    j.features.append(f)
+    t = ensure_tool(j, 7, "groove_face", nose_radius=0.2, width=3.0, description="3 mm face groover",
+                    extra={"first_cut_d": [34.0, 50.0]})
+    j.operations.append(Operation(new_id("op"), "groove", "Face groove", tool_id=t.id, feature_ids=[f.id],
+                                  params={"feed": 0.03, "rpm": 400, "peck": 1.0}))
+    return j
+
+
 if __name__ == "__main__":
     for name, job in [("journal-metric", journal()), ("sleeve-tube", sleeve(False)),
                       ("sleeve-solid", sleeve(True)), ("npt-half-inch", npt_thread()),
-                      ("two-start", two_start())]:
+                      ("two-start", two_start()), ("face-groove", face_groove())]:
         io.save(job, HERE / f"{name}.json")
         print("wrote", name)
