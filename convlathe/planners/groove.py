@@ -136,9 +136,12 @@ class Groove(Planner):
                                        f"{bl.w:.3f} blade.", feature_id=feat.id,
                                        actions=["choose a narrower blade"]))
             return res
-        if g.get("corners"):
-            res.findings.append(info(op, "CORNERS_LEFT", "Groove corner breaks are not cut by this "
-                                     "operation yet.", feature_id=feat.id))
+        corners = dict(g.get("corners") or {})
+        top_ch = float(corners.pop("top_chamfer", corners.pop("chamfer", 0.0)) or 0.0)
+        if corners:
+            res.findings.append(info(op, "CORNERS_LEFT", "Only top-edge chamfers are cut by the groove "
+                                     f"operation; {', '.join(sorted(corners))} left for another operation.",
+                                     feature_id=feat.id))
 
         lateral = bool(tool.lateral)
         want_finish = bool(p(op, "finish", lateral))
@@ -206,6 +209,34 @@ class Groove(Planner):
             mb.feed(zf_lo, u_fin, ffeed, Purpose.CUT)
             mb.feed(mid, u_fin, ffeed, Purpose.CUT)
             mb.rapid(mid, u_start + clr_r, Purpose.EXIT)
+        if top_ch > 1e-9:
+            # Edge preparation (Q17): 45 deg chamfers on both top edges, cut by
+            # the blade corner on that side. The groove is already open, so
+            # each chamfer is a short combined Z/X feed into air plus the edge.
+            k = bl.nr / math.sqrt(2.0)
+            flat = bl.w - 2 * bl.nr
+            cfeed = pf(op, "chamfer_feed", feed)
+            # front (+Z) edge: +Z corner nose, offset toward (-z, +u)
+            zf0, uf0 = z_hi + top_ch - k, u_top + k
+            zf1, uf1 = z_hi - k, u_top - top_ch + k
+            ref = (lambda zn: bl.ref_z(zn + bl.nr - bl.w))
+            mb.new_pass()
+            mb.rapid(ref(zf0), u_start + clr_r, Purpose.LINK)
+            mb.feed(ref(zf0), uf0, cfeed, Purpose.ENTRY)
+            mb.feed(ref(zf1), uf1, cfeed, Purpose.CUT)
+            mb.rapid(ref(zf1), u_start + clr_r, Purpose.EXIT)
+            # back (-Z) edge: -Z corner nose, offset toward (+z, +u)
+            zb0, ub0 = z_lo - top_ch + k, u_top + k
+            zb1, ub1 = z_lo + k, u_top - top_ch + k
+            refb = (lambda zn: bl.ref_z(zn - bl.nr))
+            mb.new_pass()
+            mb.rapid(refb(zb0), u_start + clr_r, Purpose.LINK)
+            mb.feed(refb(zb0), ub0, cfeed, Purpose.ENTRY)
+            mb.feed(refb(zb1), ub1, cfeed, Purpose.CUT)
+            mb.rapid(refb(zb1), u_start + clr_r, Purpose.EXIT)
+            if not lateral:
+                res.findings.append(info(op, "CHAMFER_LATERAL", f"T{tool.number} cuts the {top_ch:g} mm edge "
+                                         "chamfers with a light combined move; check the blade allows it."))
         res.stats.update({"plunges": len(order), "strategy": strategy, "z_lo": z_lo, "z_hi": z_hi,
                           "leave_wall": lw, "leave_floor": lf, "finish": want_finish})
         return finish_result(res, mb)
