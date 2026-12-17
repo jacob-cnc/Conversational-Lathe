@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q18.** Further threading decisions, Q19–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q19.** Further threading decisions, Q20–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -45,6 +45,7 @@ flowchart TD
 | Q16 | What threading belongs in the first release? | Inch and metric threads, ACME, metric trapezoidal, tapered NPT, multiple starts and simple user-defined parameters. |
 | Q17 | Which grooves and cutoff operations are in scope? | External, internal and face grooving, undercuts and reliefs, and parting. Use simple dimensional entry or a selected profile. |
 | Q18 | How does the operator preview and verify work? | One 2D viewport, selectable scopes, interactive inspection and independent comparison of planned and posted motion. |
+| Q19 | What survives an edit? | Recalculate affected results, preserve manual edits and stable references, and provide grouped undo, bulk editing and change comparison. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -332,9 +333,25 @@ Allow direct dimensional entry or selection of existing geometry. Provide rectan
 12. Estimate time by program, operation and pass. Separate cutting, positioning, dwell and tool changes. Show configurable operator intervention estimates apart from calculated motion time.
 13. Keep interactive toolpath preview available without full material simulation or program generation.
 
-### Q19 · What survives an edit?
+### Editing and regeneration
 
-Keep permanent IDs. Recompute from the first changed input until material, pose, modes and dependencies converge again. Separate approval validity from file freshness. A spelling edit changes bytes but should not reopen a geometric exception. A changed holder invalidates the affected clearance assessment even when output coordinates are identical.
+**Q19 · Agreed.**
+
+1. Track dependencies between geometry, tools, operations, setup, material and generated results. Recompute affected work until downstream inputs, including material, pose and modes, match again.
+2. Support Automatic, Manual and Hybrid. Default to Hybrid with immediate geometry feedback, background path updates where practical and expensive simulation and verification on demand. Manual mode marks stale results immediately.
+3. Allow continued editing during expensive calculations. Bind results to the revision and inputs they used. Discard obsolete completions.
+4. Show operation status separately from material simulation and posted verification. Distinguish current, incomplete, outdated, calculating, warning, review required, failed and suppressed conditions. A current path may still be unsimulated.
+5. Preserve applicable manual edits, including waypoints, entry and exit choices, feed overrides, detached Quick Moves, independent geometry and verbatim custom blocks. Retain Q10 acknowledgments while their relevant inputs remain unchanged.
+6. Flag incompatible overrides for explicit resolution. Offer repair, reassignment, reset to automatic or retention in an unresolved draft. Never silently discard an override.
+7. Provide project-wide undo and redo. Group related edits, imports, bulk actions and generated supporting features into single transactions.
+8. Keep the initial undo history session-based. Maintain persistent file recovery and saved revisions independently.
+9. Filter bulk edits by field compatibility. Preview resulting values and skipped operations before applying. Support replacement, percentages, addition, subtraction, tool reassignment, copying compatible settings and restoring inherited defaults.
+10. Offer optional graphical overlays and numerical comparison of previous and regenerated paths, including passes, distances, time, cutting depth and findings. This comparison may arrive in a later phase.
+11. Use stable identifiers for geometry, operations and editable elements. Preserve identity on reorder and retain references through splits when unambiguous. Expose ambiguous bindings for review.
+
+**Review cases.**
+
+Separate approval validity from file freshness. A spelling edit in an emitted comment changes bytes but should not reopen a geometric exception. A changed holder invalidates the affected clearance assessment even when output coordinates are identical.
 
 ### Q20 · How do we keep a review from becoming a wall of dialogs?
 

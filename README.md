@@ -13,7 +13,7 @@ A proposed conversational turning application for the Industry ZX LinuxCNC lathe
 | [Six shop trials on paper](docs/shop-trials.md) | Follow edits through a journal, sleeve, blind bore, thread, face groove, cutoff and machine change. |
 | [Source review and reuse recommendations](docs/source-review.md) | Inspect pinned source evidence, candidate boundaries and reasons to decline a dependency. |
 
-## Owner decisions · Q1–Q15, initial Q16 scope and Q17–Q18
+## Owner decisions · Q1–Q15, initial Q16 scope and Q17–Q19
 
 Cover comprehensive two-axis turning. Start with geometry, with a direct dimensional shortcut for simple work. Allow operations to share all, some or none of a profile. Require only the stock facts the chosen cut needs and enough target information to generate machine-specific LinuxCNC programs.
 
@@ -42,6 +42,8 @@ Start with [simple threading](docs/decisions.md#thread-definition) for inch and 
 Support external, internal and face grooving, undercuts and reliefs, and parting. Define a rectangular or trapezoidal groove with optional corner breaks, or select an arbitrary profile. Default to finished-face positioning and a mandatory stop after complete separation. See the [approved grooving and parting strategies](docs/decisions.md#grooving-and-parting).
 
 Use one 2D viewport for [geometry, paths, removal and verification](docs/decisions.md#preview-and-verification). Offer lightweight preview while editing and compare the plan with replay of the posted file. Defer the optional revolved 3D view.
+
+Use [hybrid regeneration](docs/decisions.md#editing-and-regeneration) by default. Keep geometry responsive, recalculate affected work in the background and preserve manual edits. Track toolpath, simulation and verification status separately.
 
 ## Working recommendation
 
