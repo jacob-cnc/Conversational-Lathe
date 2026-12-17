@@ -68,6 +68,7 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
     current_tool: Optional[ProjectTool] = None
     first_setup_done = False
     out: List[Move] = []
+    prev_op_id: Optional[str] = None
 
     for op in job.operations:
         if not op.enabled:
@@ -107,7 +108,10 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
         if tool is not None and (current_tool is None or tool.number != current_tool.number):
             if motion:
                 if current_tool is not None:
-                    local += _transfer(pos, park, pos_internal, False, section, profile, Purpose.TOOL_CHANGE)
+                    park_moves = _transfer(pos, park, pos_internal, False, section, profile, Purpose.TOOL_CHANGE)
+                    for pm in park_moves:      # the park belongs to the outgoing tool's operation
+                        pm.op_id = prev_op_id
+                    local += park_moves
                     pos, pos_internal = park, False
                     plan.tool_changes += 1
                     local.append(Move(MoveKind.EVENT, purpose=Purpose.TOOL_CHANGE,
@@ -143,6 +147,8 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None) -
                 plan.findings.append(Finding("MATERIAL_UPDATE", Severity.WARNING, repr(exc), op_id=op.id))
         out += local
         plan.ops.append(res)
+        if motion:
+            prev_op_id = op.id
 
     if out:
         out += _transfer(pos, park, pos_internal, False, section, profile, Purpose.PARK)

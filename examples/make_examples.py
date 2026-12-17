@@ -33,7 +33,7 @@ def sleeve(solid: bool):
     if solid:
         t4 = ensure_tool(j, 4, "drill", nose_radius=0.0, description="Ø16 drill", diameter=16.0, point_angle=118.0)
         ops.append(Operation(new_id("op"), "drill", "Drill Ø16", tool_id=t4.id,
-                             params={"diameter": 16.0, "z_start": 2.0, "depth": 35.0, "peck": 6.0,
+                             params={"diameter": 16.0, "z_start": 2.0, "depth": 40.0, "peck": 6.0,
                                      "retract": "full", "feed": 0.08, "rpm": 400, "native": False}))
     ops += [
         Operation(new_id("op"), "rough_turn", "Rough OD", tool_id=t1.id, feature_ids=[od.id],

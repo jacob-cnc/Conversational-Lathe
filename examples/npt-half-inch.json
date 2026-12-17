@@ -10,9 +10,6 @@
   "machine": "industry-zx",
   "revision": 0,
   "setup": {
-    "start_pose": null,
-    "held_side": "chuck",
-    "blank": null,
     "stock": [
       {
         "id": "s1",
@@ -23,60 +20,63 @@
         "d_min": 0.0
       }
     ],
-    "park": null,
-    "work_offset": "G54"
+    "start_pose": null,
+    "work_offset": "G54",
+    "blank": null,
+    "held_side": "chuck",
+    "park": null
   },
   "features": [
     {
+      "id": "feat_c12807e037",
+      "provenance": null,
+      "kind": "thread",
+      "name": "1/2 NPT",
+      "side": "od",
       "params": {
         "designation": "1/2 NPT",
         "z_front": 0.0,
         "z_back": -19.049999999999997
-      },
-      "name": "1/2 NPT",
-      "side": "od",
-      "kind": "thread",
-      "provenance": null,
-      "id": "feat_fbfbf2ff8d"
+      }
     }
   ],
   "tools": [
     {
+      "point_angle": null,
+      "orientation": null,
+      "diameter": null,
+      "id": "tool_9c686a5219",
+      "kind": "thread_od",
+      "hand": "right",
       "back_angle": null,
       "insert": "16ER",
-      "hand": "right",
-      "reach": null,
-      "kind": "thread_od",
-      "diameter": null,
+      "description": "60\u00b0 threading",
       "min_bore": null,
       "lateral": false,
-      "profile": null,
-      "width": null,
-      "orientation": null,
       "number": 6,
-      "point_angle": null,
-      "front_angle": null,
-      "description": "60\u00b0 threading",
       "nose_radius": 0.05,
+      "width": null,
       "source": "project",
-      "id": "tool_14117576e5"
+      "profile": null,
+      "front_angle": null,
+      "reach": null
     }
   ],
   "operations": [
     {
+      "tool_id": "tool_9c686a5219",
       "feature_ids": [
-        "feat_fbfbf2ff8d"
+        "feat_c12807e037"
       ],
-      "type": "thread",
       "name": "Thread 1/2 NPT",
-      "enabled": true,
       "overrides": {},
-      "tool_id": "tool_14117576e5",
       "params": {
         "rpm": 250,
         "spring_passes": 1
       },
-      "id": "op_6310c5b41a"
+      "id": "op_727504524a",
+      "type": "thread",
+      "enabled": true
     }
   ],
   "acknowledged": [],
