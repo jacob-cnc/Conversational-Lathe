@@ -79,3 +79,37 @@ Assumptions made in the W2 PR so work could continue. Each is easy to change.
   nor tool offsets. Agree?
 * **W2-Q6 Tool change event key.** `check_plan` reads the T number from
   `event["tool"]` or `event["number"]`; the job planner should pick one.
+## W3 · Post, replay, tools, review
+
+**L-W3.1 · Control-comp reference profile.** For `comp="control"` spans the
+post offsets the nose-centre path back toward the part by the nose radius,
+picks G41/G42 from the path tangent against the tool tip direction, puts
+G41/G42 on the span's first (lead) move and G40 on the first motion after.
+Rounding arcs that collapse (convex part corners) emit nothing and map to the
+next line. The span's first move must be a line; otherwise the post falls
+back to computer comp with a WARNING. Accept, or should planners emit the
+reference profile directly?
+
+**L-W3.2 · Tool-table check after every load.** The post repeats the Industry
+`#5400/#5410/#5413` o-if check (D compared at 0.00005 in, in program units)
+with a pausing M0 on mismatch. Is `#5410` reported in program units on
+2.9.x when G21 output runs on an inch machine config? Industry assumed yes.
+
+**L-W3.3 · First-tool setup stop.** `first_tool` posts `(MSG, Setup: load Tn
+..., confirm stock and datum)` + `M0` before `Tn M6 G43`. Industry posts no
+stop before the first tool. Keep the stop?
+
+**L-W3.4 · Axial drilling plane.** LinuxCNC G81/G83 drill along the plane
+normal, so the post wraps drilling cycles in `G17 ... G80 G18`. Industry has
+no native drilling to compare. Confirm on the target (P1d) before qualifying.
+
+**L-W3.5 · Groove/part corner.** Following W2, blades reference the -Z
+corner; the post shifts them by `tool.tip_dir()`, which is -Z only when
+`hand == "right"`. Should the post force the -Z corner for groove/part
+tools regardless of `hand`?
+
+**L-W3.6 · Replay scope.** The replay skips o-if bodies (recorded as notes),
+records G76/G83 as single cycle moves (expansion compared against
+`Move.expand` is not done yet) and approximates the comp corner rule for
+arcs by tangents. Enough for P2 review, with native LinuxCNC replay
+(`rs274`) as the separate P6 check?

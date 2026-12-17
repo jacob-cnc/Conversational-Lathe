@@ -24,3 +24,8 @@ class PostResult:
     digest: str = ""
     job_revision: int = 0
     findings: list = field(default_factory=list)
+
+
+def post(plan, job, profile, units=None) -> PostResult:
+    from .linuxcnc import post as _post
+    return _post(plan, job, profile, units)
