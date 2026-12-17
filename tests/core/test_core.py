@@ -78,3 +78,21 @@ def test_tc4_tested_combinations_do_not_cross():
     assert not prof.qualified("g76", {"units": "in", "side": "id"})
     assert not prof.qualified("g76")                                    # no combination: never
     assert not prof.qualified("g76", {"units": "in", "side": "od", "starts": 2})   # untested key
+
+
+def test_pk2_evidence_environment_is_sanitized():
+    import copy
+    import getpass
+    from convlathe import qualification as q
+    from convlathe.profiles import INDUSTRY_ZX
+    rec = q.new_record("g81", "verified", copy.deepcopy(INDUSTRY_ZX))
+    env = rec["environment"]
+    assert env["python"] and "package_dir" not in env and "python_executable" not in env
+    text = repr(env)
+    assert "/home/" not in text and "\\\\Users\\\\" not in text
+    try:
+        user = getpass.getuser()
+    except Exception:
+        user = None
+    if user and len(user) > 3:
+        assert user not in text

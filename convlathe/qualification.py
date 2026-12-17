@@ -110,6 +110,13 @@ def in_scope(rec: dict, **combo) -> bool:
 def new_record(capability: str, level: str, profile, **fields) -> dict:
     rec = {"capability": capability, "level": level,
            "profile_digest": profile_digest(profile), "code_digest": code_digest(capability)}
+    if "environment" not in fields:
+        # PK2: sanitized doctor inventory, diagnostic only (not an invalidation key)
+        try:
+            from .environment import sanitized_inventory
+            rec["environment"] = sanitized_inventory()
+        except Exception as exc:          # pragma: no cover - never block a record on this
+            rec["environment"] = {"error": str(exc)}
     rec.update(fields)
     return rec
 

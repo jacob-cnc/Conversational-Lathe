@@ -85,6 +85,27 @@ def inventory() -> Dict[str, object]:
     return inv
 
 
+# PK2: what goes into shared evidence. Paths, usernames and host details stay
+# out; only versions that describe the runtime are kept.
+_SHAREABLE = ("convlathe", "schema", "source_revision", "python", "virtualenv", "os_release",
+              "pyqt5", "qt", "linuxcnc")
+
+
+def sanitized_inventory(inv: Optional[Dict[str, object]] = None) -> Dict[str, object]:
+    """Doctor inventory for evidence records: no personal paths, usernames or
+    host names. Diagnostic only; invalidation keys are the profile and code
+    digests (qualification.py), not this block."""
+    inv = inventory() if inv is None else inv
+    out: Dict[str, object] = {}
+    for k in _SHAREABLE:
+        if k in inv:
+            v = inv[k]
+            out[k] = v if not isinstance(v, str) or ("/" not in v and "\\" not in v) else "<path omitted>"
+    plat = str(inv.get("platform") or "")
+    out["platform"] = plat.split("-")[0] if plat else None     # OS family only, no host details
+    return out
+
+
 def problems(inv: Dict[str, object], need_gui: bool = True) -> List[str]:
     """Blocking problems for this install (empty list = usable)."""
     out = []
