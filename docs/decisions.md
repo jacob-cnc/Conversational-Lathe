@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q19.** Further threading decisions, Q20–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q20.** Further threading decisions, Q21–Q24 and implementation details remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -46,6 +46,7 @@ flowchart TD
 | Q17 | Which grooves and cutoff operations are in scope? | External, internal and face grooving, undercuts and reliefs, and parting. Use simple dimensional entry or a selected profile. |
 | Q18 | How does the operator preview and verify work? | One 2D viewport, selectable scopes, interactive inspection and independent comparison of planned and posted motion. |
 | Q19 | What survives an edit? | Recalculate affected results, preserve manual edits and stable references, and provide grouped undo, bulk editing and change comparison. |
+| Q20 | How does the operator review findings? | Continuous inline feedback, grouped review, contextual fixes, scoped acknowledgments and explicit coverage. Always allow draft saves. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -353,9 +354,26 @@ Allow direct dimensional entry or selection of existing geometry. Provide rectan
 
 Separate approval validity from file freshness. A spelling edit in an emitted comment changes bytes but should not reopen a geometric exception. A changed holder invalidates the affected clearance assessment even when output coordinates are identical.
 
-### Q20 · How do we keep a review from becoming a wall of dialogs?
+### Validation and operator review
 
-Show one expandable list by operation. Group repeated consequences under the initiating problem. Selecting “pilot removed” should reveal the bore, withdrawal and cutoff affected. Preserve the user's edit as a draft. Offer a single undo. Keep separate states for incomplete, unchecked, accepted deviation and blocked. Do not use a single green indicator for partially modeled work.
+**Q20 · Agreed.** Apply the four Q10 levels consistently throughout the workflow.
+
+1. Validate continuously and nonintrusively as inputs, geometry, paths, stock and posted results become available.
+2. Provide one collapsible review panel with counts by severity and navigation between findings.
+3. Show findings inline at the relevant parameter fields and operations.
+4. Navigate directly to affected geometry, tool pose, movement and posted line when available.
+5. Offer contextual repairs such as editing the parameter, changing the tool or assigning cleanup.
+6. Group related consequences under their shared cause. Keep each affected operation inspectable.
+7. Allow acknowledgment of one eligible finding, related eligible findings within an operation or an explicitly selected set. Show the scope before acceptance. Never include hard refusals or provide unrestricted blanket acceptance.
+8. Persist the finding, relevant inputs, timestamp and optional note in the project. Reopen only affected decisions when those inputs change. Reassess imported operations without carrying over approvals.
+9. Show coverage by check. Distinguish completed checks, unavailable input, pending replay and accepted deviations. Never treat unchecked areas as verified.
+10. Generate without a mandatory review dialog when no decision remains. Show warnings without interrupting. Recalculate stale results first, focus review on required acknowledgments and block affected generation on hard refusals.
+11. Make advisory thresholds, clearance preferences, warning display, panel behavior, playback pauses and informational visibility configurable within Q10 limits. Preferences cannot disable fundamental geometry or controller compatibility checks.
+12. Always permit saving an incomplete or unresolved project independently of generation.
+
+**Review case.** Suppress a pilot drill. Show the missing opening once, with affected boring, withdrawal and cutoff operations beneath it. Offer to restore the drill, define an existing opening or inspect affected operations. Preserve the edit as an undoable draft.
+
+### Remaining delivery proposals
 
 | ID | Question | Proposed answer | Alternative trigger |
 |---|---|---|---|
