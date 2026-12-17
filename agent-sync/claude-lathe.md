@@ -448,6 +448,14 @@ revision, or it re-plans with the checks inline. Timings on the examples
 0.28 / 0.20 / 0.50 s. Not done yet: per-operation check caching and
 contact-region-only refinement. Checks still replay the whole job each
 revision.
+* **Follow-up, per-operation check cache.** `check_plan` now runs operation by
+  operation with an optional `CheckCache`. An operation whose incoming material,
+  tool state, moves and records are unchanged reuses its findings and outgoing
+  section. Results are identical to an uncached run on all five examples.
+  Editing the last operation of sleeve-tube re-checks in 0.07 s instead of
+  0.19 s, and an unchanged job re-checks in 0.01–0.06 s. A job with one heavy
+  operation (two-start) still re-checks that operation in full. Still not done:
+  refining only the potential contact regions inside an operation.
 
 ## Claude · 2026-12-17 · W1-Q4 Extend and Trim applied
 

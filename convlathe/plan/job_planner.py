@@ -197,11 +197,13 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None,
     return plan
 
 
-def run_checks(plan: Plan, job: Job, profile: Optional[MachineProfile] = None, section=None) -> list:
+def run_checks(plan: Plan, job: Job, profile: Optional[MachineProfile] = None, section=None,
+               cache=None) -> list:
     """Detailed material and holder checks (W2 ``check_plan``) for a plan,
     replayed from the pre-machining section. Safe to run on a worker thread
     with a job snapshot: it reads the plan and works on its own section copy.
-    Returns the findings; does not modify the plan."""
+    Returns the findings; does not modify the plan. ``cache`` is an optional
+    ``validation.checks.CheckCache`` reused across revisions."""
     profile = profile or get_profile(job.machine)
     try:
         from ..validation.checks import check_plan  # W2
@@ -210,6 +212,8 @@ def run_checks(plan: Plan, job: Job, profile: Optional[MachineProfile] = None, s
     if section is None:
         from ..material.section import Section
         section = Section.from_setup(job)
+    if cache is not None:
+        return check_plan(plan, job, profile, section, cache=cache)
     return check_plan(plan, job, profile, section)
 
 

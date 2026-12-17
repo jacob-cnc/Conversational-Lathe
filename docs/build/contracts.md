@@ -139,3 +139,10 @@ workstream's branch.
 * Output gate: a plan with `checks_pending` must have `run_checks` completed
   before posting. The desktop posts from a plan whose background checks
   finished for the current revision, and otherwise plans with checks inline.
+* `validation.checks.CheckCache` is the per-operation check memo. Use it as
+  `check_plan(..., cache=cache)` or `run_checks(..., cache=cache)`. Each entry
+  is keyed by the incoming material digest, tool position, active and
+  reported tools, the operation's moves, its record and features, all tool
+  records, the machine limits and the face Z. A hit restores the outgoing
+  state and replays the recorded findings, so findings are identical with or
+  without the cache. The Regenerator keeps one cache across revisions.
