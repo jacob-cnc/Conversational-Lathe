@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
-**Owner decisions cover Q1–Q5.** Implementation details and Q6–Q24 remain proposals. Several branches can coexist for different jobs. The diagram shows decision dependencies, not the order of machine movements.
+**Owner decisions cover Q1–Q6.** Implementation details and Q7–Q24 remain proposals. Simple moves and custom blocks are a priority for lightweight programming. The diagram shows decision dependencies, not the order of machine movements.
 
 ```mermaid
 flowchart TD
@@ -32,6 +32,7 @@ flowchart TD
 | Q3 | How much machine information is required? | Enough to generate machine-specific LinuxCNC programs. This decision concerns controller output. Application packaging is separate. |
 | Q4 | How much geometry can operations share? | Any amount, from a complete profile through selected portions to entirely independent geometry. |
 | Q5 | How much stock must be entered? | The bare minimum required for the chosen work. |
+| Q6 | Where can material conditions come from? | Support operator input, earlier operations and simulated remaining material. Show the source and allow overrides. |
 
 ### Proposed consequences for Q1–Q4
 
@@ -62,13 +63,32 @@ When a required transfer or entry is unresolved, identify the specific missing d
 
 ### Q6 · Who supplies a required opening or relief?
 
-Prefer a declared setup fact or an identified preceding cut. Record extent, source and uncertainty for each. Re-evaluate the affected consumers on suppression or reorder. A measured pre-bore can replace a drill dependency only by reconciling the starting section. Never let two contradictory blanks silently coexist.
+**Agreed.** Support all three sources. A bore can stand alone. When earlier work supplies a usable value, offer to inherit it and show where it came from.
+
+| Source | Example | After an upstream edit |
+|---|---|---|
+| Operator-defined | Measured pilot diameter and usable depth | Preserve independently entered values and flag discrepancies. |
+| Operation-derived | Full-diameter depth calculated from an earlier drill operation | Recalculate linked values and identify affected cuts. Show a missing source if the drill is suppressed or moved too late. |
+| Simulation-derived | Remaining opening after several cuts overlap | Recompute the affected section before relying on it. Mark stale or incomplete results. |
+
+Allow an explicit override of an inherited value. Show the disagreement if the independent value conflicts with the calculated condition. Distinguish the intended result of an operation from the material the simulation predicts remains. Q7 determines when that prediction can drive motion.
 
 ### Q7 · Which material representation deserves authority?
 
 Start with the existing planar sweep as a candidate, bounded by physical error and independent examples. Keep analytic design edges separate. Preserve multiple bands, disconnected pieces and unknown regions. A display cache can be coarser. If speed is inadequate, trial interval sections with exact boundary events and refinement. If neither can prove the local clearance, preserve explicit passes or report the unresolved route. No stock-dependent skipping based on a picture.
 
 **Downstream cost.** Q7 determines whether Q11 can omit air passes and Q17 can infer separation. It does not prevent a form-only preview. For interrupted work, threads or angular features limit the section claim or revisit the representation.
+
+### How should quick moves and custom blocks affect Q7?
+
+**Proposed for Q14 and Q22.** Offer two inline entries alongside the normal operations. Both belong in the ordered job. Neither requires drawing a complete feature.
+
+* **Quick Move** — Enter a rapid, feed line or arc directly in X/Z. Show the incoming position and active tool, feed and compensation. Allow a connected sequence. Use the same planner, preview and checks as other operations. Only a modeled cutting move can establish removal. A rapid remains a clearance check.
+* **Custom Block** — Keep named, editable G-code verbatim. Allow independent reusable templates with declared units. Flag mismatches on import or unit change. Preserve sequence by default. Interpret the actual block in context and report what is known about the outgoing modes, pose and material.
+
+**Test case.** Insert a short cleanup before boring. Compare an inline feed move with an equivalent fully interpreted block. Both should yield the same predicted section given the same tool and incoming state. Replace the block with an unresolved macro. Keep editing available, identify the first affected bore and withhold any dependent clearance or stock-skipping claim. A comment alone should invalidate neither.
+
+See the mill's [event model](https://github.com/jacob-cnc/Conversational-Mill/blob/e751f98775e7b502d20f2ece8071810449340e06/docs/architecture.md) and [block and preview rules](https://github.com/jacob-cnc/Conversational-Mill/blob/e751f98775e7b502d20f2ece8071810449340e06/docs/postprocessor.md).
 
 ## Tool and setup branch
 
