@@ -1,6 +1,6 @@
 # Owner decision record | Conversational Lathe 0.1
 
-[Overview](../README.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
+[Overview](../README.md) · [Specification](architecture.md) · [Research](source-review.md) · [Shop trials](shop-trials.md)
 
 **Owner decisions cover Q1–Q15, the revised initial Q16 scope and Q17–Q24.** The revised Q16 scope supersedes the earlier threading studies. Proposed refinements, examples and test cases are identified separately. The diagram shows decision dependencies, not the order of machine movements.
 
@@ -315,7 +315,7 @@ Allow direct dimensional entry or selection of existing geometry. Provide rectan
 
 | ID | Question | Proposed answer | Consequence |
 |---|---|---|---|
-| Q16 | What qualifies threading? | Treat synchronization, feed per revolution and CSS as separate capabilities. Compare G76 with explicit synchronized passes where appropriate. Preserve lead, hand, entry, exit and relief. | Missing sync leaves a draft. A speed signal alone cannot qualify threading. CSS additionally needs a verified center and setup-bound speed limit. See [LinuxCNC modes](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html). |
+| After Q16 | What qualifies threading? | Treat synchronization, feed per revolution and CSS as separate capabilities. Compare G76 with explicit synchronized passes where appropriate. Preserve lead, hand, entry, exit and relief. | Missing sync leaves a draft. A speed signal alone cannot qualify threading. CSS additionally needs a verified center and setup-bound speed limit. See [LinuxCNC modes](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html). |
 | After Q17 | What permits work after the separation stop? | Require operator review of the held remainder before continuing. | A flip creates a new setup with confirmed grip and datum. |
 
 ## Review and delivery branches
