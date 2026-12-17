@@ -184,11 +184,11 @@ class _Writer:
             q = _tool_q(tool, self.profile)
             dia = 2.0 * tool.nose_radius / self.u.to_mm
             tol = TOOL_CHECK_DIA_TOL_MM / self.u.to_mm
-            self.emit(f"; --- tool check: program generated for T{number} D{dia:.6f} Q{q} ---")
+            self.emit(f"; --- advisory tool check: program generated for T{number} D{dia:.6f} Q{q} ---")
             self.emit(f"{o} if [[#5400 NE {number}] OR [ABS[#5410 - {dia:.6f}] GT {tol:.6f}] OR [#5413 NE {q}]]")
             self.emit(f"  (DEBUG, TOOL MISMATCH: program expects T{number} D{dia:.4f} Q{q} - "
-                      f"LinuxCNC has T#5400 D#5410 Q#5413. Fix the tool table or Resume.)")
-            self.emit("  M0")
+                      f"LinuxCNC has T#5400 D#5410 Q#5413. Advisory only.)")
+            # J3/C6: geometry discrepancies are advisory; never pause or gate start/restart.
             self.emit(f"{o} endif")
         self.tool, self.tool_no = tool, number
 
