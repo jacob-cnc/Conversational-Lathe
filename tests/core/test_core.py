@@ -29,3 +29,19 @@ def test_fillet_and_offset():
 
 def test_npt_k():
     assert abs(path_k(1 / 14, 1.0, 1 / 32) - 0.07146344) < 1e-8
+
+
+def test_q_is_the_one_orientation_source():
+    """L3/L-W3.5: tip vector from Q (LinuxCNC interp_queue.cc), blade reference resolved once."""
+    from convlathe.model.document import ProjectTool
+    from convlathe.tools.orientation import Q_TIP
+    t = ProjectTool(id="t", number=1, kind="turn_od", hand="right", nose_radius=0.4)
+    assert t.q() == 2 and t.tip_dir() == (-1.0, -1.0)
+    t.orientation = 3          # stored Q wins over hand
+    assert t.tip_dir() == Q_TIP[3]
+    b = ProjectTool(id="b", number=2, kind="part", width=3.0, nose_radius=0.1)
+    assert b.blade_ref() == "back" and b.q() == 2
+    b.extra["ref_corner"] = "center"
+    assert b.q() == 6 and b.tip_dir() == (0.0, -1.0)
+    b.orientation = 1          # stored Q decides the measured edge
+    assert b.blade_ref() == "front"

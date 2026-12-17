@@ -78,10 +78,7 @@ def _ascii(text: str) -> str:
 
 
 def _tool_q(tool: ProjectTool, profile) -> int:
-    if tool.orientation is not None:
-        return int(tool.orientation)
-    om = profile.orientation_map
-    return int(om.get(f"{tool.kind}:{tool.hand}", om.get(tool.kind, 9)))
+    return tool.q()          # one shared mapping (tools.orientation, L3)
 
 
 def _tip_vec(tool: Optional[ProjectTool], profile) -> Tuple[float, float]:

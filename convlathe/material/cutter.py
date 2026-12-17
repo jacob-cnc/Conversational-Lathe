@@ -75,7 +75,9 @@ def cutter_for(tool) -> Cutter:
         return Cutter([Component("nose", True, radius=DEFAULT_NR)], kind="unknown")
     nr = max(float(getattr(tool, "nose_radius", 0.0) or 0.0), 1e-3)
     kind = getattr(tool, "kind", "turn_od") or "turn_od"
-    extra = getattr(tool, "extra", {}) or {}
+    extra = dict(getattr(tool, "extra", {}) or {})
+    if hasattr(tool, "blade_ref"):
+        extra["_blade_ref"] = tool.blade_ref()   # resolved once from Q / reference (L-W3.5)
     internal = bool(getattr(tool, "internal", False))
     sgn = -1.0 if internal else 1.0       # outward (OD) or inward (ID)
     L = float(extra.get("edge_length", DEFAULT_EDGE))
@@ -114,7 +116,8 @@ def cutter_for(tool) -> Cutter:
     if kind in ("groove_od", "groove_id", "part") and width:
         w = max(float(width), 2 * nr)
         span = w - 2 * nr
-        z_off = 0.0 if extra.get("ref_corner", "back") == "back" else -span
+        ref = extra.get("_blade_ref") or extra.get("ref_corner", "back")
+        z_off = {"back": 0.0, "front": -span, "center": -span / 2.0}.get(ref, 0.0)
         a, b = z_off, z_off + span
         comps.append(Component("nose", True, radius=nr, center=(a, 0.0)))
         if span > 1e-9:
@@ -144,7 +147,9 @@ def _end_edge(tool, nr, L, sgn, extra) -> Component:
     clears the slab between radial (X) roughing layers (W1-Q1)."""
     E = float(extra.get("end_edge", DEFAULT_END_EDGE))
     ang = math.radians(float(extra.get("end_angle", DEFAULT_END_ANGLE)))
-    trail = 1.0 if (getattr(tool, "hand", "right") or "right") == "right" else -1.0
+    # the edge trails opposite the tip's Z sign, from Q (L3: no hand logic)
+    tz = tool.tip_dir()[0] if hasattr(tool, "tip_dir") else -1.0
+    trail = -1.0 if tz > 0 else 1.0
     rise = E * math.tan(ang)
     pts = [(0.0, -nr), (E, -nr + rise), (E, L), (0.0, L)]
     return Component("edge", True, poly=[(trail * z, sgn * r) for z, r in pts])

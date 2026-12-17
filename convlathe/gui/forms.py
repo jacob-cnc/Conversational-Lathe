@@ -482,7 +482,10 @@ class ContextForm(QScrollArea):
                     raise ValueError(f"T{value} is already used")
                 if key == "number" and value is None:
                     return
-                setattr(tool, key, value if key not in ("lateral",) else bool(value))
+                if key in ("ref_corner",):
+                    tool.extra[key] = value          # stored with the tool's extras
+                else:
+                    setattr(tool, key, value if key not in ("lateral",) else bool(value))
             try:
                 self.doc.edit(f"Tool {key}", fn)
             except ValueError as exc:

@@ -85,10 +85,9 @@ class Feature:
 class ProjectTool:
     """Intended cutting geometry under a direct T number (Q8, J3).
 
-    No measured offsets or wear, ever. ``tip`` is the imaginary-tip direction
-    in (z, r) signs relative to the nose centre, e.g. (-1, -1) for an OD tool
-    cutting toward the chuck; ``orientation`` is the LinuxCNC Q code the
-    profile maps it to.
+    No measured offsets or wear, ever. ``orientation`` is the stored LinuxCNC
+    Q (L3); when unset, ``q()`` suggests one from kind, hand and blade
+    reference. ``tip_dir()`` is always derived from Q (tools.orientation).
     """
 
     id: str
@@ -119,17 +118,31 @@ class ProjectTool:
     def internal(self) -> bool:
         return self.kind in ("bore", "groove_id", "thread_id")
 
+    def blade_ref(self) -> str:
+        """Measured blade edge, resolved once (W2-Q2, L-W3.5): a stored Q
+        decides it; otherwise ``extra["ref_corner"]`` (back = -Z default,
+        front = +Z, center)."""
+        from ..tools.orientation import blade_ref_from_q
+        if self.orientation is not None:
+            ref = blade_ref_from_q(int(self.orientation))
+            if ref:
+                return ref
+        ref = str((self.extra or {}).get("ref_corner", "back")).lower()
+        return ref if ref in ("back", "front", "center") else "back"
+
+    def q(self) -> int:
+        """LinuxCNC orientation: the stored Q, else the suggestion (L3)."""
+        from ..tools.orientation import BLADE_KINDS, suggest_q
+        if self.orientation is not None:
+            return int(self.orientation)
+        return suggest_q(self.kind, self.hand,
+                         self.blade_ref() if self.kind in BLADE_KINDS else None)
+
     def tip_dir(self) -> tuple:
-        """Imaginary-tip direction relative to the nose centre in (z, r) signs."""
-        dr = 1.0 if self.internal else -1.0
-        if self.kind in ("groove_od", "groove_id", "part"):
-            # blades reference a corner, not a hand (W2-Q2, L-W3.5)
-            front = (self.extra or {}).get("ref_corner", "back") == "front"
-            return (1.0 if front else -1.0, dr)
-        if self.kind == "groove_face":
-            return (-1.0, -1.0)      # inner corner, at the plunge end
-        dz = -1.0 if self.hand == "right" else 1.0
-        return (dz, dr)
+        """Imaginary-tip direction relative to the nose centre in (z, r)
+        signs, derived from Q through the one shared mapping (L3)."""
+        from ..tools.orientation import tip_vector
+        return tip_vector(self.q())
 
     def to_dict(self) -> dict:
         d = {k: copy.deepcopy(getattr(self, k)) for k in self.KNOWN}

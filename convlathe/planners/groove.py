@@ -29,13 +29,18 @@ class Blade:
     def __init__(self, tool):
         self.nr = max(float(tool.nose_radius or 0.0), 0.0)
         self.w = float(tool.width or 0.0)
-        self.front = (tool.extra or {}).get("ref_corner", "back") == "front"
+        self.ref = tool.blade_ref() if hasattr(tool, "blade_ref") else "back"
+        self.front = self.ref == "front"
 
     def ref_z(self, z_lo: float) -> float:
-        """Nose-centre z that puts the blade's -Z side at ``z_lo``."""
+        """Reference z that puts the blade's -Z side at ``z_lo``."""
+        if self.ref == "center":
+            return z_lo + self.w / 2.0
         return z_lo + self.w - self.nr if self.front else z_lo + self.nr
 
     def lo_of(self, zc: float) -> float:
+        if self.ref == "center":
+            return zc - self.w / 2.0
         return zc - self.w + self.nr if self.front else zc - self.nr
 
     @property
