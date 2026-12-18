@@ -32,6 +32,7 @@ from ..plan.moves import OpResult, Purpose
 from ._common import (NEG, Frame, HeightField, MoveBuilder, clearances, finish_result, info, pf,
                       profile_u, refuse, simplify, spindle_for, stock_u_fn, tool_for, warn)
 from .base import Planner, register
+from .reach import edge_floor, lifted_runs, limited_finding
 
 
 @register("rough_contour", "Rough contour-parallel")
@@ -107,6 +108,16 @@ class RoughContour(Planner):
         else:
             res.findings.append(warn(op, "PASS_LIMIT", f"Stopped at {maxp} offsets; stock remains outside."))
         offs = [leave + nr + k * doc for k in range(len(envs))]
+        # the trailing end edge must not cut the part (+ allowance) behind a
+        # back-facing wall: lift every pass to the end-edge floor
+        ef, ef_assumed = edge_floor(hf, [NEG if v is None else v for v in surf], tool)
+        if ef is not None:
+            base = envs[0]
+            envs = [[max(e, f) if e > NEG / 2 else e for e, f in zip(env, ef)] for env in envs]
+            lim = limited_finding(op, tool, lifted_runs(hf, base, envs[0]), ef_assumed)
+            if lim is not None:
+                res.findings.append(lim)
+                res.stats["end_edge_limited"] = lim.inputs["runs"]
         mb = MoveBuilder(fr, op.id, "computer")
         z_out = z_hi + clr_a + nr
         mb.rapid(z_out, r_safe, Purpose.APPROACH)
