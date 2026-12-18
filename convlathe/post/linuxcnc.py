@@ -126,12 +126,8 @@ def _tool_q(tool: ProjectTool, profile) -> int:
 
 
 def _tip_vec(tool: Optional[ProjectTool], profile) -> Tuple[float, float]:
-    if tool is None or not tool.nose_radius:
-        return (0.0, 0.0)
-    if _tool_q(tool, profile) in (0, 9):
-        return (0.0, 0.0)
-    dz, dr = tool.tip_dir()
-    return (dz * tool.nose_radius, dr * tool.nose_radius)
+    from ..tools.orientation import tip_offset
+    return tip_offset(tool)       # one conversion (drills: point, no nose shift)
 
 
 def cam_tool_comment(tool: ProjectTool, profile, units: Units) -> str:

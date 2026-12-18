@@ -223,12 +223,9 @@ def _floats(args: str) -> List[float]:
 def _nose(end, tool):
     if tool is None or end is None:
         return None
-    nr = getattr(tool, "nose_radius", 0.0) or 0.0
-    q = tool.q() if hasattr(tool, "q") else getattr(tool, "orientation", None)
-    if nr == 0 or q in (0, 9, None):
-        return end
-    dz, dr = tool.tip_dir()
-    return (end[0] - dz * nr, end[1] - dr * nr)
+    from ..tools.orientation import tip_offset
+    dz, dr = tip_offset(tool)     # same conversion as the post
+    return (end[0] - dz, end[1] - dr)
 
 
 def parse_canon(output: str, tools: Optional[Dict[int, object]] = None,
