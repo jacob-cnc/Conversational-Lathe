@@ -26,8 +26,7 @@ class Document(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.svc = DocumentService()
-        self.svc._saved_digest = self.svc._digest()       # a fresh job is clean
+        self.svc = DocumentService.new()                  # a fresh job is clean
         self.svc.listeners.append(self._on_service)
         self.undo_action = QAction("Undo", self)
         self.redo_action = QAction("Redo", self)
@@ -59,19 +58,25 @@ class Document(QObject):
         self.undo_action.setEnabled(u)
         self.redo_action.setEnabled(r)
         self.undo_action.setText(f"Undo {self.svc.undo_label()}" if u else "Undo")
-        self.redo_action.setText(f"Redo {self.svc._redo[-1][0]}" if r else "Redo")
+        self.redo_action.setText(f"Redo {self.svc.redo_label()}" if r else "Redo")
         d = self.dirty
         if d != self._dirty:
             self._dirty = d
             self.dirty_changed.emit(d)
 
-    def edit(self, label: str, fn: Callable[[Job], object]):
+    def edit(self, label: str, fn: Callable[[Job], object], merge=None):
         """Run ``fn(job)`` as one transaction; returns its result. If ``fn``
-        raises, the job is restored and the exception propagates."""
-        with self.svc.transaction(label) as job:
-            result = fn(job)
+        raises, the job is restored and the exception propagates. ``merge``:
+        see ``DocumentService.transaction`` (consecutive edits from one live
+        source become one undo step)."""
+        try:
+            return self.svc.edit(label, fn, merge)
+        finally:
+            self._sync_actions()
+
+    def mark_clean(self) -> None:
+        self.svc.mark_clean()
         self._sync_actions()
-        return result
 
     def undo(self) -> bool:
         return self.svc.undo()
@@ -90,9 +95,7 @@ class Document(QObject):
         self.path_changed.emit(self.path)
 
     def new(self, job: Optional[Job] = None) -> None:
-        svc = DocumentService(job or Job())
-        svc._saved_digest = svc._digest()
-        self._replace(svc)
+        self._replace(DocumentService.new(job or Job()))
 
     def open(self, path) -> None:
         self._replace(DocumentService.open(str(path)))

@@ -135,7 +135,7 @@ def window(tmp_path, monkeypatch):
     from convlathe.gui.main_window import MainWindow
     w = MainWindow(settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat))
     yield w
-    w.doc.svc._saved_digest = w.doc.svc._digest()
+    w.doc.mark_clean()
     w.close()
 
 
@@ -164,13 +164,13 @@ def test_vertex_table_live_blank_incomplete_paste_undo(window):
     w._tree_request("add_feature", "profile")
     fid = w.sel[1]
     vt = w.form.widget().findChild(VertexTable)
-    undo0 = len(w.doc.svc._undo)
+    undo0 = w.doc.svc.undo_depth
     # multirow paste with a blank row in the middle: one commit, blank ignored
     vt.paste_text("0\t10\n\n-5\t14\tC0.5\n-12\t20\n", row=0, col=0)
     QApplication.processEvents()
     verts = w.doc.job.feature(fid).params["vertices"]
     assert [v["d"] for v in verts] == [10.0, 14.0, 20.0] and verts[1]["corner"]["size"] == 0.5
-    assert len(w.doc.svc._undo) == undo0 + 1
+    assert w.doc.svc.undo_depth == undo0 + 1
     assert vt.table.rowCount() == 5 and not any(vt._texts(4))    # trailing entry row kept
     # an incomplete row stays local, nothing committed, widget not rebuilt
     vt = w.form.widget().findChild(VertexTable)
@@ -192,14 +192,14 @@ def test_param_field_live_merges_one_undo(window):
     w.select("op", op.id, from_view=True)
     field = w.form.widget().findChild(QLineEdit, "f:leave_radial")
     pf = field.parent()
-    n = len(w.doc.svc._undo)
+    n = w.doc.svc.undo_depth
     for txt in ("0", "0.", "0.4"):
         field.setText(txt)
         field.textEdited.emit(txt)
         pf._flush()
     field.editingFinished.emit()
     assert abs(w.doc.job.operation(op.id).params["leave_radial"] - 0.2) < 1e-9   # 0.4 Ø = 0.2 radial
-    assert len(w.doc.svc._undo) == n + 1
+    assert w.doc.svc.undo_depth == n + 1
 
 
 def test_tables_commit_independent_rows_and_never_bridge(window):
