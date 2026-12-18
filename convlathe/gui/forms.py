@@ -37,12 +37,41 @@ def fmt_display(v, kind: Optional[Kind], units: Units, widget: str = "number") -
         except (TypeError, ValueError):
             return str(v)
     try:
-        x = from_internal(float(v), kind or Kind.COUNT, units)
+        from ..units import display_number
+        return display_number(v, kind or Kind.COUNT, units,
+                              units.decimals + (1 if kind in (Kind.FEED_PER_REV, Kind.PITCH) else 0))
     except (TypeError, ValueError):
         return str(v)
-    dec = units.decimals + (1 if kind in (Kind.FEED_PER_REV, Kind.PITCH) else 0)
-    s = f"{x:.{dec}f}".rstrip("0").rstrip(".")
-    return "0" if s in ("-0", "") else s
+
+
+def _step_note(op, tool, units: Units) -> str:
+    """R1: the meaning of the roughing step for the current direction, the
+    effective step and any end-edge limit (UX review 5.2 §1 item 3)."""
+    if op.type not in ("rough_turn", "rough_contour"):
+        return ""
+    from ..units import display, layers_along_x, step_meaning
+    m = step_meaning(op.type, op.params)
+    doc = op.params.get("doc")
+    txt = m["text"]
+    if isinstance(doc, (int, float)) and not isinstance(doc, bool):
+        if m["axis"] == "x":
+            txt += f" Effective: {display(doc, Kind.RADIUS, units)} radial per pass."
+        else:
+            txt += f" Effective: {display(doc, Kind.LENGTH, units)} per pass."
+    if layers_along_x(op.type, op.params) and tool is not None:
+        try:
+            from ..tools.edges import end_edge
+            em = end_edge(tool)
+            reach = float(em.reach)
+            txt += (f" T{tool.number}'s usable end edge reaches {display(reach, Kind.AXIAL, units)} in Z"
+                    + (" (estimated)" if em.assumed else ""))
+            if isinstance(doc, (int, float)) and doc > reach + 1e-9:
+                txt += f"; steps are limited to {display(reach, Kind.AXIAL, units)}."
+            else:
+                txt += "."
+        except Exception:
+            pass
+    return txt
 
 
 def _set_invalid(w: QWidget, bad: bool) -> None:
@@ -104,6 +133,18 @@ class ParamForm(QWidget):
         self.edited.emit(key, value)
 
     def _make(self, f: F, v) -> QWidget:
+        if f.widget == "cycle":
+            # R1 tri-state: Auto / Explicit passes / Request native. Shows the
+            # stored request as is; building the form never writes a value.
+            from ..planners._common import cycle_request
+            w = QComboBox()
+            for text, data in (("Auto", "auto"), ("Explicit passes", "explicit"), ("Request native", "native")):
+                w.addItem(text, data)
+            cur = cycle_request(v)
+            w.setCurrentIndex({None: 0, False: 1, True: 2}[cur])
+            stored = {"auto": "auto", "explicit": False, "native": True}
+            w.activated.connect(lambda _i, w=w, f=f: self._emit(f.key, stored[w.currentData()]))
+            return w
         if f.widget == "choice":
             w = QComboBox()
             w.addItem("", None)
@@ -657,6 +698,74 @@ class ContextForm(QScrollArea):
         self.units = units
         self.refresh()
 
+    # ---- cycle result (R1, UX review 5.2 §E) ------------------------------------
+    cycle_results: dict = {}          # op id -> planner stats["cycle_result"], current revision only
+
+    def cycle_result_text(self, op_id) -> str:
+        r = self.cycle_results.get(op_id)
+        if not r:
+            return "Result: Generate to see which cycle is used."
+        return f"{r['request']} → {r['code']} · {r['reason']}"
+
+    def set_cycle_results(self, results: dict) -> None:
+        """Update the shown result in place (the form is not rebuilt)."""
+        self.cycle_results = dict(results or {})
+        oid, lab = getattr(self, "_cycle_label", (None, None))
+        if lab is not None:
+            try:
+                lab.setText(self.cycle_result_text(oid))
+            except RuntimeError:          # the label went with an older form
+                self._cycle_label = (None, None)
+
+    # ---- pending local edits (R1, UX review 5.2 §1 item 5) --------------------
+    def flush_pending(self) -> None:
+        """Commit every debounced field and table now (Generate resolves
+        outstanding edits before it plans)."""
+        body = self.widget()
+        if body is None:
+            return
+        for pf in body.findChildren(ParamForm):
+            if pf._pending is not None:
+                pf._timer.stop()
+                pf._flush()
+        for tb in body.findChildren(LiveTable):
+            if tb._timer.isActive():
+                tb.commit()
+
+    def pending_items(self) -> list:
+        """[(widget, description)] of entries kept locally because they are
+        incomplete: invalid fields and incomplete or held table rows. The
+        view keeps showing the last valid values for these."""
+        body = self.widget()
+        if body is None:
+            return []
+        out = []
+        for tb in body.findChildren(LiveTable):
+            _v, bad, _p, held = tb._parse()
+            rows = sorted(set(bad) | set(held))
+            if rows:
+                out.append((tb, f"{tb.title() or 'Table'} row {', '.join(str(r + 1) for r in rows)}"))
+        for w in body.findChildren(QWidget):
+            if bool(w.property("invalid")) and not any(w is t or t.isAncestorOf(w) for t, _d in out):
+                name = w.objectName()
+                lab = name[2:] if name.startswith("f:") else (name or "field")
+                out.append((w, lab))
+        return out
+
+    def focus_pending(self) -> bool:
+        items = self.pending_items()
+        if not items:
+            return False
+        w = items[0][0]
+        self.ensureWidgetVisible(w)
+        w.setFocus()
+        return True
+
+    def revert_pending(self) -> None:
+        """Drop local incomplete entries: rebuild the form from the job."""
+        self._keep_once = False
+        self.refresh()
+
     def show_item(self, kind: str, ident: Optional[str]) -> None:
         if self._keep_once and (kind, ident) == self.sel and self.widget() is not None:
             return
@@ -713,11 +822,13 @@ class ContextForm(QScrollArea):
         self.live_edit(label, fn, merge=tok, keep=tok is not None)
 
     def _job(self, lay, job) -> None:
-        self._title(lay, "Job and setup", "Storage is mm; units here are display only")
+        self._title(lay, "Job and setup", "Program units set the exported G-code. "
+                    "View units change entry and display.")
         top = ParamForm()
         top.build([F("name", "Job name", widget="text"),
-                   F("units", "Program units", widget="choice", choices=("mm", "in"),
-                     tip="G20/G21 of the generated program"),
+                   F("units", "Program units (G-code)", widget="choice", choices=("mm", "in"),
+                     tip="G20/G21 of the generated program. Stored dimensions do not change; the view "
+                         "follows the program units unless you pick other view units in the toolbar."),
                    F("work_offset", "Work offset", widget="choice", choices=("G54", "G55", "G56", "G57", "G58", "G59")),
                    F("held_side", "Held side", widget="choice", choices=("chuck", "tailstock", "both"))],
                   {"name": job.name, "units": job.units.value, "work_offset": job.setup.work_offset,
@@ -888,9 +999,10 @@ class ContextForm(QScrollArea):
         lay.addWidget(feats)
 
         f0 = job.feature(op.feature_ids[0]) if op.feature_ids else None
-        schema = op_schema(op.type, f0.side if f0 is not None else "")
+        schema = op_schema(op.type, f0.side if f0 is not None else "", op.params)
         pf = ParamForm()
         pf.build(schema, op.params, self.units)
+        step_note = _step_note(op, cur, self.units)
 
         def param_edit(k, v):
             if k == "side" and op.type in ("rough_turn", "finish", "rough_contour") and v in ("od", "id"):
@@ -899,7 +1011,21 @@ class ContextForm(QScrollArea):
             self._param_edit(pf, f"{op.type} {k}", lambda j: _set_param(j.operation(oid).params, k, v))
         pf.edited.connect(param_edit)
         box = QGroupBox("Parameters")
-        QVBoxLayout(box).addWidget(pf)
+        bl = QVBoxLayout(box)
+        bl.addWidget(pf)
+        if any(f.widget == "cycle" for f in schema):
+            cr = QLabel(self.cycle_result_text(oid))
+            cr.setObjectName("cycleResult")
+            cr.setWordWrap(True)
+            cr.setProperty("role", "muted")
+            bl.addWidget(cr)
+            self._cycle_label = (oid, cr)
+        if step_note:
+            note = QLabel(step_note)
+            note.setObjectName("stepMeaning")
+            note.setWordWrap(True)
+            note.setProperty("role", "muted")
+            bl.addWidget(note)
         lay.addWidget(box)
         self._approach(lay, job, op)
         ex = ExtraParams()

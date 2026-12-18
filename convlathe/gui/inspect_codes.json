@@ -129,7 +129,8 @@
  },
  "R": {
   "review": 1,
-  "review.label": 2
+  "review.label": 2,
+  "review.banner": 3
  },
  "S": {
   "steps": 1,
@@ -175,6 +176,7 @@
   "main.drawer.toggle": 23,
   "main.inspector": 24,
   "main.quick_box": 25,
-  "main.quick_box.head": 26
+  "main.quick_box.head": 26,
+  "main.units_badge": 27
  }
 }
