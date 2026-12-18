@@ -108,6 +108,14 @@ class DebugOverlay:
     def invalidate(self) -> None:
         self._contacts, self._contacts_key = None, None
 
+    def invalidate_cells(self) -> None:
+        """The shown section changed (stage or refinement)."""
+
+    def pin_at(self, pos) -> bool:
+        """Click with F12 on: pin details of what is under the cursor (UX1)."""
+        self.pinned = list(self._under_cursor())
+        return True
+
     def contacts(self) -> list:
         v = self.view
         key = (id(v.plan), getattr(v.job, "revision", None))

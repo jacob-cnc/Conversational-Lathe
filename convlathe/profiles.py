@@ -30,6 +30,9 @@ class MachineProfile:
     capabilities: Dict[str, Any] = field(default_factory=dict)
     defaults: Dict[str, Any] = field(default_factory=dict)
     orientation_map: Dict[str, int] = field(default_factory=dict)  # tool kind -> LinuxCNC Q
+    # Display conventions only (UX5); not part of the evidence digest.
+    # x_down: +X drawn toward the operator (down) on the section view.
+    display: Dict[str, Any] = field(default_factory=dict)
     factory: bool = False
 
     def copy_as(self, new_id: str, name: str) -> "MachineProfile":
@@ -121,6 +124,7 @@ INDUSTRY_ZX = MachineProfile(
     orientation_map={"turn_od:right": 2, "turn_od:left": 1, "bore:right": 3, "bore:left": 4,
                      "groove_od": 2, "part": 2, "groove_id": 3, "thread_od": 2, "thread_id": 3,
                      "drill": 7, "groove_face": 2, "form": 2, "custom": 9},
+    display={"x_down": True},
     factory=True,
 )
 
