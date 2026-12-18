@@ -26,7 +26,7 @@ class F:
     key: str
     label: str
     kind: Optional[Kind] = None          # numeric fields
-    widget: str = "number"               # number | int | choice | bool | text | json
+    widget: str = "number"               # number | int | choice | bool | text | json | cycle
     choices: Tuple[str, ...] = ()
     tip: str = ""
     labels: Dict[str, str] = field(default_factory=dict)   # choice value -> display text
@@ -51,7 +51,7 @@ OP_SCHEMAS = {
                      labels={"od": "OD (outside)", "id": "ID (bore)"}),
                    F("direction", "Layers", widget="choice", choices=("z", "x"),
                      labels={"z": "Along Z (turning passes)", "x": "Along X (facing passes)"}),
-                   F("doc", "DOC (ΔØ)", DD, tip="Maximum depth of cut as a change in diameter"),
+                   F("doc", "Max DOC (ΔØ)", DD, tip="Maximum depth of cut as a change in diameter"),
                    F("depth_mode", "Depth schedule", widget="choice",
                      choices=("equal", "max_first", "balance_last_two"),
                      labels={"equal": "Equal passes", "max_first": "Full DOC first",
@@ -80,7 +80,9 @@ OP_SCHEMAS = {
               F("depth", "Depth", Kind.AXIAL), F("peck", "Peck (Z)", Kind.AXIAL),
               F("retract", "Retract", widget="choice", choices=("full", "chip_break"),
                 labels={"full": "Full retract (peck)", "chip_break": "Chip break"}),
-              F("native", "Native cycle (G83)", widget="bool"), FEED, RPM],
+              F("native", "Cycle", widget="cycle",
+                tip="Auto picks a native G81/G83/G73 only when it is qualified for this combination; "
+                    "Request native uses an available cycle for inspection"), FEED, RPM],
     "groove": [F("strategy", "Strategy", widget="choice", choices=("plunge", "progressive", "staggered")),
                F("step", "Z step", Kind.AXIAL), F("peck", "X peck (ΔØ)", DD),
                F("leave_wall", "Z allowance walls", Kind.AXIAL), F("leave_floor", "X allowance floor (Ø)", DD),
@@ -92,7 +94,9 @@ OP_SCHEMAS = {
              F("separation_pause", "Pause at separation", widget="bool"), FEED, RPM],
     "thread": [F("passes", "Passes", Kind.COUNT, "int"), F("first_doc", "First depth (ΔØ)", DD),
                F("infeed_angle", "Infeed angle", Kind.ANGLE), F("spring_passes", "Spring passes", Kind.COUNT, "int"),
-               F("native", "Native cycle (G76)", widget="bool"), RPM],
+               F("native", "Cycle", widget="cycle",
+                 tip="Auto picks G76 only when qualified for this combination, otherwise G33 passes; "
+                     "Request native uses an available G76 for inspection"), RPM],
     "form": [F("z", "Z", Kind.AXIAL), F("d_floor", "Floor Ø", Kind.DIAMETER),
              F("d_start", "Start Ø (if unknown)", Kind.DIAMETER), F("peck", "X peck (ΔØ)", DD),
              F("dwell", "Dwell", Kind.TIME), FEED, RPM],
@@ -121,11 +125,28 @@ FACE_GROOVE_SCHEMA = [
     F("finish", "Finish pass", widget="bool"), FEED, RPM]
 
 
-def op_schema(op_type: str, side: str = "") -> List[F]:
-    """Fields for an operation; ``side`` is the cut feature's side."""
+def op_schema(op_type: str, side: str = "", params=None) -> List[F]:
+    """Fields for an operation; ``side`` is the cut feature's side.
+
+    R1: rough_turn's depth fields follow the layer direction (units.step_meaning):
+    Max/Min DOC (ΔØ) along Z, Max/Min Z step (axial) along X. Same stored keys."""
     if op_type == "groove" and side == "face":
         return FACE_GROOVE_SCHEMA
-    return OP_SCHEMAS.get(op_type, [])
+    fields = OP_SCHEMAS.get(op_type, [])
+    if op_type == "rough_turn":
+        from ..units import step_meaning
+        m = step_meaning(op_type, params)
+        tips = {"z": "Maximum depth of cut as a change in diameter",
+                "x": "Maximum distance between facing passes, along Z. Limited by the tool's usable end edge"}
+        out = []
+        for f in fields:
+            if f.key == "doc":
+                f = F("doc", m["max"], m["kind"], tip=tips.get(m["axis"], ""))
+            elif f.key == "min_doc":
+                f = F("min_doc", m["min"], m["kind"])
+            out.append(f)
+        return out
+    return fields
 
 
 OP_LABELS = {"face": "Face", "rough_turn": "Rough turn", "finish": "Finish", "drill": "Drill",

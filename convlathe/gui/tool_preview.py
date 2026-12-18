@@ -48,11 +48,11 @@ class ToolPreview(QWidget):
     def sizeHint(self):
         return QSize(340, 260)
 
-    def set_tool(self, tool, x_down: bool = False) -> None:
+    def set_tool(self, tool, x_down: bool = False, units=None) -> None:
         self.tool = tool
         self.x_down = bool(x_down)
         try:
-            self.geom = tool_geometry(tool) if tool is not None else None
+            self.geom = tool_geometry(tool, units) if tool is not None else None
         except Exception as exc:             # a half-typed tool must never break the form
             self.geom = ToolGeometry(notes=[f"cannot draw: {exc}"])
         self.update()

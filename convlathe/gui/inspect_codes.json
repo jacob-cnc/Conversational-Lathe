@@ -145,7 +145,10 @@
   "form.live_thread.values_pitch": 123,
   "form.live_thread.values_relief": 124,
   "form.live_thread.values_root": 125,
-  "form.live_thread.values_tip": 126
+  "form.live_thread.values_tip": 126,
+  "form.box_parameters.combo_native": 127,
+  "form.box_parameters.combo_native.view_unnamed": 128,
+  "form.cycle_label1": 129
  },
  "P": {
   "playback": 1,
@@ -178,7 +181,8 @@
  },
  "R": {
   "review": 1,
-  "review.label": 2
+  "review.label": 2,
+  "review.banner": 3
  },
  "S": {
   "steps": 1,
@@ -225,6 +229,7 @@
   "main.drawer.toggle": 23,
   "main.inspector": 24,
   "main.quick_box": 25,
-  "main.quick_box.head": 26
+  "main.quick_box.head": 26,
+  "main.units_badge": 27
  }
 }
