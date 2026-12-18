@@ -573,7 +573,10 @@ Open questions (defaults applied, please confirm or correct):
   free. Is there an offline snapshot path to prefer on Windows?
 * **TE-6 · Thread and groove insert lists.** Short generic lists (60° / 55° /
   ACME laydown, 2/3 mm groove, 2.2/3.1 mm blade). Real vendor codes and
-  Jacob's actual turret tools (UX13 b) are still open.
+  Jacob's actual tools (UX13 b): **answered 2026-12-18** - the Industry ZX
+  has a manual CXA quick-change dovetail tool post, not a turret, and a wide
+  variety of tools. Keep the generic templates; Jacob will update them later.
+  (No UI text or graphic says "turret".)
 
 ## Claude · 2026-12-18 · UX workstream B (UX2, UX9, UX10, UX11, UX17, UX18, UX21)
 
