@@ -640,6 +640,9 @@ def _event(w: _Writer, m: Move, mid: str, first_tool: bool):
             w.emit("M0", [mid], "separation pause")
         else:
             w.emit("; part separates here", [mid])
+    elif t == "message":
+        # operator message without a stop (rev 5 R4): LinuxCNC shows it
+        w.emit(f"(MSG, {msg})", [mid])
     elif t == "comment":
         w.emit(f"; {msg}", [mid])
     elif t == "spindle":

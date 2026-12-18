@@ -108,7 +108,11 @@ class JobTree(QTreeWidget):
         g_ops.setData(0, ROLE, ("group", "ops"))
         for n, o in enumerate(job.operations, 1):
             t = job.tool(o.tool_id)
-            info = quick.op_label(o) + " · " + (f"T{t.number}" if t else "no tool") + ("" if o.enabled else " · off")
+            if o.type in ("event", "quick_moves"):
+                info = quick.op_label(o) + " · " + quick.manual_summary(job, o)
+            else:
+                info = quick.op_label(o) + " · " + (f"T{t.number}" if t else "no tool")
+            info += "" if o.enabled else " · off"
             it = QTreeWidgetItem(g_ops, [f"{n}. {o.name or quick.op_label(o)}", info])
             it.setData(0, ROLE, ("op", o.id))
             st = self.op_state.get(o.id)

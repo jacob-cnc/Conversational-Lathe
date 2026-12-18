@@ -36,7 +36,8 @@ def step_status(job, result=None) -> Dict[str, str]:
            "tools": "done" if job.tools else "todo",
            "ops": "done" if job.operations else "todo",
            "review": "todo"}
-    if job.operations and any(o.enabled and not o.tool_id for o in job.operations if o.type not in ("event",)):
+    from .quick import needs_tool
+    if job.operations and any(needs_tool(job, o) for o in job.operations):
         out["ops"] = "warn"
     if result is not None and getattr(result, "post", None) is not None:
         out["review"] = "done"

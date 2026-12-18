@@ -17,7 +17,7 @@ def test_quick_entry_checks_and_tool_reuse():
     job = Job()
     assert quick.turning_tool_number(job) == 1
     op = quick.new_operation(job, "event")
-    assert op.params["event"] == "stop"
+    assert op.params["event"] == {"type": "stop"}
 
 
 @pytest.fixture

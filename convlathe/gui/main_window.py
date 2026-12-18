@@ -82,6 +82,7 @@ class MainWindow(QMainWindow):
         self.tree.set_op_types(self.services.planner_types())
         self.view = SectionView()
         self.form = ContextForm(self.doc)
+        self.form.plan_source = lambda: self.result.plan if getattr(self, "result", None) else None
         self.quick = QuickEntry()
         self.findings = FindingsPanel()
         self.touch = TouchTracker()          # UX21: quiet until edited or generated
@@ -1138,7 +1139,9 @@ class MainWindow(QMainWindow):
             self.play_btn.setChecked(False)
             stop = next((e for e in reversed(events) if e.stops), None)
             if stop is not None:
-                what = {"tool_change": f"tool change to T{stop.tool}", "first_tool": f"first tool T{stop.tool}"}
+                what = {"tool_change": f"tool change to T{stop.tool}", "first_tool": f"first tool T{stop.tool}",
+                        "stop": "program stop (M0)", "optional_stop": "optional stop (M1)",
+                        "inspection": "inspection stop"}
                 self.play_label.setText(self.play_label.text() + "   ⏸ " + what.get(stop.type, stop.type))
 
     def step_move(self, delta: int) -> None:

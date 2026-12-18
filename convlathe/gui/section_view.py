@@ -34,7 +34,7 @@ from typing import Dict, List, Optional
 
 from PyQt5.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QTransform
-from PyQt5.QtWidgets import QGraphicsItemGroup, QGraphicsScene, QGraphicsView
+from PyQt5.QtWidgets import QGraphicsItemGroup, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView
 
 from ..geometry.entities import Arc
 from ..units import Kind, Units, from_internal
@@ -376,6 +376,7 @@ class SectionView(QGraphicsView):
             self._draw_features()
         if self.layers.get("paths", True):
             self._draw_paths()
+            self._draw_manual_events(seq)
         self._draw_marker()
         if not self._fitted and self.job is not None:
             self.fit()
@@ -537,6 +538,49 @@ class SectionView(QGraphicsView):
             it.setData(0, ("move", m.op_id, i))
             it.setToolTip(f"{m.move_id or i}  {m.kind.value} / {m.purpose.value}"
                           + (f"  F{m.feed:g}" if m.feed else ""))
+
+    MANUAL_EVENTS = {"stop": "M0", "optional_stop": "M1", "inspection": "M0", "message": "MSG",
+                     "dwell": "G4", "custom": "G-code"}
+
+    def _draw_manual_events(self, seq) -> None:
+        """Rev 5 R4: a fixed-size marker where a manual event executes; a
+        custom block that may move an axis is drawn in the warning colour
+        with "not modelled", since the path after it is unknown."""
+        if seq is None or not seq.spans:
+            return
+        sc = self.scene()
+        t = theme.current()
+        for e in seq.events:
+            code = self.MANUAL_EVENTS.get(e.type)
+            if code is None:
+                continue
+            if e.before_span > 0:
+                pos = seq.spans[min(e.before_span, len(seq.spans)) - 1].end
+            else:
+                pos = seq.start if seq.start is not None else seq.spans[0].start
+            if pos is None:
+                continue
+            unmodelled = e.type == "custom" and (e.data or {}).get("motion", True)
+            col = QColor(t.warn if unmodelled else t.muted)
+            sel = self.selected_op is not None and self.plan is not None and \
+                0 <= e.move_index < len(self.plan.moves) and self.plan.moves[e.move_index].op_id == self.selected_op
+            if self.selected_op is not None and not sel:
+                col.setAlpha(80)
+            pen = QPen(col, 2.0 if sel else 1.3, Qt.DashLine if unmodelled else Qt.SolidLine)
+            pen.setCosmetic(True)
+            path = QPainterPath()
+            path.addEllipse(QPointF(0, 0), 5, 5)
+            it = sc.addPath(path, pen, QBrush(Qt.NoBrush))
+            it.setPos(_pt(pos))
+            it.setFlag(it.ItemIgnoresTransformations, True)
+            it.setZValue(12)
+            it.setData(0, ("event", e.type, e.move_index))
+            text = (e.data or {}).get("text", "")
+            label = code + (" · not modelled" if unmodelled else "")
+            it.setToolTip(f"{label}{': ' + str(text).splitlines()[0] if text else ''}")
+            lab = QGraphicsSimpleTextItem(label, it)       # child: same fixed pixel scale
+            lab.setBrush(QBrush(col))
+            lab.setPos(7, -16)
 
     def _current_span(self):
         """(span, fraction) to show the tool at: the playback cursor, else the
