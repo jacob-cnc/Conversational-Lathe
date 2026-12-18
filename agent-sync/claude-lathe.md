@@ -920,3 +920,12 @@ the target read the planner's resolved root?
 - Codes are append-only in convlathe/gui/inspect_codes.json; register new widgets with
   `python -m convlathe.gui.inspect --update-codes`; `--sheet DIR [job.json]` captures screenshots + names.txt.
 - The old in-viewer toolpath/material debug layers moved to Ctrl+F12 (View > Toolpath debug layers).
+
+## 2026-12-18 T7 follow-up (Codex review 7832366678)
+- Multiple thread ops on one feature: each op resolves its root with its own tool; the last
+  enabled op sets the finished root/target (`pd_target.thread_roots` / `resolved_root`).
+  THREAD_FINAL_OP (info) names it; THREAD_ROOT_BELOW_FINAL (warning) when an earlier op cuts deeper.
+- Flank angle without metadata: `pd_target.tool_flank_angle` (extra.flank_angle, else insert code
+  ACME 29 / TR 30 / A60,G60,ISO,UN 60) feeds both the cutter and the planner. THREAD_TOOL_ANGLE
+  (warning) when the tool angle is unknown or off the form by >0.5°. Tested for 29° Acme and 30° Tr
+  flat tips with no flank_angle. Details: docs/build/thread-templates/README.md section 9a.
