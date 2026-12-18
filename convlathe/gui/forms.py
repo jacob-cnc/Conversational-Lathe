@@ -629,6 +629,19 @@ class ContextForm(QScrollArea):
         self._keep_once = False        # UX2: our own live edit, don't rebuild under the cursor
         self._last_merge = None        # (merge token, revision) of the last coalesced edit
         self.plan_source = None        # callable -> latest Plan (Quick Moves start), set by the window
+        self.profile_source = None     # callable -> machine profile in use, set by the window
+        self._dynamic = []             # widgets with update_resolved(): refreshed after edits and plans
+        doc.changed.connect(self.plan_updated)
+
+    def plan_updated(self) -> None:
+        """A live edit or a new plan: refresh the derived values the current
+        page shows (thread form) without rebuilding it under the cursor."""
+        from PyQt5 import sip
+        for w in list(self._dynamic):
+            if not sip.isdeleted(w):
+                w.update_resolved()
+            else:
+                self._dynamic.remove(w)
 
     def live_edit(self, label: str, fn, merge=None, keep: bool = True) -> None:
         """One document edit from a live field or table.
@@ -675,6 +688,7 @@ class ContextForm(QScrollArea):
             old.deleteLater()     # may be inside one of its own signals
         if self.pin is not None:
             self.pin.clear()
+        self._dynamic = []
         job = self.doc.job
         body = QWidget()
         lay = QVBoxLayout(body)
@@ -804,13 +818,18 @@ class ContextForm(QScrollArea):
             vt.new_chain.connect(lambda n: self._split_profile(fid, n))
             lay.addWidget(vt)
             self._split_note(lay, self.doc.job, f)
+        elif f.kind == "thread":
+            # rev 5.2 §3 E: search, short first screen, resolved values (gui/thread_form.py)
+            from . import thread_form
+            panel = thread_form.build(self, lay, f)
+            self._dynamic.append(panel)
+            self._thread_conflict_bar(lay, fid, panel.advanced, panel.primary)
+            schema = [F(k, k) for k in thread_form.KNOWN_KEYS]
         elif schema:
             pf = ParamForm()
             pf.build(schema, f.params, self.units)
             pf.edited.connect(lambda k, v: self._param_edit(pf, f"Feature {k}", lambda j: _set_param(j.feature(fid).params, k, v)))
             lay.addWidget(pf)
-            if f.kind == "thread":
-                self._thread_conflict_bar(lay, fid, pf)
         extra = {k: v for k, v in unknown_keys(schema, f.params).items() if not (f.kind == "profile" and k == "vertices")}
         ex = ExtraParams()
         ex.set(extra)
@@ -1008,7 +1027,7 @@ class ContextForm(QScrollArea):
         lay.addWidget(box)
 
 
-    def _thread_conflict_bar(self, lay, fid: str, pf) -> None:
+    def _thread_conflict_bar(self, lay, fid: str, *forms) -> None:
         """Pitch or form edited away from a catalogued designation: offer
         "Use custom thread" or "Restore standard" (Codex T7 follow-up). Shown
         while the stored values conflict; planning refuses until resolved."""
@@ -1042,7 +1061,8 @@ class ContextForm(QScrollArea):
                                                      lambda j: use_custom_thread(j.feature(fid).params)))
         std.clicked.connect(lambda: self.doc.edit("Restore standard thread",
                                                   lambda j: restore_standard(j.feature(fid).params)))
-        pf.edited.connect(update)
+        for pf in forms:
+            pf.edited.connect(update)
         update()
 
 
