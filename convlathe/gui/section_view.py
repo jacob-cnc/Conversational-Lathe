@@ -33,8 +33,8 @@ from collections import OrderedDict
 from typing import Dict, List, Optional
 
 from PyQt5.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QTransform
-from PyQt5.QtWidgets import QGraphicsItemGroup, QGraphicsScene, QGraphicsView
+from PyQt5.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QTransform
+from PyQt5.QtWidgets import QGraphicsItemGroup, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView
 
 from ..geometry.entities import Arc
 from ..units import Kind, Units, from_internal
@@ -61,7 +61,7 @@ LAYERS = {
     "features": ("Feature outlines", True),
     "paths": ("Toolpaths", True),
     "tool": ("Tool at the playback position", True),
-    "holder": ("Tool holder (estimated)", True),
+    "holder": ("Shank ghost", True),           # key kept for saved settings; §F 1 ghost, no holder
 }
 ZONE_ORDER = ("unknown", "stock", "residual", "allowance", "target", "approx", "overcut")
 ZONE_STYLE = {   # zone -> (theme colour attr, alpha, pattern)
@@ -70,7 +70,9 @@ ZONE_STYLE = {   # zone -> (theme colour attr, alpha, pattern)
     "residual": ("residual_fill", 150, Qt.SolidPattern),
     "target": ("part_fill", 230, Qt.SolidPattern),
     "approx": ("part_edge", 140, Qt.FDiagPattern),
-    "overcut": ("overcut_fill", 220, Qt.SolidPattern),
+    # rev 5 V1: overcut is a cross-hatch with a solid boundary, never a dashed red
+    # line, so it cannot be read as a rapid
+    "overcut": ("overcut_fill", 235, Qt.DiagCrossPattern),
     "unknown": ("unknown_hatch", 120, Qt.BDiagPattern),
 }
 LEGEND_PATHS = [("Feed / cut", "cut", Qt.SolidLine), ("Entry", "entry", Qt.SolidLine),
@@ -135,6 +137,7 @@ class SectionView(QGraphicsView):
     cursor_left = pyqtSignal()
     viewport_changed = pyqtSignal()
     context_requested = pyqtSignal(object, QPoint)   # (kind, id) or None, global pos
+    layer_toggled = pyqtSignal(str, bool)            # legend swatch click (rev 5 V1)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -177,10 +180,16 @@ class SectionView(QGraphicsView):
         self._marker = None
         self._tool_item = None
         self.debug = False
+        self.header_label = None          # QLabel above the plot (rev 5 V1); None = paint in the plot
+        self.legend_collapsed = None      # None = by size; True/False = the user's choice
+        self._legend_hits = []            # [(QRectF, layer key | "__fold__")]
         self._vp_timer = QTimer(self)
         self._vp_timer.setSingleShot(True)
         self._vp_timer.setInterval(120)
-        self._vp_timer.timeout.connect(self.viewport_changed.emit)
+        # a bound method of this QObject (not the signal's bound emit): Qt
+        # drops the connection with the view, so a timer outliving a closed
+        # window cannot call into a recycled wrapper (offscreen suite abort)
+        self._vp_timer.timeout.connect(self._emit_viewport_changed)
         self.apply_theme()
         from .debug_overlay import DebugOverlay
         self.overlay = DebugOverlay(self)
@@ -188,6 +197,9 @@ class SectionView(QGraphicsView):
         self.threads = ThreadLayer(self)       # Preview D: axial thread sections
 
     # ---- appearance -----------------------------------------------------------
+    def _emit_viewport_changed(self) -> None:
+        self.viewport_changed.emit()
+
     def apply_theme(self) -> None:
         self.setBackgroundBrush(QColor(theme.current().view_bg))
         if self.scene() is not None and self.job is not None:
@@ -376,6 +388,7 @@ class SectionView(QGraphicsView):
             self._draw_features()
         if self.layers.get("paths", True):
             self._draw_paths()
+            self._draw_manual_events(seq)
         self._draw_marker()
         if not self._fitted and self.job is not None:
             self.fit()
@@ -438,6 +451,9 @@ class SectionView(QGraphicsView):
                     edge = QPen(Qt.NoPen)
                     if zone == "target" and not flip:
                         edge = QPen(QColor(t.part_edge), 1.2)
+                        edge.setCosmetic(True)
+                    elif zone == "overcut":
+                        edge = QPen(QColor(col), 1.4, Qt.SolidLine)
                         edge.setCosmetic(True)
                     brush = QBrush(c, pattern)
                     if pattern != Qt.SolidPattern:
@@ -522,7 +538,8 @@ class SectionView(QGraphicsView):
             if len(pts) < 2:
                 continue
             rapid = m.kind.value == "rapid"
-            sel = self.selected_op is not None and m.op_id == self.selected_op
+            sel = self.selected_op is not None and (m.op_id == self.selected_op or
+                                                    (m.op_id or "").split("#", 1)[0] == self.selected_op)
             dim = self.selected_op is not None and not sel
             color = QColor(t.rapid if rapid else t.paths.get(m.purpose.value, t.muted))
             if dim:
@@ -538,6 +555,49 @@ class SectionView(QGraphicsView):
             it.setToolTip(f"{m.move_id or i}  {m.kind.value} / {m.purpose.value}"
                           + (f"  F{m.feed:g}" if m.feed else ""))
 
+    MANUAL_EVENTS = {"stop": "M0", "optional_stop": "M1", "inspection": "M0", "message": "MSG",
+                     "dwell": "G4", "custom": "G-code"}
+
+    def _draw_manual_events(self, seq) -> None:
+        """Rev 5 R4: a fixed-size marker where a manual event executes; a
+        custom block that may move an axis is drawn in the warning colour
+        with "not modelled", since the path after it is unknown."""
+        if seq is None or not seq.spans:
+            return
+        sc = self.scene()
+        t = theme.current()
+        for e in seq.events:
+            code = self.MANUAL_EVENTS.get(e.type)
+            if code is None:
+                continue
+            if e.before_span > 0:
+                pos = seq.spans[min(e.before_span, len(seq.spans)) - 1].end
+            else:
+                pos = seq.start if seq.start is not None else seq.spans[0].start
+            if pos is None:
+                continue
+            unmodelled = e.type == "custom" and (e.data or {}).get("motion", True)
+            col = QColor(t.warn if unmodelled else t.muted)
+            sel = self.selected_op is not None and self.plan is not None and \
+                0 <= e.move_index < len(self.plan.moves) and self.plan.moves[e.move_index].op_id == self.selected_op
+            if self.selected_op is not None and not sel:
+                col.setAlpha(80)
+            pen = QPen(col, 2.0 if sel else 1.3, Qt.DashLine if unmodelled else Qt.SolidLine)
+            pen.setCosmetic(True)
+            path = QPainterPath()
+            path.addEllipse(QPointF(0, 0), 5, 5)
+            it = sc.addPath(path, pen, QBrush(Qt.NoBrush))
+            it.setPos(_pt(pos))
+            it.setFlag(it.ItemIgnoresTransformations, True)
+            it.setZValue(12)
+            it.setData(0, ("event", e.type, e.move_index))
+            text = (e.data or {}).get("text", "")
+            label = code + (" · not modelled" if unmodelled else "")
+            it.setToolTip(f"{label}{': ' + str(text).splitlines()[0] if text else ''}")
+            lab = QGraphicsSimpleTextItem(label, it)       # child: same fixed pixel scale
+            lab.setBrush(QBrush(col))
+            lab.setPos(7, -16)
+
     def _current_span(self):
         """(span, fraction) to show the tool at: the playback cursor, else the
         first span of the selected operation (inspection without extra clicks)."""
@@ -547,16 +607,19 @@ class SectionView(QGraphicsView):
         if self.playback_index is not None:
             return seq.spans[min(self.playback_index, len(seq.spans) - 1)], self.playback_fraction
         if self.selected_op is not None:
-            sp = next((x for x in seq.spans if x.op_id == self.selected_op and x.start is not None), None)
+            sp = next((x for x in seq.spans if (x.op_id == self.selected_op or
+                                                 (x.op_id or "").split("#", 1)[0] == self.selected_op)
+                       and x.start is not None), None)
             if sp is not None:
                 return sp, 1.0
         return None, 1.0
 
     def _tool_group(self, shape):
-        """Persistent item group for a mounted shape: filled insert, bright
-        cutting edge, subdued holder. Moved with setPos each frame."""
-        if self._tool_item is not None and self._tool_item[0] is shape \
-                and self._tool_item[2] == self.layers.get("holder", True):
+        """Persistent item group for a mounted shape: filled insert and bright
+        cutting edge dominate; an optional faint tapering shank ghost (rev 5
+        §F 1) replaces the holder. Moved with setPos each frame."""
+        ghost = self.layers.get("holder", True)
+        if self._tool_item is not None and self._tool_item[0] is shape and self._tool_item[2] == ghost:
             return self._tool_item[1]
         sc = self.scene()
         if self._tool_item is not None:
@@ -575,10 +638,18 @@ class SectionView(QGraphicsView):
                 if closed:
                     path.closeSubpath()
             return path
-        if self.layers.get("holder", True) and shape.holder:
-            pen = QPen(_color(t.muted, 150), 1, Qt.DashLine)
+        if ghost and len(shape.shank) == 4:
+            # thin muted outline, ~18 % at the seat fading to nothing; no fill
+            a, b, c, d = shape.shank
+            seat = QPointF((a[0] + b[0]) / 2, -(a[1] + b[1]) / 2)
+            far = QPointF((c[0] + d[0]) / 2, -(c[1] + d[1]) / 2)
+            grad = QLinearGradient(seat, far)
+            grad.setColorAt(0.0, _color(t.muted, 46))
+            grad.setColorAt(1.0, _color(t.muted, 0))
+            pen = QPen(QBrush(grad), 1.0)
             pen.setCosmetic(True)
-            it = sc.addPath(poly_path(shape.holder, True), pen, QBrush(_color(t.muted, 45)))
+            it = sc.addPath(poly_path([[b, c], [d, a]], False), pen)
+            it.setData(0, ("shank_ghost", None))
             grp.addToGroup(it)
         pen = QPen(_color(t.text, 220), 1, Qt.DashLine if shape.estimated else Qt.SolidLine)
         pen.setCosmetic(True)
@@ -591,7 +662,7 @@ class SectionView(QGraphicsView):
         grp.addToGroup(it)
         sc.addItem(grp)
         grp.setZValue(22)
-        self._tool_item = (shape, grp, self.layers.get("holder", True))
+        self._tool_item = (shape, grp, ghost)
         return grp
 
     def _hide_tool(self) -> None:
@@ -610,10 +681,10 @@ class SectionView(QGraphicsView):
         if sp is None:
             self._hide_tool()
             return
-        from ..preview.tool_shape import mounted_shape, tool_for_span
+        from ..preview.tool_shape import resolve, tool_for_span
         pos, op_id = sp.point_at(frac), sp.op_id
         tl = tool_for_span(self.job, sp)
-        shape = mounted_shape(tl) if self.layers.get("tool", True) else None
+        shape, why = resolve(tl) if self.layers.get("tool", True) else (None, "")
         if shape is not None and shape.insert:
             grp = self._tool_group(shape)
             dz, dr = shape.offset(pos, sp.ref)
@@ -622,7 +693,7 @@ class SectionView(QGraphicsView):
             self.tool_note = "estimated tool outline" if shape.estimated else ""
         else:
             self._hide_tool()
-            self.tool_note = "Tool outline unavailable" if self.layers.get("tool", True) else ""
+            self.tool_note = (why or "tool outline unavailable") if self.layers.get("tool", True) else ""
         if self.playback_index is None:
             return            # operation inspection: tool only, no marker
         if shape is not None and shape.insert and not self.debug:
@@ -673,7 +744,7 @@ class SectionView(QGraphicsView):
         painter.save()
         painter.resetTransform()
         vp = self.viewport().rect()
-        painter.setFont(QFont(painter.font().family(), 8))
+        painter.setFont(QFont(painter.font().family(), int(round(theme.scale().plot))))
         painter.setPen(QColor(t.label))
         r = self.mapToScene(vp).boundingRect()
         step = self._step(r)
@@ -694,20 +765,32 @@ class SectionView(QGraphicsView):
         painter.drawLine(o.x() - 6, o.y(), o.x() + 6, o.y())
         painter.drawLine(o.x(), o.y() - 6, o.x(), o.y() + 6)
         self._paint_legend(painter, vp, t)
-        painter.setPen(QColor(t.muted))
-        xdir = "+X ↓ toward operator" if self.x_down else "+X ↑"
-        painter.drawText(10, 16, f"Z → right · {xdir} · X shown as Ø ({self.units.value})"
-                         + (f" · {self.stock_note}" if self.stock_note else "")
-                         + (f" · {self.refine_note}" if self.refine_note else ""))
+        head = self.header_text()
+        if self.header_label is not None:
+            if self.header_label.text() != head:
+                self.header_label.setText(head)
+        else:
+            painter.setPen(QColor(t.muted))
+            painter.drawText(10, 16, head)
         painter.restore()
         if self.debug:
             self.overlay.paint(painter)
 
-    def _paint_legend(self, painter: QPainter, vp, t) -> None:
+    def header_text(self) -> str:
+        xdir = "+X ↓ toward operator" if self.x_down else "+X ↑"
+        return (f"Z → right · {xdir} · X shown as Ø ({self.units.value})"
+                + (f" · {self.stock_note}" if self.stock_note else "")
+                + (f" · {self.refine_note}" if self.refine_note else ""))
+
+    def legend_rows(self):
+        """[(kind, label, colour, style, layer key)] for the key: toolpath line
+        styles when paths exist, then every zone present in the drawing (shown
+        dimmed when its layer is off, so a click can bring it back)."""
+        t = theme.current()
         rows = []
-        if self.layers.get("paths", True) and self._segments:
+        if self._segments:
             for name, key, style in LEGEND_PATHS:
-                rows.append(("line", name, t.rapid if key is None else t.paths[key], style))
+                rows.append(("line", name, t.rapid if key is None else t.paths[key], style, "paths"))
         present = set()
         for zones in ([self.zones] if self.zones is not None else []) + \
                      ([self.refined[0]] if self.refined is not None else []):
@@ -715,30 +798,78 @@ class SectionView(QGraphicsView):
                 if any(zones.cols.get(z) or []):
                     present.add(z)
         for z in ZONE_ORDER:
-            if z in present and self.layers.get(z, False):
+            if z in present and (z != "unknown" or self.layers.get(z, False)):
                 attr, alpha, pattern = ZONE_STYLE[z]
-                rows.append(("fill", LAYERS[z][0], _color(getattr(t, attr), alpha), pattern))
+                rows.append(("fill", LAYERS[z][0], _color(getattr(t, attr), alpha), pattern, z))
+        return rows
+
+    def legend_folded(self) -> bool:
+        from .layout import LEGEND_MIN_H, LEGEND_MIN_W
+        vp = self.viewport().rect()
+        if self.legend_collapsed is not None:
+            return self.legend_collapsed
+        return vp.width() < LEGEND_MIN_W or vp.height() < LEGEND_MIN_H
+
+    def _paint_legend(self, painter: QPainter, vp, t) -> None:
+        """Key measured to its contents, top right. Small viewports (or a click
+        on its title) fold it to a "Layers" chip; a swatch click toggles that
+        layer."""
+        self._legend_hits = []
+        rows = self.legend_rows()
         if not rows:
             return
-        w, lh = 150, 16
-        lx, ly = vp.right() - w - 10, 10
+        fm = painter.fontMetrics()
+        lh = max(fm.height() + 3, 16)
+        sw, gap, pad = 22, 8, 8
+        folded = self.legend_folded()
+        title = "Layers ▸" if folded else "Layers ▾"
         bg = QColor(t.panel)
         bg.setAlpha(225)
+        if folded:
+            w = fm.horizontalAdvance(title) + 2 * pad
+            box = QRectF(vp.right() - w - 10, 8, w, lh + 4)
+            painter.setPen(QPen(QColor(t.border), 1))
+            painter.setBrush(bg)
+            painter.drawRoundedRect(box, 6, 6)
+            painter.setPen(QColor(t.text))
+            painter.drawText(box, Qt.AlignCenter, title)
+            self._legend_hits.append((box, "__fold__"))
+            return
+        text_w = max([fm.horizontalAdvance(r[1]) for r in rows] + [fm.horizontalAdvance(title)])
+        w = sw + gap + text_w + 2 * pad
+        h = lh * (len(rows) + 1) + pad
+        box = QRectF(vp.right() - w - 10, 8, w, h)
         painter.setPen(QPen(QColor(t.border), 1))
         painter.setBrush(bg)
-        painter.drawRoundedRect(QRectF(lx - 8, ly - 6, w + 12, lh * len(rows) + 10), 6, 6)
-        for n, (kind, name, col, style) in enumerate(rows):
-            yy = ly + lh * n + 6
+        painter.drawRoundedRect(box, 6, 6)
+        lx = box.left() + pad
+        head = QRectF(box.left(), box.top(), w, lh + 2)
+        painter.setPen(QColor(t.muted))
+        painter.drawText(QRectF(lx, box.top() + 2, w - 2 * pad, lh), Qt.AlignLeft | Qt.AlignVCenter, title)
+        self._legend_hits.append((head, "__fold__"))
+        for n, (kind, name, col, style, key) in enumerate(rows):
+            top = box.top() + 4 + lh * (n + 1)
+            yy = top + lh / 2
+            on = self.layers.get(key, True)
+            c = QColor(col)
+            if not on:
+                c.setAlpha(60)
             if kind == "line":
-                pen = QPen(QColor(col), 2, style)
-                painter.setPen(pen)
-                painter.drawLine(lx, yy, lx + 22, yy)
+                painter.setPen(QPen(c, 2, style))
+                painter.drawLine(QPointF(lx, yy), QPointF(lx + sw, yy))
             else:
-                painter.setPen(Qt.NoPen)
-                painter.setBrush(QBrush(col, style))
-                painter.drawRect(QRectF(lx, yy - 5, 22, 10))
-            painter.setPen(QColor(t.text))
-            painter.drawText(lx + 30, yy + 4, name)
+                painter.setPen(QPen(c, 1) if key == "overcut" else Qt.NoPen)
+                painter.setBrush(QBrush(c, style))
+                painter.drawRect(QRectF(lx, yy - 5, sw, 10))
+            painter.setPen(QColor(t.text if on else t.faint))
+            painter.drawText(QRectF(lx + sw + gap, top, text_w + 2, lh), Qt.AlignLeft | Qt.AlignVCenter, name)
+            self._legend_hits.append((QRectF(box.left(), top, w, lh), key))
+
+    def legend_hit(self, pos) -> Optional[str]:
+        for rect, key in self._legend_hits:
+            if rect.contains(QPointF(pos)):
+                return key
+        return None
 
     def _fmt(self, v: float) -> str:
         s = f"{v:.3f}".rstrip("0").rstrip(".")
@@ -791,6 +922,18 @@ class SectionView(QGraphicsView):
             ev.accept()
             return
         if ev.button() == Qt.LeftButton:
+            key = self.legend_hit(ev.pos())
+            if key == "__fold__":
+                self.legend_collapsed = not self.legend_folded()
+                self.viewport().update()
+                ev.accept()
+                return
+            if key is not None:
+                on = not self.layers.get(key, True)
+                self.set_layer(key, on)
+                self.layer_toggled.emit(key, on)
+                ev.accept()
+                return
             self._press = ev.pos()
             ev.accept()
             return

@@ -34,3 +34,30 @@ def feature_chain(feature) -> BuildResult:
         z = p["z"]
         return BuildResult(Chain([Line((z, p.get("d_outer", 0) / 2), (z, p.get("d_inner", 0) / 2))]))
     return BuildResult(Chain([]), [f"feature kind {feature.kind!r} has no section chain"])
+
+
+def feature_vertices(feature):
+    """Vertex dicts of a profile-like feature (profile vertices, or the two
+    ends of a span), front first as drawn; None for other kinds."""
+    p = feature.params
+    if feature.kind == "profile":
+        return list(p.get("vertices", []))
+    if feature.kind == "span":
+        return [{"z": p["z_front"], "d": p["d"]}, {"z": p["z_back"], "d": p["d"]}]
+    return None
+
+
+def extent_chain(feature, start=None, end=None) -> BuildResult:
+    """Chain of one continuous vertex interval of ``feature`` (Q7). ``start``
+    and ``end`` are vertex references (index, stored id or label); None
+    means the profile's own end."""
+    from .profile import resolve_vertex, slice_extent
+    vd = feature_vertices(feature)
+    if vd is None:
+        return feature_chain(feature)
+    try:
+        a, b = resolve_vertex(vd, start), resolve_vertex(vd, end)
+    except ValueError as e:
+        return BuildResult(Chain([]), [str(e)])
+    owners = {i: v.get("break_owner") for i, v in enumerate(vd) if isinstance(v, dict) and v.get("break_owner")}
+    return slice_extent([Vertex.from_dict(v) for v in vd], a, b, owners)

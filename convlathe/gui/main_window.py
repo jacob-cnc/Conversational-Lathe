@@ -11,7 +11,7 @@ from typing import Optional
 
 from PyQt5.QtCore import QByteArray, QSettings, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QFileDialog, QMainWindow, QMenu,
+from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QFileDialog, QLabel, QMainWindow, QMenu,
                              QMessageBox, QSplitter, QTabWidget, QToolBar, QVBoxLayout, QWidget)
 
 from ..model.document import Feature, ProjectTool, new_id
@@ -22,8 +22,9 @@ from . import api, quick, theme
 from . import inspect as inspect_tool
 from .document import Document
 from .refine import INSPECT_DZ, INSPECT_MAX_WINDOW, SETUP, Refiner, StockWorker, auto_spacing, snap_window
-from .workspace import (PLAY_SPEED_DEFAULT, PLAY_SPEED_MAX, PLAY_SPEED_MIN, EmptyCard, ReadoutRow, StepStrip,
-                        Toast, attach_overlay, is_empty, step_status)
+from .workspace import (PLAY_SPEED_DEFAULT, PLAY_SPEED_MAX, PLAY_SPEED_MIN, Collapsible, Drawer, EmptyCard,
+                        PinnedSketch, ReadoutRow, StepStrip, Toast, attach_overlay, is_empty, step_status)
+from . import layout as space
 from ..preview.timing import FRAME_MS, Player
 from .forms import ContextForm
 from .panels import FindingsPanel, NgcPanel, QuickEntry, TouchTracker
@@ -55,6 +56,14 @@ def _safe_emit(signal, value) -> None:
     except RuntimeError:
         pass
 
+def _safe_emit_attr(owner, name: str, value) -> None:
+    """As _safe_emit, but also survives reading the signal off a deleted window."""
+    try:
+        getattr(owner, name).emit(value)
+    except RuntimeError:
+        pass
+
+
 class MainWindow(QMainWindow):
     _regen_result = pyqtSignal(object)
     _checks_result = pyqtSignal(object)
@@ -78,10 +87,11 @@ class MainWindow(QMainWindow):
         self.tree = JobTree()
 
         self.tree.settings = self.settings          # tool library snapshot choice (TE-5)
-        self.tree.setMinimumWidth(260)
+        self.tree.setMinimumWidth(space.TREE_MIN)
         self.tree.set_op_types(self.services.planner_types())
         self.view = SectionView()
         self.form = ContextForm(self.doc)
+        self.form.plan_source = lambda: self.result.plan if getattr(self, "result", None) else None
         self.quick = QuickEntry()
         self.findings = FindingsPanel()
         self.touch = TouchTracker()          # UX21: quiet until edited or generated
@@ -101,8 +111,8 @@ class MainWindow(QMainWindow):
             from ..regen import Regenerator
             # W1-Q2: toolpaths first, material and holder checks after, both off the edit path
             self._checks_result.connect(self._on_checks)
-            self._regen = Regenerator(lambda r: _safe_emit(self._regen_result, r),
-                                      on_checks=lambda r: _safe_emit(self._checks_result, r))
+            self._regen = Regenerator(lambda r: _safe_emit_attr(self, "_regen_result", r),
+                                      on_checks=lambda r: _safe_emit_attr(self, "_checks_result", r))
             self.destroyed.connect(self._regen.cancel)
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
@@ -119,7 +129,7 @@ class MainWindow(QMainWindow):
 
         # UX7: finer sections of the visible window are computed off the GUI thread
         self._refined.connect(self._on_refined)
-        self.refiner = Refiner(lambda r: _safe_emit(self._refined, r))
+        self.refiner = Refiner(lambda r: _safe_emit_attr(self, "_refined", r))
         self.destroyed.connect(self.refiner.cancel)
         self._refine_key = None
         self._stage = None             # (before stage, after stage, allowance, op_id)
@@ -132,9 +142,9 @@ class MainWindow(QMainWindow):
         self._refine_timer.timeout.connect(self._refine)
         # Preview E: progressive stock during playback, replayed off the GUI thread
         self._stocked.connect(self._on_stocked)
-        self.stock_worker = StockWorker(lambda r: _safe_emit(self._stocked, r),
+        self.stock_worker = StockWorker(lambda r: _safe_emit_attr(self, "_stocked", r),
                                         min_interval=STOCK_INTERVAL_S)
-        self.fine_stock_worker = StockWorker(lambda r: _safe_emit(self._stocked, r), name="stock-replay-fine")
+        self.fine_stock_worker = StockWorker(lambda r: _safe_emit_attr(self, "_stocked", r), name="stock-replay-fine")
         self.destroyed.connect(self.stock_worker.cancel)
         self.destroyed.connect(self.fine_stock_worker.cancel)
         self._stock_replays = OrderedDict()     # (rev, plan id, window, dz) -> StockReplay
@@ -150,7 +160,6 @@ class MainWindow(QMainWindow):
         missing = [k for k, v in self.services.summary().items() if k != "planners" and v != "available"]
         if missing:
             self.notify("Not available yet: " + ", ".join(missing), 8000, "warn")
-        self.resize(1800, 980)
         self._restore_layout()
         self._on_doc_changed()
         self._update_title()
@@ -158,20 +167,36 @@ class MainWindow(QMainWindow):
     # ---- layout -------------------------------------------------------------
     def _build_layout(self) -> None:
         right = QWidget()
+        right.setObjectName("inspector")
+        right.setMinimumWidth(space.INSPECTOR_MIN)
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
-        rl.addWidget(self.quick)
+        # rev 5 Q1: Quick Entry folds to one line once another item is active
+        self.quick_box = Collapsible("Quick turning", self.quick)
+        rl.addWidget(self.quick_box)
+        self.pin = PinnedSketch()
+        self.form.pin = self.pin
+        rl.addWidget(self.pin)
         rl.addWidget(self.form, 1)
+        self.inspector = right
 
         self.bottom = QTabWidget()
         self.bottom.addTab(self.findings, "Findings")
         self.bottom.addTab(self.ngc, "NGC")
         self.bottom.addTab(self.review, "Review")     # moves to the step strip (UX19)
+        self.drawer = Drawer(self.bottom)
+        self.drawer.opened.connect(self._drawer_opened)
+        self.drawer.summary_clicked.connect(self._drawer_summary_clicked)
 
         centre = QWidget()
         cl = QVBoxLayout(centre)
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(0)
+        # rev 5 V1: the header sits outside the plot, so it never fights the legend
+        self.plot_header = QLabel("")
+        self.plot_header.setObjectName("plot_header")
+        self.view.header_label = self.plot_header
+        cl.addWidget(self.plot_header)
         cl.addWidget(self.view, 1)
         self.readout_row = ReadoutRow()
         self.play_btn = self.readout_row.play_btn
@@ -190,17 +215,22 @@ class MainWindow(QMainWindow):
 
         self.vsplit = QSplitter(Qt.Vertical)
         self.vsplit.addWidget(centre)
-        self.vsplit.addWidget(self.bottom)
-        self.vsplit.setSizes([680, 260])
+        self.vsplit.addWidget(self.drawer)
+        self.vsplit.setChildrenCollapsible(False)
+        self.vsplit.setStretchFactor(0, 1)
         self.hsplit = QSplitter(Qt.Horizontal)
         self.hsplit.addWidget(self.tree)
         self.hsplit.addWidget(self.vsplit)
         self.hsplit.addWidget(right)
-        self.hsplit.setSizes([340, 1000, 460])
         self.hsplit.setStretchFactor(1, 1)
+        self.hsplit.setCollapsible(1, False)
+        self._drawer_h = 220             # last open drawer height
+        self._focus_saved = None         # splitter state before Focus preview
         self.steps = StepStrip()
         self.steps.step.connect(self.go_step)
         self.steps.generate.connect(lambda: self.generate(want_post=True))
+        self.steps.save_generate.connect(self.save_and_generate)
+        self.steps.export.connect(self.export_ngc)
         body = QWidget()
         bl = QVBoxLayout(body)
         bl.setContentsMargins(0, 0, 0, 0)
@@ -278,6 +308,39 @@ class MainWindow(QMainWindow):
             a.toggled.connect(lambda v, k=key: self.view.set_layer(k, v))
             lm.addAction(a)
             self.layer_actions[key] = a
+        lay_m = vm.addMenu("La&yout")
+        self.reset_layout_action = self._act("&Reset layout", self.reset_layout, None, lay_m)
+        self.reset_layout_action.setToolTip("Fit the panels to this screen (rev 5 space budget)")
+        self.focus_action = QAction("&Focus preview", self, checkable=True)
+        self.focus_action.setShortcut(QKeySequence("Ctrl+Shift+F"))
+        self.focus_action.setToolTip("Hide the tree, inspector and drawer; the same action restores them "
+                                     "(Ctrl+Shift+F)")
+        self.focus_action.toggled.connect(self.focus_preview)
+        lay_m.addAction(self.focus_action)
+        tb.addAction(self.focus_action)
+        self.tree_action = QAction("Job &tree", self, checkable=True)
+        self.tree_action.setShortcut(QKeySequence("Ctrl+Shift+T"))
+        self.tree_action.setToolTip("Show or hide the job tree (hidden by default below 1280 px)")
+        self.tree_action.setChecked(True)
+        self.tree_action.toggled.connect(self._show_tree)
+        self.tree_action.triggered.connect(lambda _on: setattr(self, "_auto_tree", False))
+        self._auto_tree = True          # follow the window width until the operator chooses
+        lay_m.addAction(self.tree_action)
+        tb.insertAction(self.focus_action, self.tree_action)
+        self.drawer_action = QAction("Bottom &drawer", self, checkable=True)
+        self.drawer_action.setShortcut(QKeySequence("Ctrl+J"))
+        self.drawer_action.toggled.connect(self.drawer.set_open)
+        lay_m.addAction(self.drawer_action)
+        sm = vm.addMenu("Te&xt size")
+        sgrp = QActionGroup(self)
+        self.scale_actions = {}
+        for name, label in (("standard", "Standard"), ("larger", "Larger")):
+            a = QAction(label, self, checkable=True)
+            a.triggered.connect(lambda _=False, n=name: self.set_type_scale(n))
+            sgrp.addAction(a)
+            sm.addAction(a)
+            self.scale_actions[name] = a
+        self.scale_actions.get(theme.scale().name, self.scale_actions["standard"]).setChecked(True)
         tm = vm.addMenu("&Theme")
         tgrp = QActionGroup(self)
         self.theme_actions = {}
@@ -345,6 +408,7 @@ class MainWindow(QMainWindow):
         self.view.cursor_moved.connect(self._cursor)
         self.view.cursor_left.connect(lambda: self.readout_row.set_readout(f"Z —   Ø —  {self.units.value}"))
         self.view.context_requested.connect(self._view_menu)
+        self.view.layer_toggled.connect(self._legend_layer)
         self.quick.turn.connect(self.quick_turn)
         self.findings.focus_finding.connect(self._focus_finding)
         self.findings.acknowledge.connect(self._acknowledge)
@@ -356,6 +420,8 @@ class MainWindow(QMainWindow):
 
     # ---- selection ----------------------------------------------------------
     def select(self, kind: str, ident, from_view: bool = False) -> None:
+        if kind != "job" and (kind, ident) != self.sel:
+            self.quick_box.set_open(False)       # rev 5 Q1: another item is active
         self.sel = (kind, ident)
         self.form.show_item(kind, ident)
         if from_view:
@@ -373,6 +439,12 @@ class MainWindow(QMainWindow):
         from ..geometry.part import op_allowance
         plan = self.result.plan if self.result else None
         order = [o.op_id for o in getattr(plan, "ops", []) or [] if o.moves]
+        stages = [k for k in order if op_id is not None and k.startswith(op_id + "#")]
+        if op_id is not None and op_id not in order and stages:
+            # a profile: before its first stage, after its last (model/profile_op.py)
+            i, j = order.index(stages[0]), order.index(stages[-1])
+            after = order[j + 1] if j + 1 < len(order) else None
+            return (stages[0], after, op_allowance(self.doc.job.operation(op_id)), op_id)
         if op_id is not None and op_id in order:
             i = order.index(op_id)
             after = order[i + 1] if i + 1 < len(order) else None
@@ -583,29 +655,42 @@ class MainWindow(QMainWindow):
         self.tree.populate(self.doc.job, keep=self.sel)
 
     def go_step(self, key: str) -> None:
+        """Rev 5 §2 step contract: select the last item of the group, or show
+        the group's creation choices. Never creates records, never generates."""
         job = self.doc.job
         self.steps.set_current(key)
+        btn = self.steps.buttons.get(key)
+        at = btn.mapToGlobal(btn.rect().bottomLeft()) if btn is not None else None
         if key == "setup":
             self.select("job", None, from_view=True)
         elif key == "part":
             if job.features:
-                self.select("feature", job.features[0].id, from_view=True)
+                self.select("feature", job.features[-1].id, from_view=True)
             else:
-                self._tree_request("add_feature", "profile")
+                self._step_menu("features", at)
         elif key == "tools":
             if job.tools:
-                self.select("tool", sorted(job.tools, key=lambda t: t.number)[0].id, from_view=True)
+                self.select("tool", sorted(job.tools, key=lambda t: t.number)[-1].id, from_view=True)
             else:
-                self.tree.setFocus()
-                self.notify("Right-click Tools (or use the Add menu in the tree) to add a tool", 6000)
+                self._step_menu("tools", at)
         elif key == "ops":
             if job.operations:
-                self.select("op", job.operations[0].id, from_view=True)
+                self.select("op", job.operations[-1].id, from_view=True)
             else:
-                self.notify("Add an operation from the tree, or use Quick turning on the right", 6000)
+                self._step_menu("ops", at)
         elif key == "review":
-            self.generate(want_post=True)
-            self.bottom.setCurrentWidget(self.review if self.result and self.result.post else self.findings)
+            # shows the last review; Generate (F5) is the one command that runs it
+            self.drawer.show_tab(self.review if self.result and self.result.post else self.findings)
+            if not (self.result and self.result.post):
+                self.notify("Generate (F5) plans, checks and posts; the review appears here", 6000)
+
+    def _step_menu(self, group: str, at) -> None:
+        """Creation choices for an empty group (the tree's Add menu)."""
+        m = self.tree.build_add_menu(group)
+        self.last_step_menu = m
+        if at is None or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            return                       # headless: build only (tests inspect it)
+        m.exec_(at)
 
     def _templates_dir(self):
         here = Path(__file__).resolve().parents[2] / "examples"
@@ -613,6 +698,7 @@ class MainWindow(QMainWindow):
 
     def _empty_action(self, key: str) -> None:
         if key == "quick":
+            self.quick_box.set_open(True)
             self.quick.d.setFocus()
             self.notify("Enter Ø, Z front and Z back, then Turn OD", 6000)
         elif key == "profile":
@@ -843,7 +929,8 @@ class MainWindow(QMainWindow):
             else:
                 note = "; ".join(self._notes()) or "No program"
                 self.ngc.set_result(None, note=note)
-                self.bottom.setCurrentWidget(self.findings)
+                self.drawer.show_tab(self.findings)       # a blocked output needs attention
+        self._update_drawer_summary()
 
     def _show_findings(self, res) -> None:
         job = self.doc.job
@@ -866,6 +953,7 @@ class MainWindow(QMainWindow):
                 state[o.id] = "missing"
         self.tree.op_state = state
         self.tree.populate(job, keep=self.sel)
+        self._update_drawer_summary()
 
     def save_and_generate(self) -> None:
         if not self.file_save():
@@ -937,6 +1025,8 @@ class MainWindow(QMainWindow):
                 self._player.pause()
                 self._player.started, self._player.t = False, 0.0
             self.view.set_playback(None)
+            self.readout_row.set_tool_point("Tool —")
+            self.readout_row.set_paused("")
             self._leave_progressive()
             return
         span = min(max(int(span), 0), len(seq.spans) - 1)
@@ -953,17 +1043,21 @@ class MainWindow(QMainWindow):
             self.ngc.show_move(sp.parent_id, cycle=cyc)
         u = self.units
         p = sp.point_at(fraction)
-        loc = (f"Z{from_internal(p[0], Kind.AXIAL, u):.3f} "
-               f"Ø{from_internal(2 * p[1], Kind.DIAMETER, u):.3f}")
+        dec = 4 if u is Units.INCH else 3           # §F 2: one precision for pointer and tool
         what = f"{sp.kind.value}/{sp.purpose.value}"
         if sp.cycle:
             what = f"{sp.cycle} " + (f"start {sp.thread_start + 1} " if sp.thread_start is not None else "") \
                 + (f"{'pass' if sp.cycle == 'G76' else 'peck'} {sp.stroke}" if sp.stroke else sp.kind.value) \
                 + " (predicted)"
-        tool = f"T{sp.tool}  " if sp.tool is not None else ""
+        tno = f"T{sp.tool}" if sp.tool is not None else "T—"
         note = f"  · {self.view.tool_note}" if self.view.tool_note else ""
-        self.play_label.setText(f"{span + 1}/{len(seq.spans)}  {tool}{sp.move_id or ''}  {what}  {loc}{note}")
-        self.play_label.setToolTip(sp.move_id or "")
+        point = "tip" if sp.ref == "tip" else "nose centre"
+        self.readout_row.set_tool_point(
+            f"{tno}  Z {from_internal(p[0], Kind.AXIAL, u):.{dec}f}  "
+            f"Ø {from_internal(2 * p[1], Kind.DIAMETER, u):.{dec}f} {u.value}",
+            f"Tool controlled point ({point}) at the playback position")
+        self.play_label.setText(f"{span + 1}/{len(seq.spans)}  {what}{note}")
+        self.play_label.setToolTip(f"move {sp.move_id}" if sp.move_id else "")
         if sp.op_id and (prev is None or seq.spans[prev[0]].op_id != sp.op_id):
             self._show_section_for(sp.op_id)
         self._request_stock()
@@ -1109,6 +1203,8 @@ class MainWindow(QMainWindow):
         self.settings.setValue("playback_pct", int(percent))
 
     def _play_toggled(self, on: bool) -> None:
+        if on:
+            self.readout_row.set_paused("")
         p = self._player
         if on and p is not None and self._seq is not None and self._seq.spans:
             if self._play_cur is not None and not p.started:
@@ -1131,6 +1227,7 @@ class MainWindow(QMainWindow):
             return
         if not p.playing and not p.started:      # direct call from the overview
             p.play()
+        before = self._seq.spans[self._play_cur[0]].tool if self._play_cur else None
         events = p.tick()
         span, frac = p.position()
         self._seek(span, frac, from_player=True)
@@ -1138,8 +1235,12 @@ class MainWindow(QMainWindow):
             self.play_btn.setChecked(False)
             stop = next((e for e in reversed(events) if e.stops), None)
             if stop is not None:
-                what = {"tool_change": f"tool change to T{stop.tool}", "first_tool": f"first tool T{stop.tool}"}
-                self.play_label.setText(self.play_label.text() + "   ⏸ " + what.get(stop.type, stop.type))
+                # §F 3: the stop reason beside Play until resumed
+                out = f"T{before} → " if before is not None and before != stop.tool else ""
+                what = {"tool_change": f"Change {out}T{stop.tool}", "first_tool": f"First tool T{stop.tool}",
+                        "stop": "Program stop (M0)", "optional_stop": "Optional stop (M1)",
+                        "inspection": "Inspection stop"}
+                self.readout_row.set_paused("Paused · " + what.get(stop.type, stop.type.replace("_", " ")))
 
     def step_move(self, delta: int) -> None:
         """Single step: pause playback and visit exact motion boundaries
@@ -1149,6 +1250,7 @@ class MainWindow(QMainWindow):
         if seq is None or not seq.spans:
             return
         self.play_btn.setChecked(False)
+        self.readout_row.set_paused("")
         cur = pseq.Cursor(*self._play_cur) if self._play_cur else pseq.Cursor(None)
         nxt = pseq.step(seq, cur, delta)
         self._seek(nxt.span, nxt.fraction)
@@ -1340,30 +1442,184 @@ class MainWindow(QMainWindow):
             text += "\n\n" + "\n".join(self.services.planner_problems)
         QMessageBox.information(self, "Headless services", text)
 
-    # ---- window state ------------------------------------------------------------
+    # ---- window state and space budget (rev 5 §2) ------------------------------------
     def _layout_key(self) -> str:
         scr = self.screen() if hasattr(self, "screen") else None
         g = scr.availableGeometry() if scr else None
         return f"layout/{g.width()}x{g.height()}" if g else "layout/default"
 
+    def _available(self):
+        scr = self.screen() if hasattr(self, "screen") else None
+        g = scr.availableGeometry() if scr else None
+        return (g.width(), g.height()) if g else (1920, 1040)
+
+    def space_budget(self, width: int = None, height: int = None) -> "space.Budget":
+        aw, ah = self._available()
+        ratio = theme.scale().label / theme.TYPE_SCALES["standard"].label
+        return space.budget(width or aw, height or ah, ratio)
+
+    def apply_budget(self, width: int = None, height: int = None) -> "space.Budget":
+        """Size the window and panels for the available area (or a given one)."""
+        b = self.space_budget(width, height)
+        aw, ah = self._available()
+        if width is None and height is None:
+            self.resize(min(aw, b.width), min(ah, b.height))
+        self.tree_action.blockSignals(True)
+        self.tree_action.setChecked(b.tree_visible)
+        self.tree_action.blockSignals(False)
+        self.tree.setVisible(b.tree_visible)
+        self.hsplit.setSizes([b.tree, b.centre, b.inspector])
+        self._drawer_h = b.drawer if b.drawer_open else self._drawer_h
+        self.drawer.set_open(b.drawer_open)
+        self._fit_drawer()
+        return b
+
+    def reset_layout(self) -> None:
+        """View ▸ Layout ▸ Reset layout: forget this screen's saved splitters
+        and apply the space budget."""
+        key = self._layout_key()
+        self._auto_tree = True
+        for k in ("geometry", "split_h", "split_v", "drawer_open"):
+            self.settings.remove(f"{key}/{k}")
+        if self.focus_action.isChecked():
+            self.focus_action.setChecked(False)
+        self.apply_budget()
+
+    def focus_preview(self, on: bool) -> None:
+        """Hide tree, inspector and drawer; toggling again restores exactly."""
+        if on:
+            self._focus_saved = (self.hsplit.saveState(), self.vsplit.saveState(), self.tree.isVisible(),
+                                 self.drawer.is_open())
+            self.tree.hide()
+            self.inspector.hide()
+            self.drawer.set_open(False)
+        else:
+            self.inspector.show()
+            if self._focus_saved is not None:
+                h, v, tree_on, drawer_on = self._focus_saved
+                self.tree.setVisible(tree_on)
+                self.hsplit.restoreState(h)
+                self.drawer.set_open(drawer_on)
+                self.vsplit.restoreState(v)
+            self._focus_saved = None
+
+    def _show_tree(self, on: bool) -> None:
+        self.tree.setVisible(bool(on))
+        if on and self.hsplit.sizes()[0] < space.TREE_MIN:
+            sz = self.hsplit.sizes()
+            take = space.TREE_MIN + 20
+            self.hsplit.setSizes([take, max(sz[1] - take, 200), sz[2]])
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        # below 1280 px the tree is revealed on demand; wider windows show it,
+        # unless the operator chose otherwise (View ▸ Layout ▸ Job tree)
+        if getattr(self, "_auto_tree", False) and not self.focus_action.isChecked():
+            want = self.width() >= space.TABLE[-1][0]
+            if want != self.tree.isVisibleTo(self):
+                self.tree_action.blockSignals(True)
+                self.tree_action.setChecked(want)
+                self.tree_action.blockSignals(False)
+                self._show_tree(want)
+        self._fit_drawer_later()
+
+    def _fit_drawer_later(self) -> None:
+        if not self.drawer.is_open():
+            QTimer.singleShot(0, self._fit_drawer)
+
+    def _drawer_opened(self, on: bool) -> None:
+        if hasattr(self, "drawer_action"):
+            self.drawer_action.blockSignals(True)
+            self.drawer_action.setChecked(on)
+            self.drawer_action.blockSignals(False)
+        if not on and hasattr(self, "vsplit"):
+            sz = self.vsplit.sizes()
+            if len(sz) == 2 and sz[1] > space.SUMMARY_H + 20:
+                self._drawer_h = sz[1]
+        self._fit_drawer()
+
+    def _fit_drawer(self) -> None:
+        if not hasattr(self, "vsplit"):
+            return
+        total = sum(self.vsplit.sizes()) or self.vsplit.height()
+        if total <= 0:
+            return
+        want = self._drawer_h if self.drawer.is_open() else space.SUMMARY_H
+        # short windows: never squeeze the section below CANVAS_MIN_H for the drawer
+        want = min(want, max(space.SUMMARY_H, total - space.CANVAS_MIN_H)) if self.drawer.is_open() else want
+        self.vsplit.setSizes([max(total - want, 1), want])
+
+    def _drawer_summary_clicked(self) -> None:
+        f = self.findings.top_blocker()
+        if f is not None:
+            self._focus_finding(f)
+        if not self.drawer.is_open():
+            self.drawer.show_tab(self.findings)
+
+    def _update_drawer_summary(self) -> None:
+        """One status line: the highest unresolved blocker stays visible with
+        the drawer shut (rev 5 F1)."""
+        f = self.findings.top_blocker()
+        c = self.findings.counts()
+        tail = " · ".join(f"{c[k]} {k}" for k in ("refuse", "acknowledge", "warning") if c.get(k))
+        if f is not None:
+            op = self.doc.job.operation(f.op_id) if f.op_id else None
+            sev = f.severity.value
+            glyph = {"refuse": "✖", "acknowledge": "◆", "warning": "▲"}.get(sev, "•")
+            text = f"{glyph} {f.message}" + (f" — {op.name}" if op is not None and op.name else "")
+            self.drawer.set_summary(text + (f"   ({tail})" if tail else ""),
+                                    "error" if sev in ("refuse", "acknowledge") else "warn")
+        else:
+            self.drawer.set_summary(self.findings.status.text() or "No findings")
+
+    def _legend_layer(self, key: str, on: bool) -> None:
+        a = self.layer_actions.get(key)
+        if a is not None:
+            a.blockSignals(True)
+            a.setChecked(on)
+            a.blockSignals(False)
+
+    def set_type_scale(self, name: str) -> None:
+        app = QApplication.instance()
+        theme.set_scale(name)
+        if app is not None:
+            theme.apply(app, theme.current().name)
+        self.settings.setValue("type_scale", theme.scale().name)
+        if name in self.scale_actions:
+            self.scale_actions[name].setChecked(True)
+        for f in (self.readout_row.readout, self.readout_row.tool_field):
+            f.setFont(theme.mono_font())
+        self.readout_row._size_fields()
+        self.view.viewport().update()
+
     def _restore_layout(self) -> None:
         key = self._layout_key()
         geo = self.settings.value(key + "/geometry")
-        if isinstance(geo, QByteArray):
-            self.restoreGeometry(geo)
+        if not isinstance(geo, QByteArray):
+            self.apply_budget()           # first run on this screen: the space budget
+            return
+        self.restoreGeometry(geo)
         for name, sp in (("h", self.hsplit), ("v", self.vsplit)):
             st = self.settings.value(f"{key}/split_{name}")
             if isinstance(st, QByteArray):
                 sp.restoreState(st)
+        drawer_on = self.settings.value(key + "/drawer_open", False, type=bool)
+        if drawer_on:
+            self._drawer_h = max(self.vsplit.sizes()[1], 120)
+        self.drawer.set_open(drawer_on)
 
     def closeEvent(self, ev) -> None:
         if not self._confirm_discard():
             ev.ignore()
             return
+        if self.focus_action.isChecked():
+            self.focus_action.setChecked(False)          # save the real layout, not the focus view
         key = self._layout_key()
         self.settings.setValue(key + "/geometry", self.saveGeometry())
         self.settings.setValue(key + "/split_h", self.hsplit.saveState())
         self.settings.setValue(key + "/split_v", self.vsplit.saveState())
+        self.settings.setValue(key + "/drawer_open", self.drawer.is_open())
+
         if self._regen is not None:
             self._regen.cancel()          # drop in-flight results; the window is going away
         ev.accept()

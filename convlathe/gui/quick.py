@@ -4,6 +4,7 @@ records; this module only validates entry and picks defaults."""
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -39,7 +40,7 @@ DEFAULT_PARAMS = {
     "rough_turn": {"side": "od", "direction": "z", "doc": 1.0, "depth_mode": "equal", "min_doc": 0.2,
                    "leave_radial": 0.2, "leave_axial": 0.1, "feed": 0.2, "rpm": 800},
     "finish": {"side": "od", "passes": 1, "leave": 0.0, "feed": 0.08, "rpm": 1200, "comp": "computer"},
-    "event": {"event": "stop", "text": ""},
+    "event": {"event": {"type": "stop"}},
     "quick_moves": {"moves": []},
 }
 
@@ -54,7 +55,7 @@ def new_operation(job: Job, type_name: str, feature_ids=None, tool_id=None) -> O
         tool_id = t.id if t else None
     op = Operation(id=new_id("op"), type=type_name, name=OP_LABELS.get(type_name, type_name),
                    tool_id=tool_id, feature_ids=list(feature_ids or []),
-                   params=dict(DEFAULT_PARAMS.get(type_name, {})))
+                   params=copy.deepcopy(DEFAULT_PARAMS.get(type_name, {})))
     job.operations.append(op)
     return op
 
@@ -80,7 +81,7 @@ class Preset:
 
 
 FAMILIES = ("Facing", "OD turning", "ID turning", "Threading", "Drilling", "Grooving",
-            "Part off", "Manual", "Events")
+            "Part off", "Manual")
 
 PRESETS: Tuple[Preset, ...] = (
     Preset("face", "Facing", "Face", "face", {"doc": 0.5, "feed": 0.15, "rpm": 800}, "turn_od", "face"),
@@ -129,16 +130,23 @@ PRESETS: Tuple[Preset, ...] = (
     Preset("groove_profile", "Grooving", "Profile groove", "groove",
            {"strategy": "plunge", "finish": True, "feed": 0.05, "rpm": 500}, "groove_od", "od",
            "Groove feature with a profile or wall angle (trapezoid, radius floor)"),
-    Preset("form_plunge", "Grooving", "Form plunge", "form", {"feed": 0.04, "rpm": 400}, "form", "od"),
     Preset("part", "Part off", "Part off", "part",
            {"datum": "finished_face", "separation_pause": True, "feed": 0.05, "rpm": 500}, "part", "od"),
+    # rev 5 R4: Quick Moves, stops and custom blocks share the Manual menu;
+    # each event preset stores the typed record planners/manual.py reads
     Preset("quick_moves", "Manual", "Quick moves", "quick_moves", {"moves": []}, None, "",
-           "Explicit moves typed as Z / Ø"),
-    Preset("event_stop", "Events", "Stop (M0)", "event", {"event": "stop", "text": ""}),
-    Preset("event_inspection", "Events", "Inspection stop", "event", {"event": "inspection", "text": "Measure"}),
-    Preset("event_dwell", "Events", "Dwell", "event", {"event": "dwell", "seconds": 1.0}),
-    Preset("event_message", "Events", "Operator message", "event", {"event": "comment", "text": ""}),
-    Preset("event_coolant", "Events", "Coolant", "event", {"event": "coolant", "text": "on"}),
+           "Rapid, feed, arc and dwell rows typed as Z / Ø"),
+    Preset("event_stop", "Manual", "Stop (M0)", "event", {"event": {"type": "stop"}}),
+    Preset("event_optional_stop", "Manual", "Optional stop (M1)", "event", {"event": {"type": "optional_stop"}}),
+    Preset("event_inspection", "Manual", "Inspection stop", "event",
+           {"event": {"type": "inspection", "text": "Measure", "spindle_stop": True}}, None, "",
+           "Stops the spindle and the program with a message"),
+    Preset("event_message", "Manual", "Operator message", "event", {"event": {"type": "message", "text": ""}},
+           None, "", "Message on the controller screen, no stop"),
+    Preset("event_dwell", "Manual", "Dwell", "event", {"event": {"type": "dwell", "seconds": 1.0}}),
+    Preset("event_coolant", "Manual", "Coolant", "event", {"event": {"type": "coolant", "on": True}}),
+    Preset("event_custom", "Manual", "Custom G-code", "event", {"event": {"type": "custom", "text": ""}},
+           None, "", "Your own block, posted as written (converted between inch and mm when needed)"),
 )
 
 PRESET_BY_ID: Dict[str, Preset] = {p.id: p for p in PRESETS}
@@ -163,6 +171,11 @@ def preset_of(op) -> Optional[Preset]:
 def op_label(op) -> str:
     """Operator-facing type label: the preset label when one is saved."""
     from .schema import OP_LABELS
+    if op.type == "event":
+        from ..planners.manual import EVENT_LABELS, event_record
+        t = event_record(op.params or {}).get("type")
+        if t in EVENT_LABELS:
+            return EVENT_LABELS[t]
     p = preset_of(op)
     if p is not None:
         return p.label
@@ -183,12 +196,14 @@ def new_operation_from_preset(job: Job, preset_id: str, feature_ids=None) -> Ope
     preferred kind (never creates one: UX13 keeps jobs free of unused tools)."""
     p = PRESET_BY_ID[preset_id]
     feats = [f for f in (job.feature(i) for i in (feature_ids or [])) if f is not None]
-    params = dict(p.params)
+    params = copy.deepcopy(p.params)
     if p.type == "thread" and feats:
         internal = bool(feats[0].params.get("internal")) or feats[0].side == "id"
         if internal != (p.side == "id"):
             p = PRESET_BY_ID["thread_id" if internal else "thread_od"]
-            params = dict(p.params)
+            params = copy.deepcopy(p.params)
+    if p.id == "event_custom":
+        params["event"]["units"] = job.units.value     # tagged once, never reinterpreted
     op = Operation(id=new_id("op"), type=p.type, name=p.label, tool_id=_pick_tool(job, p.tool_kind),
                    feature_ids=[f.id for f in feats], params=params, extra={"preset": p.id})
     job.operations.append(op)
@@ -295,3 +310,45 @@ def convert_side(job: Job, op_id: str, side: str, tool_id: Optional[str] = None)
                     op.params[k] = v
     if tool_id is not None:
         op.tool_id = tool_id
+
+
+# ---- rev 5 R4: manual items in the tree ---------------------------------------
+
+def inherited_tool(job: Job, op):
+    """The tool a tool-less Quick Moves block runs with: the tool of the
+    nearest earlier enabled operation that has one (the job planner keeps the
+    current tool), else None."""
+    tool = None
+    for o in job.operations:
+        if o.id == op.id:
+            return tool
+        if o.enabled and o.tool_id and job.tool(o.tool_id) is not None:
+            tool = job.tool(o.tool_id)
+    return tool
+
+
+def manual_summary(job: Job, op) -> str:
+    """Single-line tree detail for events and Quick Moves (rev 5 §D)."""
+    if op.type == "event":
+        from ..planners.manual import event_record, event_summary
+        return event_summary(event_record(op.params or {}))
+    if op.type == "quick_moves":
+        n = len((op.params or {}).get("moves") or [])
+        t = job.tool(op.tool_id)
+        if t is None:
+            it = inherited_tool(job, op)
+            tool = f"inherits T{it.number}" if it else "no tool"
+        else:
+            tool = f"T{t.number}"
+        return f"{n} move{'s' if n != 1 else ''} · {tool}"
+    return ""
+
+
+def needs_tool(job: Job, op) -> bool:
+    """True when an enabled operation has no tool of its own and none to
+    inherit (events never need one; Quick Moves can inherit)."""
+    if not op.enabled or op.tool_id or op.type == "event":
+        return False
+    if op.type == "quick_moves":
+        return inherited_tool(job, op) is None
+    return True

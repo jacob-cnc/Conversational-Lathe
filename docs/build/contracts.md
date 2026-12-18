@@ -48,9 +48,11 @@ workstream's branch.
 
 | type | params (mm) | phase |
 |---|---|---|
-| `face` | `z`, `d_outer`, `d_inner`, `doc`, `feed`, `rpm`, `finish_leave` | P2 |
+| `face` | `z`, `d_outer`, `d_inner`, `doc`, `feed`, `rpm`, `leave_z` (legacy `finish_leave`), `stage` both/rough/finish, `stock_front` (None = Auto, number = measured), `confirm_discard`, `direction` inward/outward, `passes`, `final_z`, `spring` | P2, rev 5 R2 |
+| `profile` | OD / ID Profile with stages (rev 5 R2, `model/profile_op.py`): `side`, `extent` {start, end}, `leave_radial`, `leave_axial`, `face` {enabled, finish_first, z, d_outer, d_inner, doc, stock_front, confirm_discard}, `rough` {enabled, tool_id, strategy standard/contour, direction, doc, feed, rpm, ...}, `finish` {enabled, tool_id, passes, final_x, final_z, spring, feed, rpm, comp, extent}. Expanded by the job planner into stage requests `parent#face_rough`, `#face_finish`, `#rough`, `#finish` | rev 5 R2 |
+| `form` | retired (rev 5 §6): plans nothing, `FORM_RETIRED` refusal; saved params kept | — |
 | `rough_turn` | `side` od/id, `direction` z/x, `doc`, `leave_radial`, `leave_axial`, `depth_mode` equal/max_first/balance_last_two, `min_doc`, `feed`, `rpm`, `z_front`, `z_back`, `stock_d` | P2/P3 |
-| `finish` | `side`, `passes`, `leave`, `feed`, `rpm`, `comp` computer/control/off, `lead_in`, `lead_out` | P2 |
+| `finish` | `side`, `passes`, `leave`, `feed`, `rpm`, `comp` computer/control/off, `lead_in`, `lead_out`; schedule mode (rev 5 R2) when `schedule` or `leave_radial`/`leave_axial` are set: `final_x` (radial), `final_z`, `spring` | P2, rev 5 R2 |
 | `drill` | `diameter`, `z_start`, `depth`, `peck`, `retract` full/chip_break, `feed`, `rpm`, `native` | P2 simple |
 | `groove` | feature `groove` + `strategy`, `step`, `peck`, `leave_wall`, `leave_floor`, `finish` | P4 |
 | `part` | `z`, `datum` finished_face/front/back/center, `d_stop`, `chamfer`, `feed_reduce_d`, `separation_pause` | P4 |
@@ -147,3 +149,22 @@ workstream's branch.
   records, the machine limits and the face Z. A hit restores the outgoing
   state and replays the recorded findings, so findings are identical with or
   without the cache. The Regenerator keeps one cache across revisions.
+
+## Additions (rev 5 R2, profile stages)
+
+* Stage IDs: a profile stage is planned as its own unit with id
+  `<parent op id>#<stage key>`. `Move.op_id`, `OpResult.op_id`,
+  `Plan.incoming` keys and NGC section headers use the stage id;
+  `Job.operation(stage_id)` resolves to the parent; `model.profile_op`
+  has `split_stage_id`, `parent_id`, `stage_label`. Findings keep
+  `op_id` = parent and carry `Finding.stage` (included in the key only when
+  set, so existing acknowledgments keep their keys). `Plan.stages[parent]`
+  holds the resolved sequence and summary (extent, face join and reason).
+* A measured face front is reported by the face planner in
+  `stats["declare_front"]` and applied once by the job planner to the
+  incoming section (`planners.face.declare_front`) before it is recorded.
+* `OpResult.stats["parent_id"]` / `["stage"]` on every planned unit.
+* Extent slicing: `geometry.profile.slice_extent`, `build_chain_tagged`,
+  `resolve_vertex` (index, stored vertex `id`, or label A, B, ...),
+  `geometry.features.extent_chain`, `feature_vertices`. A vertex dict's
+  `break_owner: "previous"` overrides Q8's following-segment default.
