@@ -39,7 +39,9 @@ def cmd_post(a):
         return 2
     res = _post(job, plan, a.units)
     from .replay.cycles import check_native_cycles
-    for f in list(res.findings) + check_native_cycles(plan, res):
+    from .plan.entry import check_posted
+    posted = check_posted(plan, job, get_profile(job.machine), res)[0]
+    for f in list(res.findings) + check_native_cycles(plan, res) + posted:
         print(f"[{f.severity.value:11}] {f.code}: {f.message}")
     out = a.output or a.job.rsplit(".", 1)[0] + ".ngc"
     with open(out, "w", encoding="ascii", newline="\n") as fh:

@@ -185,6 +185,12 @@ def complete(services: Services, job, profile, plan, units=None, want_post: bool
                     out.findings += check_native_cycles(out.plan, out.post)
                 except Exception as exc:  # equivalence check is advisory
                     out.errors.append(f"cycle check failed: {exc}")
+                try:
+                    # R3: feed approach re-measured on the rounded posted moves
+                    from convlathe.plan.entry import check_posted
+                    out.findings += check_posted(out.plan, job, profile, out.post)[0]
+                except Exception as exc:
+                    out.errors.append(f"posted entry check failed: {exc}")
             except Exception as exc:
                 out.errors.append(f"post failed: {exc}")
     return out

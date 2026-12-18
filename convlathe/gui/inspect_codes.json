@@ -75,7 +75,13 @@
   "form.field_name": 54,
   "form.field_nose_radius": 55,
   "form.field_number": 56,
-  "form.tool_preview": 57
+  "form.tool_preview": 57,
+  "form.box_approach": 58,
+  "form.box_approach.b_approach_reset": 59,
+  "form.box_approach.b_approach_toggle": 60,
+  "form.box_approach.field_feed_approach_mm": 61,
+  "form.box_approach.field_x_position_mm": 62,
+  "form.box_approach.field_z_position_mm": 63
  },
  "P": {
   "playback": 1,
