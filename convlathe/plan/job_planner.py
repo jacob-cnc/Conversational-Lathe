@@ -90,20 +90,18 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None,
     out: List[Move] = []
     prev_op_id: Optional[str] = None
 
-    for op in job.operations:
-        if not op.enabled:
-            continue
+    for op, parent, stage in _units(job, plan):
         tool = effective(job.tool(op.tool_id)) if op.tool_id else None   # TE-4
         planner = get_planner(op.type)
         if planner is None:
             plan.findings.append(Finding("UNIMPLEMENTED", Severity.REFUSE,
                                          f"{op.name or op.type}: no planner for operation type {op.type!r}",
-                                         op_id=op.id))
+                                         op_id=parent.id, stage=stage))
             continue
         if op.type not in EVENT_TYPES and tool is None:
             plan.findings.append(Finding("NO_TOOL", Severity.REFUSE,
-                                         f"{op.name or op.type}: no tool assigned", op_id=op.id,
-                                         actions=["assign tool"]))
+                                         f"{op.name or op.type}: no tool assigned", op_id=parent.id,
+                                         stage=stage, actions=["assign tool"]))
             continue
         # the pose the operation starts from: after a tool change the tool
         # comes from the park position (Quick Moves inherit it, Codex finding)
@@ -121,8 +119,33 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None,
             # M02: passes converted to an independent Quick Moves sequence
             res.moves = [m for m in res.moves if m.pass_id not in detached]
         for f in res.findings:
-            if getattr(f, "op_id", None) is None:
-                f.op_id = op.id
+            if getattr(f, "op_id", None) is None or f.op_id == op.id:
+                f.op_id = parent.id
+            if stage is not None and getattr(f, "stage", None) is None:
+                f.stage = stage
+        res.stats.setdefault("parent_id", parent.id)
+        if stage is not None:
+            res.stats["stage"] = stage
+        decl = res.stats.get("declare_front")
+        if decl and section is not None:
+            # a measured face front is declared once to the incoming stock,
+            # before it is recorded for preview, entry checks and validation
+            from ..planners.face import declare_front
+            ok, discard, added = declare_front(section, decl["z"], decl["z_target"], decl["r_in"],
+                                               decl["r_out"], decl["confirm"])
+            res.stats["declared"] = {"applied": ok, "discarded": discard, "added": added}
+            if not ok:
+                plan.findings.append(Finding(
+                    "FACE_MEASURED_CONFLICT", Severity.REFUSE,
+                    f"{op.name or op.type}: the measured stock front Z{decl['z']:.3f} would discard modeled "
+                    "material in front of it. Confirm the correction to treat that volume as air, or "
+                    "restore Auto.", op_id=parent.id, stage=stage,
+                    actions=["confirm correction", "restore Auto"], inputs={"z": decl["z"]}))
+            elif discard:
+                plan.findings.append(Finding(
+                    "FACE_MEASURED_APPLIED", Severity.INFO,
+                    f"{op.name or op.type}: measured front Z{decl['z']:.3f} applied; modeled stock in front "
+                    "of it is treated as air.", op_id=parent.id, stage=stage))
         plan.findings.extend(res.findings)
         motion = [m for m in res.moves if m.is_motion() or m.kind is MoveKind.CYCLE]
         if not res.moves:
@@ -200,6 +223,34 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None,
         return plan
     plan.findings += run_checks(plan, job, profile, initial_section)
     return plan
+
+
+def _units(job: Job, plan: Plan):
+    """Planner requests in execution order: ``(op, parent, stage key)``.
+    An OD / ID Profile expands into its enabled stages (model/profile_op.py)
+    with stage IDs ``parent#key``; every other operation is its own unit."""
+    from ..model.profile_op import PROFILE_TYPE, expand_stages
+    sev = {"info": Severity.INFO, "warning": Severity.WARNING, "refuse": Severity.REFUSE,
+           "acknowledge": Severity.ACK}
+    for op in job.operations:
+        if not op.enabled:
+            continue
+        if op.type != PROFILE_TYPE:
+            yield op, op, None
+            continue
+        try:
+            ex = expand_stages(op, job)
+        except Exception as exc:
+            plan.findings.append(Finding("PLANNER_ERROR", Severity.REFUSE,
+                                         f"{op.name or 'Profile'}: stage expansion failed: {exc!r}",
+                                         op_id=op.id))
+            continue
+        for level, code, msg in ex.findings:
+            plan.findings.append(Finding(code, sev.get(level, Severity.WARNING), msg, op_id=op.id,
+                                         actions=["disable toolpath"] if code == "PROFILE_EMPTY" else []))
+        plan.stages[op.id] = {"sequence": [st.key for st in ex.stages], **ex.summary}
+        for st in ex.stages:
+            yield st.op, op, st.key
 
 
 def run_checks(plan: Plan, job: Job, profile: Optional[MachineProfile] = None, section=None,

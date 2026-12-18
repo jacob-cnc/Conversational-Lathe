@@ -371,5 +371,13 @@ def op_allowance(op, side: str = "") -> Tuple[float, float]:
         floor, wall = float(p.get("leave_floor", 0.0) or 0.0), float(p.get("leave_wall", 0.0) or 0.0)
         return (wall, floor) if side == "face" else (floor, wall)
     if op.type == "face":
-        return (0.0, float(p.get("finish_leave", 0.0) or 0.0))
+        lz = p.get("leave_z", p.get("finish_leave", 0.0))
+        if str(p.get("stage", "both")) != "rough":
+            return (0.0, 0.0) if p.get("leave_z") is not None else (0.0, float(p.get("finish_leave", 0.0) or 0.0))
+        return (0.0, float(lz or 0.0))
+    if op.type == "profile":
+        # rough only keeps both allowances (Q4); with finishing on, to size
+        if (p.get("finish") or {}).get("enabled", True):
+            return (0.0, 0.0)
+        return (float(p.get("leave_radial", 0.2) or 0.0), float(p.get("leave_axial", 0.1) or 0.0))
     return (0.0, 0.0)

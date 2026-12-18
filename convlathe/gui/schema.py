@@ -130,7 +130,8 @@ def op_schema(op_type: str, side: str = "") -> List[F]:
 
 OP_LABELS = {"face": "Face", "rough_turn": "Rough turn", "finish": "Finish", "drill": "Drill",
              "groove": "Groove", "part": "Part off", "thread": "Thread",
-             "quick_moves": "Quick moves", "event": "Event", "rough_contour": "Rough contour", "form": "Form plunge"}
+             "quick_moves": "Quick moves", "event": "Event", "rough_contour": "Rough contour",
+             "form": "Form plunge (retired)", "profile": "Profile"}
 
 FEATURE_SCHEMAS = {
     "span": [F("d", "Ø", Kind.DIAMETER), F("z_front", "Z front", Kind.AXIAL), F("z_back", "Z back", Kind.AXIAL)],

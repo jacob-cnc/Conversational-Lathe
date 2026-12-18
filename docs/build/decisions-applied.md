@@ -95,6 +95,28 @@ machining limits.
 
 Tests: `test_independent_extend_and_trim_per_end`, `test_open_back_needs_operator_chuck_face`, plus the earlier open-front and legacy trim tests.
 
+## Rev 5.2 · R2 profile stages, finish schedule and face (2026-12-18)
+
+Planning model only; the inspector is R6, extent editing R7, entry
+approach R3. Nothing here was run on the machine.
+
+| Item | Applied | Where |
+|---|---|---|
+| A1 one profile toolpath | `profile` operation (OD/ID) owns side, geometry, stages, tools, feeds, rpm, X/Z allowances, face, extent and finish extent; expanded into ordered stage requests with stable `parent#stage` ids through moves, stock, findings (`stage`), NGC headers. Both stages off: `PROFILE_EMPTY` (warning, action Disable toolpath), no motion. Existing rough_turn/finish ops are not merged. | `model/profile_op.py`, `plan/job_planner.py` |
+| Q2/Q9 face order | Rough face first whenever roughing is on. Default: rough face → rough profile → finish face continuously into the profile (one chain from the centre/band edge across the rim, entered along −Z). `finish_first`: rough face → finish face → rough profile → finish profile. When the join is infeasible (finish range not at the rim, face Z ≠ profile front, left-hand tool, comp off, internal tool on OD) the face and profile finish separately with `FACE_SEPARATE_FINISH` naming the reason. Rough-only: face then profile, no finish. Finish-only: joined finish. | `model/profile_op.py`, `planners/finish.py` |
+| Q3 finish schedule | One cut default; equal cuts over independent X and Z stock; optional `final_x`/`final_z` reserved first; impossible splits refused at planning (`FINISH_SPLIT`); spring passes separate (`pass_kinds`). Intermediate cuts follow the profile dilated by the remaining stock as an axis-aligned box then the nose disk (no scalar normal offset, no uniform Z shift); the last cut is the exact offset. Old finish ops (no `leave_radial`/`leave_axial`) keep the legacy scalar `allowance`. | `planners/finish.py` |
+| Q4 rough only | Allowances retained (`ROUGH_ONLY` info names them); `profile_op.zero_allowances` is the explicit one-edit Zero X and Z. | `model/profile_op.py` |
+| Q5 tools | Rough and finish each have their own tool, feed and rpm; same T: no tool change, spindle event per stage. | `plan/job_planner.py` |
+| Q7/Q8 extent | One vertex interval for both stages, optional narrower finish extent inside it; a break at a range end belongs to the following segment unless `break_owner: "previous"`. Rough uses the extent's Z window with the whole geometry; finish slices the chain. | `geometry/profile.py`, `geometry/features.py` |
+| Face stock | Auto = most forward remaining material inside the band (a boss outside adds no passes); unknown space in front → Unknown, single pass + `STOCK_ASSUMED`; measured front declared once to incoming stock (unknown → material, discarding modeled stock refused until `confirm_discard`: `FACE_MEASURED_CONFLICT`); material to remove, rough removal max(0, front − Z − leave), thinner than leave → no rough cut + `FACE_LEAVE_ACTUAL`, `FACE_ALREADY_FINISHED`, `FACE_STOCK_SHORT`. Inferred band limits report their source. | `planners/face.py` |
+| Later-op heuristic | Profile rough stages know the linked finish stage (`_linked_finish`); standalone rough ops keep the scan. | `planners/rough.py` |
+| ID Contour | Refused as `CONTOUR_ID_UNAVAILABLE`, never Standard. | `model/profile_op.py` |
+| Form Plunge | Retired: `FORM_RETIRED` refusal, params kept, removed from the preset menu. | `planners/form.py`, `gui/quick.py` |
+
+Examples: `profile-od` (stepped shaft, integrated face, two finish cuts,
+joined rim), `profile-od-early-face` (T1→T2→T1→T2), `profile-id` (Ø20→Ø22,
+same T). Tests: `tests/planners/test_profile_stages.py`.
+
 ## Rev 5 · R5 machine-PC layout and playback tool (UX review 5.2 §2, §F 1-3)
 
 Applied on `claude/project-thread-mpfo13`. Implementation only; no machine-PC

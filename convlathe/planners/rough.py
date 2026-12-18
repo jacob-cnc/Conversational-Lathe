@@ -577,6 +577,13 @@ def _region_floor(hf, fr, floor, mat, in_region, z_front, z_back, ends, limits=N
 
 
 def _semi_finish_follows(op, ctx) -> bool:
+    """Whether a multi-cut finish follows on the same profile. A profile
+    stage knows its linked finish stage explicitly (UX review 5.2
+    "Engineering boundary"); only standalone rough operations fall back to
+    scanning later operations."""
+    linked = op.params.get("_linked_finish")
+    if linked is not None:
+        return bool(linked.get("enabled")) and int(linked.get("passes", 1) or 1) > 1
     ops = list(getattr(ctx.job, "operations", []) or [])
     try:
         k = next(n for n, o in enumerate(ops) if o.id == op.id)
