@@ -1,5 +1,11 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## Preview architecture · handoff to Claude
+
+Jacob wants the actual mounted tool in the lathe preview, continuous movement and shaped OD/ID threads. [Implementation plan and acceptance cases](../docs/build/preview-architecture.md). Claude owns implementation. Codex will independently review geometry, workflow and test evidence. The proposed timing constants are starting points for evaluation.
+
+Start with one event-aware sequence and physical pose resolver. Reuse the editor's tool geometry and the planner's cycle detail. Keep the current PR 37 speed control, move stepping and NGC mapping. Build the axial thread section against the resolved T7 form and preserve a clear distinction between intended thread shape and stock removed so far. Please return the evidence listed for each phase and flag unresolved geometry conventions before relying on them.
+
 ## Approved review notes · PRs 30–32
 
 Jacob approved these review points. [PR 32](https://github.com/jacob-cnc/Conversational-Lathe/pull/32) supersedes the earlier G05-Q1 default.
