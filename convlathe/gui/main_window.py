@@ -125,7 +125,7 @@ class MainWindow(QMainWindow):
 
         self.statusBar().hide()        # UX6: readout under the viewer, notices as toasts
         self.toast = Toast(self.view)
-        self.empty_card = EmptyCard(templates=self._templates_dir() is not None)
+        self.empty_card = EmptyCard(templates=True)       # thread templates always exist
         attach_overlay(self.view, self.empty_card)
         self.empty_card.action.connect(self._empty_action)
         missing = [k for k, v in self.services.summary().items() if k != "planners" and v != "available"]
@@ -206,7 +206,7 @@ class MainWindow(QMainWindow):
         self.addToolBar(tb)
         fm = mb.addMenu("&File")
         self._act("&New", self.file_new, QKeySequence.New, fm, tb)
-        self._act("New from &Thread Template…", self.file_new_thread_template, None, fm)
+        self._act("&Templates…", self.open_templates, None, fm)
         self._act("&Open…", self.file_open, QKeySequence.Open, fm, tb)
         self.recent_menu = fm.addMenu("Open &Recent")
         self._act("&Save", self.file_save, QKeySequence.Save, fm, tb)
@@ -565,19 +565,7 @@ class MainWindow(QMainWindow):
         elif key == "open":
             self.file_open()
         elif key == "templates":
-            d = self._templates_dir()
-            path, _ = QFileDialog.getOpenFileName(self, "Open a template", str(d or ""), "Lathe job (*.json)")
-            if path and self._confirm_discard():
-                try:
-                    import json
-                    from ..model.document import Job
-                    with open(path, encoding="utf-8") as fh:
-                        job = Job.from_dict(json.load(fh))
-                except Exception as exc:
-                    QMessageBox.critical(self, "Template", f"Could not open {path}:\n{exc}")
-                    return
-                self.doc.new(job)         # a copy: saving never overwrites the template
-                self._reset_after_load()
+            self.open_templates()
         self._update_chrome()
 
     def _update_chrome(self) -> None:
@@ -925,23 +913,35 @@ class MainWindow(QMainWindow):
             self.doc.new()
             self._reset_after_load()
 
-    def file_new_thread_template(self) -> None:
-        """A new job from an OD thread template (convlathe.thread_templates)."""
-        from PyQt5.QtWidgets import QInputDialog
-        from .. import thread_templates as tt
-        fams = [f for f, es in tt.by_family().items() if es]
-        fam, ok = QInputDialog.getItem(self, "Thread template", "Thread family:", fams, 0, False)
-        if not ok:
+    def open_templates(self, choice=None) -> None:
+        """Templates picker (start card and File menu): example jobs and the OD
+        thread templates. The new job is unsaved; templates are never changed."""
+        if choice is None:
+            from .templates_dialog import TemplatesDialog
+            dlg = TemplatesDialog(self._templates_dir(), self)
+            if not dlg.exec_():
+                return
+            choice = dlg.choice()
+        if not choice or not self._confirm_discard():
             return
-        entries = tt.by_family()[fam]
-        labels = [e.label for e in entries]
-        lab, ok = QInputDialog.getItem(self, "Thread template", f"{fam} size:", labels, 0, False)
-        if not ok or not self._confirm_discard():
+        kind, value = choice
+        try:
+            if kind == "thread":
+                from .. import thread_templates as tt
+                e = tt.entry(value)
+                job = tt.build(value, machine=self.doc.job.machine or "industry-zx")
+            else:
+                import json
+                from ..model.document import Job
+                e = None
+                with open(value, encoding="utf-8") as fh:
+                    job = Job.from_dict(json.load(fh))
+        except Exception as exc:
+            QMessageBox.critical(self, "Template", f"Could not open {value}:\n{exc}")
             return
-        e = entries[labels.index(lab)]
-        self.doc.new(tt.build(e.id, machine=self.doc.job.machine or "industry-zx"))
+        self.doc.new(job)                 # a copy: saving never overwrites the template
         self._reset_after_load()
-        if not e.verified:
+        if e is not None and not e.verified:
             self.notify(f"{e.designation}: provisional data - {e.note}", 10000)
 
     def file_open(self, path=None) -> None:
