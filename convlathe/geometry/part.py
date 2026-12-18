@@ -78,7 +78,9 @@ def _feature_bounds(f) -> List[Tuple[str, List[Tuple[float, float]]]]:
             zf = float(p.get("z_front", 0.0))
             return [("id", [(zf, float(p["d"]) / 2), (zf - float(p.get("depth", 0.0)), float(p["d"]) / 2)])]
         if f.kind == "thread" and "d_major" in p:
-            r = float(p["d_major"]) / 2
+            # a thread is finished at its root where one is known (T5: the derived
+            # d_root of a PD-targeted thread); else at the nominal crest
+            r = float(p.get("d_root") or p["d_major"]) / 2
             sd = "id" if p.get("internal") else "od"
             return [(sd, [(float(p.get("z_front", 0.0)), r), (float(p.get("z_back", 0.0)), r)])]
         if f.kind == "face":

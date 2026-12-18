@@ -1,6 +1,6 @@
 # Thread program templates: data and format (draft)
 
-Status 2026-12-18: data phase only. T1-T6 approved with qualifications
+Status 2026-12-18: built (`convlathe/thread_templates`, File > New from Thread Template). T1-T6 approved with qualifications
 (agent-sync/codex-lathe.md, PR 2 comment 7830160116); applied below. No app code is changed until the UX
 rework round is finished (Jacob, 2026-12-18). Scope from Jacob's request:
 OD threads only; UNC and UNF #4 to 1"; ISO metric M3 to M25 (coarse and
@@ -14,10 +14,10 @@ and sensible tools.
 
 | Table | Class | Source | Status |
 |---|---|---|---|
-| [un-3a.csv](un-3a.csv): 28 sizes, #4-40 to 1-12 | 3A | NBS Handbook H28 (1969) Part I, Table 2.21 "Standard series limits of size, Unified screw threads", pp. 2.26-2.30. H28 is the federal adoption of ASME (ASA) B1.1 and carries the same tables. | **Verified.** Transcribed from the NIST scan and checked against the ASME B1.1 tolerance formulas. All major and pitch-diameter limits agree to 0.0001 in. One scan error was corrected: 1/4-20 major max reads ".2590" and is 0.2500. |
-| [acme-3g.csv](acme-3g.csv): 9 sizes, 1/4-16 to 1-5 | 3G | NBS Handbook H28 Part III (1957 ed., NIST scan), Section XII = ASME B1.5 general purpose Acme. Table XII.4 (major/minor allowances and tolerances), XII.5 (PD allowance, 3G column), XII.7 (PD tolerance, 3G), XII.9 (limit formulas). | **Verified** against the tabulated allowances and tolerances. Acme is not standardised below 1/4", so the range starts at 1/4-16. |
-| [metric-4h.csv](metric-4h.csv): 13 coarse + 16 fine, M3x0.5 to M25x1.5 | 4h | ISO 965-1 tolerance formulas, as the vendored `thread_data.py` implements them | **Provisional, not verified.** I can't reach a published ISO 965-2 / ASME B1.13M table yet (see open question T1). One value already looks doubtful: M3x0.5 Td2. |
-| Trapezoidal Tr8x1.5 to Tr26x5 | 7e | ISO 2903 / DIN 103-4 | **Not compiled.** No public authoritative source found (see T2). |
+| [un-3a.csv](../../../convlathe/thread_templates/data/un-3a.csv): 28 sizes, #4-40 to 1-12 | 3A | NBS Handbook H28 (1969) Part I, Table 2.21 "Standard series limits of size, Unified screw threads", pp. 2.26-2.30. H28 is the federal adoption of ASME (ASA) B1.1 and carries the same tables. | **Verified.** Transcribed from the NIST scan and checked against the ASME B1.1 tolerance formulas. All major and pitch-diameter limits agree to 0.0001 in. One scan error was corrected: 1/4-20 major max reads ".2590" and is 0.2500. |
+| [acme-3g.csv](../../../convlathe/thread_templates/data/acme-3g.csv): 9 sizes, 1/4-16 to 1-5 | 3G | NBS Handbook H28 Part III (1957 ed., NIST scan), Section XII = ASME B1.5 general purpose Acme. Table XII.4 (major/minor allowances and tolerances), XII.5 (PD allowance, 3G column), XII.7 (PD tolerance, 3G), XII.9 (limit formulas). | **Verified** against the tabulated allowances and tolerances. Acme is not standardised below 1/4", so the range starts at 1/4-16. |
+| [metric-4h.csv](../../../convlathe/thread_templates/data/metric-4h.csv): 13 coarse + 16 fine, M3x0.5 to M25x1.5 | 4h | ISO 965-1 tolerance formulas, as the vendored `thread_data.py` implements them | **Provisional, not verified.** I can't reach a published ISO 965-2 / ASME B1.13M table yet (see open question T1). One value already looks doubtful: M3x0.5 Td2. |
+| [tr-7e.csv](../../../convlathe/thread_templates/data/tr-7e.csv): Tr10x2, Tr16x4, Tr20x4, Tr24x5 | 7e | DIN 103 values already vendored in `thread_data._TR_7E` | **Provisional.** Only the sizes the vendored data has. Tr8, 12, 14, 18, 22 and 26 need ISO 2903-2 Table 5. |
 
 The raw text of the NIST scans is not committed. The H28 PDFs are at
 nvlpubs.nist.gov (`nbshandbook28-1969p1.pdf`, `nbshandbook28supp1957pt3.pdf`).
@@ -148,3 +148,24 @@ File > New from template > Thread.
 * **T3 Relief standard.** ASME has no thread relief dimensions for inch threads.
 * **T4 Insert type.** Partial profile (one insert covers many pitches) or full profile (true root form).
 * **T5 Planner contract.** Add `pd_target` and tool tip geometry (`tip_radius` or `tip_flat`) so the planner derives depth from PD instead of the class minor max.
+
+## 8. As built (2026-12-18)
+
+* `convlathe/thread_templates/`: `catalog()`, `by_family()`, `geometry(entry)` and
+  `build(entry_id)`. Templates are generated from the CSVs when they are opened, so
+  there are no stale job files. The result is an ordinary editable job, and saving it
+  never touches the data.
+* Thread feature: `pd_target`, a derived `d_root`, `minor_max`/`minor_min`,
+  `thread_class` and `label` (the vendored `designation` too when the catalogue
+  has the size). The planner (`_root_from_pd`) recomputes the root from the
+  op's tool (`extra.tip_radius` / `extra.tip_flat`, else `nose_radius`) and
+  raises `THREAD_TOOL_ROOT` outside the class minor limits.
+* The part target in a thread's Z range is its root when `d_root` is known
+  (`geometry/part.py`), and the threading tool's nose centre is modelled one
+  nose radius behind the tip (`material/cutter.py`), because thread moves are
+  planned at the tip. Without that, the section model cut one nose radius too deep.
+* Wikipedia's ISO 965 6g table (a secondary source) matches the same code's 6g limits
+  for 21 of 22 sizes. M3x0.5 Td2 differs (75 vs 80 µm), so its 4h row is flagged.
+* Known leftovers: an M3x0.35 finish shows one `PART_OVERCUT_SUSPECTED` at
+  the relief (nominal target), and 3/8-16 roughing reports `INACCESSIBLE_STOCK` at
+  the chamfer. Roughing leaves about 0.3 mm instead of 0.2 mm (`RESIDUAL_STOCK`, info) on 43 sizes.

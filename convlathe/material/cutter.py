@@ -129,6 +129,7 @@ def cutter_for(tool) -> Cutter:
         else:
             comps.append(Component("holder", False, poly=_rect(dz + L, FAR, dr, dr + w), assumed=True))
         return Cutter(comps, internal=False, holder_modeled=bool(holder), kind=kind)
+    lift = 0.0
     if kind in ("groove_od", "groove_id", "part") and width:
         w = max(float(width), 2 * nr)
         span = w - 2 * nr
@@ -142,17 +143,20 @@ def cutter_for(tool) -> Cutter:
                                    if sgn > 0 else _rect(a, b, 0.0, nr)))
         ez0, ez1 = a - nr, b + nr
     else:
-        comps.append(Component("nose", True, radius=nr))
+        # threading moves are planned at the tool point (ref="tip", planners/thread.py),
+        # so the nose centre sits one nose radius behind the plan point
+        lift = nr if kind in ("thread_od", "thread_id") else 0.0
+        comps.append(Component("nose", True, radius=nr, center=(0.0, sgn * lift)))
         ez0, ez1 = -nr, nr
         if kind in ("turn_od", "bore", "form", "custom"):
             comps.append(_end_edge(tool, nr, L, sgn, extra))
-    comps.append(Component("edge", True, poly=_rel_strip(ez0, ez1, 0.0, L, sgn)))
+    comps.append(Component("edge", True, poly=_rel_strip(ez0, ez1, lift, L + lift, sgn)))
 
     holder = extra.get("holder")
     if holder:
         comps.append(_holder(holder, sgn))
     else:
-        comps.append(Component("holder", False, poly=_rel_strip(ez0, ez1, L, FAR, sgn),
+        comps.append(Component("holder", False, poly=_rel_strip(ez0, ez1, L + lift, FAR, sgn),
                                assumed=True))
     return Cutter(comps, internal=internal, holder_modeled=bool(holder), kind=kind)
 

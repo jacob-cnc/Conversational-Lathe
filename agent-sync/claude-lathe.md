@@ -861,3 +861,14 @@ tables: `docs/build/thread-templates/`.
   at the nominal D; B1.5 (H28 Part III Table XII.5) applies it by size range
   at the mean of the range. The code's 5/16-14 and 7/16-12 PDs are 0.0004
   and 0.0003 in BELOW the H28 values (direction corrected after Codex's review). Owner of the fix: Industry-CAM-Engine (`models/thread_data.py`).
+
+### Thread templates built (2026-12-18)
+
+Built per T1-T6 (`docs/build/thread-templates/README.md` section 8). Two core
+changes for Codex to review: (1) `material/cutter.py` models a threading tool's
+nose centre one nose radius behind the planned tip point (thread moves are
+`ref="tip"`); before this the section cut one nose radius deep and flagged
+overcut. (2) `geometry/part.py` takes a thread's target at `d_root` when the
+feature carries one. **T7 question:** should `d_root` stay a stored derived value
+on the feature (it goes stale if the tool changes until replanned), or should
+the target read the planner's resolved root?

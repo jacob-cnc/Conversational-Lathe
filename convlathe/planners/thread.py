@@ -25,6 +25,7 @@ from typing import List, Optional
 from ..model.document import Operation
 from ..plan.moves import Move, MoveKind, OpResult, Purpose
 from ..threads.g76 import g76_motion
+from ..threads.pd_target import tip_diameter, tool_tip
 from ..threads import thread_data as td
 from ..threads.sync import check_starts, check_sync, path_k, start_offsets, start_phases
 from ..units import MM_PER_IN
@@ -114,6 +115,8 @@ class ThreadPlanner(Planner):
         p = op.params
         prof = ctx.profile
         internal = t["internal"]
+        if not internal and feat.params.get("pd_target") is not None:
+            self._root_from_pd(t, feat, ctx.tool, res, op)
         sgn = 1.0 if internal else -1.0          # direction of cutting into the part, in r
         lead = t["pitch"] * t["starts"]
         rpm = float(p.get("rpm", prof.spindle.get("default_rpm", 300)))
@@ -241,6 +244,27 @@ class ThreadPlanner(Planner):
             "threading entry, pullout and phase on this target are not yet qualified (P1d)",
             op_id=op.id))
         return res
+
+    @staticmethod
+    def _root_from_pd(t: dict, feat, tool, res: OpResult, op: Operation) -> None:
+        """T5: the root comes from ``pd_target`` and the tool tip, not the class
+        minor max. Optional ``minor_max`` / ``minor_min`` (mm) on the feature bound it."""
+        fp = feat.params
+        radius, flat = tool_tip(tool) if tool is not None else (0.0, None)
+        pd = float(fp["pd_target"])
+        root = tip_diameter(pd, t["pitch"], t["form"], radius, flat)
+        t["d_root"], t["depth"] = root, (t["d_major"] - root) / 2.0
+        t["source"] = f"{t['source']}, PD target"
+        res.stats.update(pd_target=pd, d_root=root, tip_radius=radius, tip_flat=flat)
+        lo, hi = fp.get("minor_min"), fp.get("minor_max")
+        if (hi is not None and root > float(hi) + 1e-6) or (lo is not None and root < float(lo) - 1e-6):
+            res.findings.append(Finding(
+                "THREAD_TOOL_ROOT", Severity.WARNING,
+                f"this tool reaches PD {pd:.4f} mm with its tip at Ø{root:.4f} mm, outside the "
+                f"class minor limits ({lo if lo is not None else '-'} to {hi if hi is not None else '-'} mm); "
+                "choose a tool with a different tip", op_id=op.id, feature_id=feat.id,
+                inputs={"pd_target": pd, "d_root": root, "tip_radius": radius, "tip_flat": flat},
+                actions=["change tool"]))
 
     @staticmethod
     def _passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, dr_dz, start,

@@ -76,3 +76,13 @@ def test_generate_posts_and_syncs_lines(window):
     w.ngc.text.setTextCursor(QTextCursor(w.ngc.text.document().findBlockByNumber(line - 1)))
     mid = w.result.plan.moves[w._motion_idx[w.slider.value()]].move_id
     assert mid in res.post.line_map[line]
+
+
+def test_new_from_thread_template(window, monkeypatch):
+    from PyQt5.QtWidgets import QInputDialog
+    picks = iter([("UNC", True), ("1/4-20 UNC 3A", True)])
+    monkeypatch.setattr(QInputDialog, "getItem", staticmethod(lambda *a, **k: next(picks)))
+    window.file_new_thread_template()
+    job = window.doc.job
+    assert job.metadata["template"]["designation"] == "1/4-20 UNC"
+    assert [o.type for o in job.operations] == ["face", "rough_turn", "finish", "groove", "thread"]
