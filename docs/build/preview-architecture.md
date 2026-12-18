@@ -156,3 +156,27 @@ One complete redraw at 10,000 spans already exceeds the 16.7 ms target for 60 fp
 - In overview the slider already holds zero. Dispatching the first move ID through _ngc_line leaves playback_index unset because setValue(0) emits no change. The first _play_step advances directly to slider position 1. Explicit cursor seeks must work even when a widget value stays unchanged. Play must traverse the first approach.
 - Calling _setup_playback with the play toggle active leaves the timer running. When the plan is replaced, stop the clock and reject queued ticks from the old revision. A findings-only update to the same plan should preserve playback.
 - At 100 logical DPI the offscreen window requested at 1400 px expanded to 1506 px on the sleeve example. The single-line Findings hint and playback row contribute to minimum width. Check a real 1366 px desktop before adding labels. Allow hint wrapping or elision, preserve tool, diameter, Z and playback controls, and keep the full move ID available on demand. Recheck with actual installed fonts. Headless Qt without registered fonts exaggerated the minimum width and is unsuitable for layout acceptance.
+
+## Preview D · Independent thread section checks
+
+Desktop measurements at 7c77a77. Use the resolved planner geometry as the input to a display-only section. The existing [target columns](../../convlathe/geometry/part.py) do not carry enough data to reconstruct every thread. Keep their validation behavior separate from rendering changes.
+
+| Case | Observation | Acceptance shape |
+|---|---|---|
+| [1/2 NPT](../../examples/npt-half-inch.json) | Designation-only feature yields no thread bounds. Supplying the resolved front diameter explicitly gives a cylinder in the current columns. | For this job's planned external taper, crest/root Ø20.715514/17.812657 at Z0 and Ø21.715514/18.812657 at Z−16. Show both sloping envelopes. Use axial pitch 1.814286 mm for spacing. Path K of 1.815171 mm is different. |
+| [Two-start OD](../../examples/two-start.json) | A crest exists but the pitch-diameter-only root field is empty. | Ø25.4 crest, Ø21.504688 root, pitch 3.175, lead 6.35, phases 0°/180°. In the combined section the opposite sides align. Neither start changes the feature's axial limits. |
+| [Internal test job](../../tests/post/test_g76_native.py), _job(side="id") | The planner recognizes feature.side, but the column builder checks only params.internal and assigns the Ø40 bound to OD. With internal true it assigns Ø40 to ID, which describes the root alone. | Both descriptions must show the same bore section. Crest Ø36.562961 and root Ø40. Recesses go outward. Avoid inventing an outside diameter. Resolve side once, with the planner's explicit flag precedence and side fallback. |
+
+### Independent dimensional checks across the 70 straight OD job templates
+
+From each template's chosen major diameter, pitch diameter, resolved root and effective tip, I intersected the two straight flanks with the pitch and crest cylinders. All 70 gave a half-groove width of P/4 at pitch diameter within 0.00000001 mm, with positive crest widths. This checks internal consistency for the modeled symmetric form. It does not verify standards tables, actual insert dimensions or thread fit.
+
+For half-angle a, the axial crest width is P/2 − (major Ø − pitch Ø) tan(a). Use the following fixed checks against the rendered axial profile away from chamfers and reliefs. Measurements in mm.
+
+| Job | Crest Ø | Pitch Ø | Root Ø | Axial crest width |
+|---|---:|---:|---:|---:|
+| 1/4-20 UNC 3A | 6.247130 | 5.488940 | 4.489088 | 0.197259 |
+| 3/4-6 Acme 3G | 18.944590 | 16.699230 | 14.073956 | 1.535977 |
+| Tr20×4 7e provisional | 19.950000 | 17.772500 | 15.272026 | 1.416541 |
+
+The narrowest modeled crest was about 0.04683 mm on M3×0.35. Keep analytic flanks and tangent arcs available through zoom. A fixed 0.05 mm axial sampling grid can miss that entire crest. Test the section between grid points and across the zoom fallback. Verify the displayed shape separately from the pass-specific removal state.
