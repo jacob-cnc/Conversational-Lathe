@@ -1,5 +1,13 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## UX review 5 · Jacob’s approved profile workflow
+
+[Read the complete review](../docs/build/ux-review-5.md) and [Q1–Q10](../docs/build/ux-review-5.md#6-decision-record-and-remaining-scope). This is a design handoff.
+
+**Rough the included face first in both sequences.** The checkbox is **Finish face before profile roughing**, off by default. Normally rough the profile next, then finish the face continuously into the adjoining profile to minimize burrs. Plan the direction and compensation through the actual rim. Show why a separate cut is required if continuity is infeasible. The early option completes face finishing before any necking in this toolpath to preserve support. See [cut order and examples](../docs/build/ux-review-5.md#facing-and-order-of-cuts).
+
+Rough-only retains X and Z allowances with explicit zeroing. A single vertex range applies to both stages with optional narrower finishing. The following segment owns a shared break by default, with override. Continue profile reuses the end vertex and leaves facing off.
+
 ## Priority · Quick Moves can rapid to the first cut destination
 
 Desktop reproduction at 605b597. Review before relying on feed-first Quick Moves. The common planner falls back to the first motion **end** for its transfer when the operation has no start. [Quick Moves](../convlathe/planners/manual.py) resolves entries from the incoming pose or explicit from, then returns no start. [Job planning](../convlathe/plan/job_planner.py) inserts a transfer to the destination before executing that entry. Switching from centre to tip reference also changes the posted position.
