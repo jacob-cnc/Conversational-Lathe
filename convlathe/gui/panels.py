@@ -284,9 +284,15 @@ class NgcPanel(QWidget):
         self.line_map: Dict[int, List[str]] = {}
         self.move_lines: Dict[str, List[int]] = {}
         self._quiet = False
+        self.draft = False
 
-    def set_result(self, post, stale: bool = False, note: str = "") -> None:
+    def set_result(self, post, stale: bool = False, note: str = "", draft: bool = False,
+                   decision=None) -> None:
+        """``draft``: the output decision blocked this text (R1). It is still
+        shown for diagnosis, under an unmistakable label, and is never what
+        Save & Generate or Export writes."""
         self._quiet = True
+        self.draft = bool(post is not None and draft)
         if post is None:
             self.text.setPlainText("")
             self.line_map, self.move_lines = {}, {}
@@ -295,15 +301,20 @@ class NgcPanel(QWidget):
             self.text.setPlainText(post.text)
             self.line_map = dict(post.line_map or {})
             self.move_lines = dict(post.move_lines or {})
-            self.info.setText(f"{post.units.value} · {len(post.text.splitlines())} lines · "
-                              f"rev {post.job_revision} · sha256 {post.digest[:12]}"
+            head = "DRAFT · output blocked, not written · " if self.draft else ""
+            state = f" · {decision.state.value}" if decision is not None and not self.draft else ""
+            self.info.setText(f"{head}{post.units.value} · {len(post.text.splitlines())} lines · "
+                              f"rev {post.job_revision} · sha256 {post.digest[:12]}{state}"
                               + ("   ⚠ STALE: job changed since generation" if stale else ""))
+        self.info.setProperty("role", "error" if self.draft or stale else "")
+        from .theme import repolish
+        repolish(self.info)
         self._quiet = False
 
     def mark_stale(self, stale: bool) -> None:
         t = self.info.text().split("   ⚠")[0]
         self.info.setText(t + ("   ⚠ STALE: job changed since generation" if stale else ""))
-        self.info.setProperty("role", "error" if stale else "")
+        self.info.setProperty("role", "error" if stale or getattr(self, "draft", False) else "")
         from .theme import repolish
         repolish(self.info)
 

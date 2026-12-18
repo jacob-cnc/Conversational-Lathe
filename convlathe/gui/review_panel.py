@@ -111,10 +111,21 @@ def review_summary(result, job, profile, review_findings=None) -> dict:
             "lines": len(post.text.splitlines()), "units": post.units.value,
             "digest": post.digest[:12], "revision": post.job_revision},
         "errors": list(getattr(result, "errors", []) or []),
+        "output": _output(result),
         "capabilities": capability_rows(result, profile, review_findings),
         "encoder": bool((getattr(profile, "spindle", None) or {}).get("encoder")),
         "manual_spindle": bool((getattr(profile, "spindle", None) or {}).get("manual_speed")),
     }
+
+
+def _output(result) -> Optional[dict]:
+    """R1: the one output decision, as Review shows it."""
+    d = getattr(result, "decision", None)
+    if d is None:
+        return None
+    return {"state": d.state.value, "summary": d.summary(), "can_write": d.can_write,
+            "draft": d.draft, "revision": d.ident.job_revision, "units": d.ident.units,
+            "written": d.written}
 
 
 class ReviewPanel(QScrollArea):
@@ -148,7 +159,16 @@ class ReviewPanel(QScrollArea):
         e = html.escape
         parts = ["<h3 style='margin:2px 0'>Program</h3>"]
         prog = s["program"]
-        if prog:
+        out = s["output"]
+        if out:
+            col = {"ready to export": t.ok, "file written": t.ok, "output blocked": t.error}.get(
+                out["state"], t.warn)
+            parts.append(f"<p style='color:{col}'><b>{e(out['summary'])}</b></p>")
+        if prog and out and out["draft"]:
+            parts.append(f"<p style='color:{t.error}'>Draft only: {prog['lines']} lines · "
+                         f"{e(prog['units'])} · revision {prog['revision']}. Shown for diagnosis; "
+                         "Save &amp; Generate and Export will not write it.</p>")
+        elif prog:
             parts.append(f"<p>{prog['lines']} lines · {e(prog['units'])} · revision {prog['revision']} · "
                          f"<code>{e(prog['digest'])}</code></p>")
         else:

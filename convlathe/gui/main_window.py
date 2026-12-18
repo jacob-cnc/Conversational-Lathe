@@ -605,7 +605,7 @@ class MainWindow(QMainWindow):
                 self.notify("Add an operation from the tree, or use Quick turning on the right", 6000)
         elif key == "review":
             self.generate(want_post=True)
-            self.bottom.setCurrentWidget(self.review if self.result and self.result.post else self.findings)
+            self.bottom.setCurrentWidget(self.review if self.result and self.result.can_write else self.findings)
 
     def _templates_dir(self):
         here = Path(__file__).resolve().parents[2] / "examples"
@@ -837,11 +837,14 @@ class MainWindow(QMainWindow):
         if want_post:
             self.review.set_result(res, job, self._profile(), self.findings.review_findings)
             if res.post is not None:
+                # R1: a blocked post is shown as a labelled draft, never as the program
                 self.post_rev = job.revision
-                self.ngc.set_result(res.post)
-                self.bottom.setCurrentWidget(self.ngc)
+                self.ngc.set_result(res.post, draft=res.draft, decision=res.decision)
+                self.bottom.setCurrentWidget(self.findings if res.draft else self.ngc)
             else:
                 note = "; ".join(self._notes()) or "No program"
+                if res.decision is not None:
+                    note = res.decision.summary() + (f" · {note}" if self._notes() else "")
                 self.ngc.set_result(None, note=note)
                 self.bottom.setCurrentWidget(self.findings)
 
@@ -868,29 +871,62 @@ class MainWindow(QMainWindow):
         self.tree.populate(job, keep=self.sel)
 
     def save_and_generate(self) -> None:
+        """Save the editable job (always allowed, even while output is
+        blocked), then write the ``.ngc`` only if the one output decision for
+        this revision says ready (R1)."""
         if not self.file_save():
             return
         res = self.generate(want_post=True)
-        if res and res.post is not None:
-            ngc = self.doc.path.with_suffix(".ngc")
-            self._write_ngc(ngc, res.post.text)
+        ngc = self.doc.path.with_suffix(".ngc")
+        if res is None or not res.can_write:
+            self._not_written(res, ngc, f"Saved {self.doc.path.name}.")
+            return
+        if self._write_program(ngc, res):
             self.notify(f"Saved {self.doc.path.name} and {ngc.name}", 8000, "ok")
 
     def export_ngc(self) -> None:
-        if not self.result or self.result.post is None or self.post_rev != self.doc.job.revision:
-            self.generate(want_post=True)
-        if not self.result or self.result.post is None:
-            QMessageBox.information(self, "Export NGC", "No program: see Findings.")
+        job = self.doc.job
+        res = self.result
+        if res is None or res.decision is None or res.post is None or not res.decision.matches(
+                job, self._profile()) or self.post_rev != job.revision:
+            res = self.generate(want_post=True)
+        start = self.doc.path.with_suffix(".ngc") if self.doc.path else Path("program.ngc")
+        if res is None or not res.can_write:
+            self._not_written(res, start, "")
+            QMessageBox.information(self, "Export NGC", self._blocked_text(res, start))
             return
-        start = str(self.doc.path.with_suffix(".ngc")) if self.doc.path else "program.ngc"
-        path, _ = QFileDialog.getSaveFileName(self, "Export NGC", start, "NGC (*.ngc *.nc *.tap)")
+        path, _ = QFileDialog.getSaveFileName(self, "Export NGC", str(start), "NGC (*.ngc *.nc *.tap)")
         if path:
-            self._write_ngc(Path(path), self.result.post.text)
+            self._write_program(Path(path), res)
 
-    def _write_ngc(self, path: Path, text: str) -> None:
-        tmp = path.with_name("." + path.name + ".tmp")
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+    def _blocked_text(self, res, path: Path) -> str:
+        from convlathe.output import existing_program
+        d = getattr(res, "decision", None)
+        msg = (d.summary() if d is not None else "No program") + ". See Findings."
+        old = existing_program(path)
+        if old is not None:
+            rev = old.get("revision")
+            same = rev == self.doc.job.revision
+            msg += (f" {path.name} on disk is from revision {rev}" if rev is not None
+                    else f" {path.name} on disk is from an unknown revision")
+            msg += " (current)." if same else f"; the job is at revision {self.doc.job.revision}."
+        return msg
+
+    def _not_written(self, res, path: Path, prefix: str) -> None:
+        self.notify((prefix + " Program not written: " if prefix else "Program not written: ")
+                    + self._blocked_text(res, path), 10000, "warn")
+
+    def _write_program(self, path: Path, res) -> bool:
+        from convlathe.output import OutputRefused, WriteFailed, write_ngc
+        try:
+            res.decision = write_ngc(res.decision, res.post.text, path, job=self.doc.job,
+                                     profile=self._profile())
+        except (OutputRefused, WriteFailed) as exc:
+            QMessageBox.warning(self, "NGC not written", str(exc))
+            self.notify(str(exc), 10000, "error")
+            return False
+        self.review.set_result(res, self.doc.job, self._profile(), self.findings.review_findings)
+        return True
 
     # ---- playback -------------------------------------------------------------
     def _setup_playback(self, plan) -> None:

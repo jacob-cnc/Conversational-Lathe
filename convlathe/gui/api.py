@@ -86,10 +86,20 @@ class GenerateResult:
     preview_only: bool = False              # True when plan_job was missing
     errors: List[str] = field(default_factory=list)
     section_states: list = field(default_factory=list)   # [(op_id or None, Section)] incoming per op, last = final
+    decision: object = None                 # output.OutputDecision: the one answer every writer obeys
 
     @property
     def text(self) -> str:
         return getattr(self.post, "text", "") if self.post else ""
+
+    @property
+    def can_write(self) -> bool:
+        return self.decision is not None and self.decision.can_write
+
+    @property
+    def draft(self) -> bool:
+        """Post text exists but output is blocked: show it labelled, never write it."""
+        return self.decision is not None and self.decision.draft
 
 
 def _preview_plan(job, profile):
@@ -132,18 +142,35 @@ def generate(services: Services, job, profile, units=None, want_post: bool = Tru
     except Exception as exc:
         out = GenerateResult()
         out.errors.append(f"planning failed: {exc}\n{traceback.format_exc(limit=3)}")
-        return out
+        return _decide(out, job, profile, units, want_post)
     return complete(services, job, profile, plan, units, want_post, preview)
+
+
+def _decide(out: GenerateResult, job, profile, units, want_post: bool) -> GenerateResult:
+    """R1: one output decision after every stage, bound to the job revision,
+    machine profile and program units (convlathe/output.py)."""
+    from convlathe.output import decide
+    out.decision = decide(job, profile, units, plan=out.plan, findings=out.findings, post=out.post,
+                          preview_only=out.preview_only,
+                          checks_pending=bool(getattr(out.plan, "checks_pending", False)),
+                          errors=out.errors, want_post=want_post)
+    return out
 
 
 def complete(services: Services, job, profile, plan, units=None, want_post: bool = True,
              preview_only: bool = False) -> GenerateResult:
     """Findings, material states, checks and (optionally) the post for a plan
-    that was already made, e.g. by the background Regenerator."""
+    that was already made, e.g. by the background Regenerator. The result
+    carries the one output decision (``result.decision``)."""
     out = GenerateResult(plan=plan, preview_only=preview_only)
     if plan is None:
         out.errors.append("no plan")
-        return out
+        return _decide(out, job, profile, units, want_post)
+    return _decide(_complete(services, job, profile, plan, units, want_post, out), job, profile,
+                   units, want_post)
+
+
+def _complete(services, job, profile, plan, units, want_post, out) -> GenerateResult:
     out.findings = list(getattr(out.plan, "findings", []))
     for opr in getattr(out.plan, "ops", []):
         for f in opr.findings:
@@ -172,10 +199,12 @@ def complete(services: Services, job, profile, plan, units=None, want_post: bool
         except Exception as exc:
             out.errors.append(f"checks failed: {exc}")
             return out
+    if want_post and not services.post.available:
+        out.errors.append("post not available: " + services.post.reason)
     if want_post and services.post.available and not out.preview_only:
         from convlathe.validation.findings import blocking
         if blocking(out.findings, set(job.acknowledged)):
-            out.errors.append("output blocked: resolve or acknowledge the blocking findings")
+            pass        # the decision reports the blocking findings; nothing is posted
         else:
             try:
                 out.post = services.post.fn(out.plan, job, profile, units)
