@@ -917,7 +917,7 @@ class ContextForm(QScrollArea):
         profile; per-operation overrides stored separately in mm. X is a
         radial (radius) clearance and is never halved from a diameter."""
         from ..plan import entry
-        if op.type not in entry.COVERED:
+        if op.type not in entry.COVERED | {entry.PROFILE_PARENT}:
             return
         from ..profiles import get_profile
         oid = op.id

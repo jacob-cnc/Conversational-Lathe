@@ -166,8 +166,8 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
             if t is not None:
                 cur_tool = t
         entry_req = None
-        if op is not None and op.type in _entry.COVERED:
-            entry_req = _entry.resolve(op, profile).feed_approach_mm
+        if _entry.covered_op(job, seg_op) is not None:
+            entry_req = _entry.resolve(_entry.covered_op(job, seg_op), profile).feed_approach_mm
         for idx in range(s0, s1):
             m = plan.moves[idx]
             if m.kind is MoveKind.EVENT:

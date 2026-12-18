@@ -60,6 +60,7 @@ KEYS = tuple(DEFAULT_APPROACH)
 # native cycles, threads, Quick Moves, events and custom blocks keep their
 # own rules (review 5.2 "Scope").
 COVERED = frozenset({"face", "rough_turn", "rough_contour", "finish", "groove", "part"})
+PROFILE_PARENT = "profile"            # an OD/ID Profile's stages are face / rough_turn / finish
 ROUND_PAD = 0.003                     # mm: worst posted rounding (inch 4 places, X on diameter)
 CONTACT_EPS = 1e-4                    # mm: a graze shallower than this is not a touch
 SEARCH_MM = 5.0                       # how far past the requested approach contact is looked for
@@ -69,6 +70,18 @@ LIMIT_TOL = 1e-9
 # ---------------------------------------------------------------------------
 # settings
 # ---------------------------------------------------------------------------
+
+def covered_op(job, op_id):
+    """The saved operation whose Approach settings govern ``op_id`` (a
+    profile stage ID resolves to its parent), or None when the move's
+    operation keeps its own entry rules."""
+    if not op_id:
+        return None
+    op = job.operation(op_id)
+    if op is None or op.type not in COVERED | {PROFILE_PARENT}:
+        return None
+    return op
+
 
 @dataclass
 class ApproachSettings:
@@ -696,7 +709,7 @@ def check_posted(plan, job, profile, post_result, section=None) -> Tuple[list, L
              "arc_ccw": MoveKind.ARC_CCW, "thread": MoveKind.THREAD}
     seq: List[Tuple[Move, Optional[object]]] = []     # (move in nose centre, tool)
     unverifiable: Dict[str, Move] = {}
-    ops_cov = {o.id for o in job.operations if o.type in COVERED}
+    ops_cov = {m.op_id for m in plan.moves if covered_op(job, m.op_id) is not None}
     for rm in rr.moves:
         ids = post_result.line_map.get(rm.line, [])
         pms = [by_id[i] for i in ids if i in by_id]
@@ -737,7 +750,6 @@ def check_posted(plan, job, profile, post_result, section=None) -> Tuple[list, L
 
     sec = (section or Section.from_setup(job)).copy()
     sec.check_holder = False
-    ops = {o.id: o for o in job.operations}
     moves = [m for m, _ in seq]
     found: list = []
     entries: List[Entry] = []
@@ -749,8 +761,8 @@ def check_posted(plan, job, profile, post_result, section=None) -> Tuple[list, L
 
     pos = None
     for i, (m, tool) in enumerate(seq):
-        op = ops.get(m.op_id) if m.op_id else None
-        if (pos is not None and op is not None and op.type in COVERED and tool is not None
+        op = covered_op(job, m.op_id)
+        if (pos is not None and op is not None and tool is not None
                 and m.end is not None and is_transition(moves, i)):
             j = next_motion(moves, i)
             run = _feed_run(moves, j)
