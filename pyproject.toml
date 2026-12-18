@@ -37,7 +37,7 @@ include = ["convlathe*"]
 [tool.setuptools.package-data]
 "convlathe.tools" = ["templates.json"]
 "convlathe.thread_templates" = ["data/*.csv"]
-"convlathe.gui" = ["resources/*.png", "resources/*.ico"]
+"convlathe.gui" = ["resources/*.png", "resources/*.ico", "inspect_codes.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

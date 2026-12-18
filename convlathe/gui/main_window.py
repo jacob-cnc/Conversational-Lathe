@@ -18,6 +18,7 @@ from ..profiles import INDUSTRY_ZX, get_profile
 from ..units import Kind, Units, from_internal
 from ..api import quick_journal
 from . import api, quick, theme
+from . import inspect as inspect_tool
 from .document import Document
 from .refine import INSPECT_DZ, INSPECT_MAX_WINDOW, SETUP, Refiner, auto_spacing, snap_window
 from .workspace import (PLAY_SPEED_DEFAULT, PLAY_SPEED_MAX, PLAY_SPEED_MIN, EmptyCard, ReadoutRow, StepStrip,
@@ -82,6 +83,7 @@ class MainWindow(QMainWindow):
         self.ngc = NgcPanel()
         self._build_layout()
         self._build_actions()
+        inspect_tool.install(self)            # F12 codes + Shift+F12 legend, as in the mill app
         self._connect()
 
         # background preview: Regenerator plans on a worker thread and drops
@@ -258,11 +260,24 @@ class MainWindow(QMainWindow):
             tm.addAction(a)
             self.theme_actions[name] = a
         self.theme_actions.get(theme.current().name, self.theme_actions["dark"]).setChecked(True)
-        self.debug_action = QAction("Visual &debug overlay", self, checkable=True)
-        self.debug_action.setShortcut(QKeySequence("F12"))
+        # F12 / Shift+F12: element codes and legend, the same tool and format as
+        # the mill app (gui/inspect.py, installed in __init__). The toolpath and
+        # material debug layers in the viewer are a separate toggle.
+        # The keys themselves are application shortcuts made by inspect.install;
+        # the menu only shows them, so they are not bound twice.
+        inspect_on = QAction("Visual &debug codes\tF12", self)
+        inspect_on.setToolTip("Show a stable code on every panel and control (F12); "
+                              "Shift+F12 opens the legend")
+        inspect_on.triggered.connect(lambda: self.inspect_overlay.toggle())
+        vm.addAction(inspect_on)
+        legend = QAction("Visual debug &legend\tShift+F12", self)
+        legend.triggered.connect(lambda: self.inspect_legend.toggle())
+        vm.addAction(legend)
+        self.debug_action = QAction("&Toolpath debug layers", self, checkable=True)
+        self.debug_action.setShortcut(QKeySequence("Ctrl+F12"))
         self.debug_action.setShortcutContext(Qt.ApplicationShortcut)
         self.debug_action.setToolTip("Display only: move ids, nose and tip points, tool reference corner, "
-                                     "material cells, contacts and findings (F12)")
+                                     "material cells, contacts and findings in the viewer (Ctrl+F12)")
         self.debug_action.toggled.connect(self.view.set_debug)
         vm.addAction(self.debug_action)
         self.addAction(self.debug_action)
