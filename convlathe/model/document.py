@@ -212,6 +212,10 @@ class Job:
         return next((t for t in self.tools if t.number == n), None)
 
     def operation(self, oid: str) -> Optional[Operation]:
+        """The saved operation; a profile stage ID (``parent#stage``)
+        resolves to its parent (model/profile_op.py)."""
+        if oid and "#" in oid:
+            oid = oid.split("#", 1)[0]
         return next((o for o in self.operations if o.id == oid), None)
 
     # ---- serialization (A9) --------------------------------------------

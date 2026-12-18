@@ -129,7 +129,6 @@ PRESETS: Tuple[Preset, ...] = (
     Preset("groove_profile", "Grooving", "Profile groove", "groove",
            {"strategy": "plunge", "finish": True, "feed": 0.05, "rpm": 500}, "groove_od", "od",
            "Groove feature with a profile or wall angle (trapezoid, radius floor)"),
-    Preset("form_plunge", "Grooving", "Form plunge", "form", {"feed": 0.04, "rpm": 400}, "form", "od"),
     Preset("part", "Part off", "Part off", "part",
            {"datum": "finished_face", "separation_pause": True, "feed": 0.05, "rpm": 500}, "part", "od"),
     Preset("quick_moves", "Manual", "Quick moves", "quick_moves", {"moves": []}, None, "",

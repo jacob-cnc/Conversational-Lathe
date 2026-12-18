@@ -171,7 +171,9 @@ class StockReplay:
         from ..tools.kinds import effective
         job, tool = self.job, None
         op = job.operation(sp.op_id) if sp.op_id else None
-        if op is not None and op.tool_id:
+        if sp.op_id and "#" in sp.op_id and sp.tool is not None:
+            tool = job.tool_by_number(sp.tool)      # profile stage: the stage's own tool
+        elif op is not None and op.tool_id:
             tool = job.tool(op.tool_id)
         if tool is None and sp.tool is not None:
             tool = job.tool_by_number(sp.tool)

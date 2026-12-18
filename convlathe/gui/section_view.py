@@ -522,7 +522,8 @@ class SectionView(QGraphicsView):
             if len(pts) < 2:
                 continue
             rapid = m.kind.value == "rapid"
-            sel = self.selected_op is not None and m.op_id == self.selected_op
+            sel = self.selected_op is not None and (m.op_id == self.selected_op or
+                                                    (m.op_id or "").split("#", 1)[0] == self.selected_op)
             dim = self.selected_op is not None and not sel
             color = QColor(t.rapid if rapid else t.paths.get(m.purpose.value, t.muted))
             if dim:
@@ -547,7 +548,9 @@ class SectionView(QGraphicsView):
         if self.playback_index is not None:
             return seq.spans[min(self.playback_index, len(seq.spans) - 1)], self.playback_fraction
         if self.selected_op is not None:
-            sp = next((x for x in seq.spans if x.op_id == self.selected_op and x.start is not None), None)
+            sp = next((x for x in seq.spans if (x.op_id == self.selected_op or
+                                                 (x.op_id or "").split("#", 1)[0] == self.selected_op)
+                       and x.start is not None), None)
             if sp is not None:
                 return sp, 1.0
         return None, 1.0

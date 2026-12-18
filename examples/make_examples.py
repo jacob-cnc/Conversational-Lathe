@@ -127,10 +127,63 @@ def bead_contour():
     return j
 
 
+def _shaft_feature():
+    """The stepped shaft of UX review 5.2 §3 B (vertices A-D)."""
+    return Feature(new_id("feat"), "profile", "Stepped shaft", "od", params={"vertices": [
+        {"z": 0.0, "d": 24.0},
+        {"z": -20.0, "d": 24.0, "corner": {"type": "fillet", "radius": 0.8}},
+        {"z": -20.0, "d": 36.0, "corner": {"type": "chamfer", "size": 0.5}},
+        {"z": -45.0, "d": 36.0}]})
+
+
+def profile_od():
+    """OD Profile, default face order: rough face -> rough profile (T1) ->
+    finish face continuously into the profile (T2), two equal finish cuts."""
+    from convlathe.api import add_profile
+    j = new_job("mm", "OD Profile · stepped shaft, integrated face")
+    j.setup.blank = {"d_outer": 40.0, "d_inner": 0.0, "z_front": 2.0, "z_back": -60.0}
+    f = _shaft_feature()
+    j.features.append(f)
+    ensure_tool(j, 1, "turn_od", nose_radius=0.8, description="CNMG rougher", insert="CNMG")
+    ensure_tool(j, 2, "turn_od", nose_radius=0.4, description="DCMT finisher", insert="DCMT")
+    add_profile(j, f.id, "od", 1, 2, name="OD Profile · shaft", leave_radial=0.2, leave_axial=0.1,
+                face={"enabled": True, "doc": 0.5},
+                rough={"doc": 1.5, "feed": 0.25, "rpm": 800},
+                finish={"passes": 2, "feed": 0.08, "rpm": 1200, "comp": "computer"})
+    return j
+
+
+def profile_od_early_face():
+    """Finish face before profile roughing: T1 -> T2 -> T1 -> T2."""
+    j = profile_od()
+    j.name = "OD Profile · early face finish (T1, T2, T1, T2)"
+    j.operations[0].params["face"]["finish_first"] = True
+    j.operations[0].params["finish"]["passes"] = 1
+    return j
+
+
+def profile_id():
+    """ID Profile on a tube: Ø20 bore to Ø22, integrated face outward from
+    the bore, same T for rough and finish (independent feed and rpm)."""
+    from convlathe.api import add_profile
+    j = new_job("mm", "ID Profile · Ø20 bore to Ø22, same tool")
+    j.setup.blank = {"d_outer": 40.0, "d_inner": 20.0, "z_front": 1.0, "z_back": -40.0}
+    f = Feature(new_id("feat"), "span", "Bore Ø22", "id", params={"d": 22.0, "z_front": 0.0, "z_back": -20.0})
+    j.features.append(f)
+    ensure_tool(j, 3, "bore", nose_radius=0.4, description="Boring bar", insert="CCMT", min_bore=16.0,
+                reach=40.0)
+    add_profile(j, f.id, "id", 3, 3, name="ID Profile · bore", leave_radial=0.15, leave_axial=0.1,
+                face={"enabled": True, "doc": 0.5, "d_outer": 40.0},
+                rough={"doc": 0.5, "feed": 0.15, "rpm": 700},
+                finish={"passes": 2, "feed": 0.06, "rpm": 900, "comp": "computer"})
+    return j
+
+
 if __name__ == "__main__":
     for name, job in [("journal-metric", journal()), ("sleeve-tube", sleeve(False)),
                       ("sleeve-solid", sleeve(True)), ("npt-half-inch", npt_thread()),
                       ("two-start", two_start()), ("face-groove", face_groove()), ("bead-recess", bead_recess()),
-                      ("bead-contour", bead_contour())]:
+                      ("bead-contour", bead_contour()), ("profile-od", profile_od()),
+                      ("profile-od-early-face", profile_od_early_face()), ("profile-id", profile_id())]:
         io.save(job, HERE / f"{name}.json")
         print("wrote", name)

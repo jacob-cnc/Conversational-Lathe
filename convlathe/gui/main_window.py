@@ -373,6 +373,12 @@ class MainWindow(QMainWindow):
         from ..geometry.part import op_allowance
         plan = self.result.plan if self.result else None
         order = [o.op_id for o in getattr(plan, "ops", []) or [] if o.moves]
+        stages = [k for k in order if op_id is not None and k.startswith(op_id + "#")]
+        if op_id is not None and op_id not in order and stages:
+            # a profile: before its first stage, after its last (model/profile_op.py)
+            i, j = order.index(stages[0]), order.index(stages[-1])
+            after = order[j + 1] if j + 1 < len(order) else None
+            return (stages[0], after, op_allowance(self.doc.job.operation(op_id)), op_id)
         if op_id is not None and op_id in order:
             i = order.index(op_id)
             after = order[i + 1] if i + 1 < len(order) else None

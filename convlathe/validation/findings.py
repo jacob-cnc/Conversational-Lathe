@@ -37,18 +37,22 @@ class Finding:
     location: Optional[Tuple[float, float]] = None   # (z, r) mm
     actions: List[str] = field(default_factory=list)
     inputs: dict = field(default_factory=dict)       # facts the finding depends on
+    stage: Optional[str] = None    # profile stage key ("rough", "finish", ...) under op_id
 
     @property
     def key(self) -> str:
         """Identity for scoped acknowledgment; changes when inputs change."""
-        blob = json.dumps([self.code, self.op_id, self.feature_id, self.inputs],
-                          sort_keys=True, default=str)
+        ident = [self.code, self.op_id, self.feature_id, self.inputs]
+        if self.stage:
+            ident.append(self.stage)
+        blob = json.dumps(ident, sort_keys=True, default=str)
         return hashlib.sha1(blob.encode()).hexdigest()[:16]
 
     def to_dict(self) -> dict:
         return {"code": self.code, "severity": self.severity.value, "message": self.message,
                 "op_id": self.op_id, "feature_id": self.feature_id, "move_ids": self.move_ids,
-                "location": self.location, "actions": self.actions, "key": self.key}
+                "location": self.location, "actions": self.actions, "key": self.key,
+                "stage": self.stage}
 
 
 def blocking(findings: List[Finding], acknowledged: set) -> List[Finding]:

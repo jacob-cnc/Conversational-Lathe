@@ -28,7 +28,7 @@ from __future__ import annotations
 import math
 
 from ..geometry.entities import Arc, Chain, Line, add, dot, left, mul, sub
-from ..geometry.features import feature_chain
+from ..geometry.features import extent_chain, feature_chain
 from ..geometry.offset import offset_chain
 from ..plan.moves import Move, MoveKind, OpResult, Purpose
 from ._common import (clearances, defaults, finish_result, info, p, pf, refuse, spindle_for,
@@ -91,24 +91,67 @@ class Finish(Planner):
 
         # one chain, front to back, travel in the tool's cutting direction
         segs = []
-        for f in feats:
-            br = feature_chain(f)
+        ext = p(op, "_extent")
+        if ext:                                       # profile stage: one vertex interval (Q7)
+            f = ctx.job.feature(ext.get("feature")) or feats[0]
+            br = extent_chain(f, ext.get("start"), ext.get("end"))
             for pr in br.problems:
                 res.findings.append(warn(op, "GEOMETRY", pr, feature_id=f.id))
             segs.extend(br.chain.segs)
+        else:
+            for f in feats:
+                br = feature_chain(f)
+                for pr in br.problems:
+                    res.findings.append(warn(op, "GEOMETRY", pr, feature_id=f.id))
+                segs.extend(br.chain.segs)
         if not segs:
             res.findings.append(refuse(op, "NO_GEOMETRY", "The feature has no section chain."))
             return res
         chain = Chain(segs)
         if chain.start[0] < chain.end[0]:
             chain = chain.reversed()                 # front (+Z) first
+        join = p(op, "_face_join")
+        if join:
+            # Q9: the final face cut runs across the rim into the profile as
+            # one connected chain, planned before compensation
+            r_from = _face_join_start(join, side, chain, ctx)
+            if r_from is None:
+                res.findings.append(refuse(op, "FACE_BAND", "The face band for the joined face finish is "
+                                           "unknown: enter the face Ø limits."))
+                return res
+            zf = float(join["z"])
+            if abs(chain.start[0] - zf) > 1e-6:
+                res.findings.append(refuse(op, "FACE_JOIN", f"The finish chain starts at Z{chain.start[0]:.3f}, "
+                                           f"not at the face Z{zf:.3f}."))
+                return res
+            if abs(r_from - chain.start[1]) > 1e-6:
+                chain = Chain([Line((zf, r_from), chain.start)] + list(chain.segs))
+            res.stats["face_join"] = {"z": zf, "r_from": round(r_from, 4), "rim": round(chain.segs[0].end[1], 4)
+                                      if len(chain.segs) > 1 else None}
         if tool.hand == "left":
             chain = chain.reversed()                 # a left-hand tool cuts toward +Z
 
-        offsets = []
-        for k in range(npass):
-            extra = allow * (npass - 1 - k) / npass if allow > 0 else 0.0
-            offsets.append(leave + extra)
+        schedule = bool(p(op, "schedule")) or p(op, "leave_radial") is not None \
+            or p(op, "leave_axial") is not None
+        spring = max(0, int(pf(op, "spring", 0)))
+        remaining = []
+        if schedule:
+            # Q3: equal cuts (optional final X / Z cut) over independent X
+            # and Z stock; intermediate cuts follow allowance envelopes,
+            # never a scalar normal offset; spring passes are separate
+            from ..model.profile_op import finish_schedule
+            remaining, probs = finish_schedule(pf(op, "leave_radial", 0.0), pf(op, "leave_axial", 0.0),
+                                               npass, p(op, "final_x"), p(op, "final_z"))
+            if probs:
+                res.findings.append(refuse(op, "FINISH_SPLIT", "Finish cuts: " + " ".join(probs),
+                                           actions=["use one cut", "add spring passes", "set the stock"]))
+                return res
+            offsets = [leave]
+        else:
+            offsets = []
+            for k in range(npass):
+                extra = allow * (npass - 1 - k) / npass if allow > 0 else 0.0
+                offsets.append(leave + extra)
 
         # the trailing end edge must not cut the part behind a back-facing
         # wall: each pass's profile is lifted to the end-edge floor less the
@@ -139,6 +182,24 @@ class Finish(Planner):
             targets.append(off)
         if any(f.severity.value == "refuse" for f in res.findings):
             return res
+        kinds = ["cut"] * len(paths)
+        if schedule:
+            inter = []
+            for rx, rz in remaining[:-1]:
+                env = _envelope_path(chain, side, nr, rx, rz, tool, front=bool(join) or _starts_radial(chain, side),
+                                     r_front=chain.start[1])
+                if env is None:
+                    res.findings.append(refuse(op, "OFFSET", "An intermediate finish envelope collapsed."))
+                    return res
+                inter.append(env)
+            paths = inter + paths + [paths[-1]] * spring
+            kinds = ["cut"] * (len(inter) + 1) + ["spring"] * spring
+            res.stats["schedule"] = [{"x_left": round(2 * rx, 4), "z_left": round(rz, 4)} for rx, rz in remaining]
+            res.stats["finish_cuts"] = len(remaining)
+            res.stats["spring_passes"] = spring
+        elif spring:
+            paths = paths + [paths[-1]] * spring
+            kinds += ["spring"] * spring
         if runs:
             lim = limited_finding(op, tool, _merge_runs(runs), lifter.assumed, s=1 if side == "od" else -1)
             if lim is not None:
@@ -211,6 +272,11 @@ class Finish(Planner):
             # down the face it is about to cut; that would also reverse the
             # direction inside a controller-compensated span.
             axial = sgn * t0[1] > 0.5
+            if join and abs(t0[0]) < 1e-6:
+                # the face cut starts at the centre or the band edge: enter
+                # along -Z from the front, never along the face from inside
+                p_in = (path.start[0] + max(lead_in, 0.0), path.start[1])
+                axial = True
             pur = Purpose.LINK if k else Purpose.APPROACH
             if k == 0:
                 mb.rapid(z_out, r_safe, Purpose.APPROACH)
@@ -234,6 +300,14 @@ class Finish(Planner):
             mb.rapid(p_out[0], r_safe, Purpose.EXIT if k == len(paths) - 1 else Purpose.LINK)
         mb.pass_id = None
         mb.rapid(z_out, r_safe, Purpose.EXIT)
+        if schedule and len(kinds) and comp == "control":
+            # intermediate envelopes are nose-centre paths, not offsets of a
+            # reference profile: they stay under computer compensation
+            n_inter = len(remaining) - 1
+            first_pid = min((m.pass_id for m in mb.moves if m.pass_id is not None), default=0)
+            for m in mb.moves:
+                if m.pass_id is not None and m.pass_id - first_pid < n_inter:
+                    m.comp = "computer"
         if comp == "control":
             # Rapids around a pass stay uncompensated, so each controller-comp
             # span is exactly: lead-in feed (G41/G42), profile, lead-out feed;
@@ -241,7 +315,8 @@ class Finish(Planner):
             for m in mb.moves:
                 if m.kind is MoveKind.RAPID:
                     m.comp = "computer"
-        res.stats.update({"offsets": offsets, "comp": comp, "side": side, "r_safe": r_safe})
+        res.stats.update({"offsets": offsets, "comp": comp, "side": side, "r_safe": r_safe,
+                          "pass_kinds": kinds})
         return finish_result(res, mb)
 
     @staticmethod
@@ -582,3 +657,86 @@ def _nearest(P, segs):
         if d < best:
             best, bc = d, c
     return best, bc
+
+
+def _starts_radial(chain, side) -> bool:
+    """The chain begins by climbing a face toward air."""
+    t0 = chain.segs[0].tangent_at_start()
+    return (1.0 if side == "od" else -1.0) * t0[1] > 0.5
+
+
+def _face_join_start(join, side, chain, ctx):
+    """Radius where the joined face cut starts: the inner band limit for OD
+    (centre or bore), the outer limit for ID. Entered values first, then the
+    incoming stock at the face, then the blank."""
+    zf = float(join["z"])
+    sec = ctx.material
+    blank = ctx.job.setup.blank or {}
+    if side == "od":
+        d = join.get("d_inner")
+        if d is not None:
+            return float(d) / 2.0
+        if sec is not None:
+            ri = sec.radial_extent(zf - 0.05, "id")
+            if ri is not None:
+                return ri
+        return float(blank.get("d_inner") or 0.0) / 2.0
+    d = join.get("d_outer")
+    if d is not None:
+        return float(d) / 2.0
+    if sec is not None:
+        ro = sec.radial_extent(zf - 0.05, "od")
+        if ro is not None:
+            return ro
+    if blank.get("d_outer"):
+        return float(blank["d_outer"]) / 2.0
+    return None
+
+
+ENVELOPE_DW = 0.005   # mm grid for intermediate finish envelopes
+
+
+def _envelope_path(chain, side, nr, lx, lz, tool, front=False, r_front=None):
+    """Nose-centre path of an intermediate finish cut: the profile dilated
+    by the remaining stock as an axis-aligned box (Z ``lz`` on surfaces that
+    face Z, X ``lx`` on surfaces that face X: never a uniform normal or Z
+    shift), then by the nose disk, limited by the trailing end edge.
+    ``front``: the cut starts with the face in front of the chain, from
+    ``r_front`` (the face's band edge) up to the envelope."""
+    sg = 1 if side == "od" else -1
+    fr = Frame(sg, 1)
+    pl = chain.polyline(0.002)
+    zs = [q[0] for q in pl]
+    z_lo, z_hi = min(zs), max(zs)
+    m = lz + nr + 1.0
+    hf = HeightField(z_lo - m, z_hi + m, ENVELOPE_DW)
+    prof = profile_u(hf, fr, [pl])
+    raw = [NEG if v is None else v for v in prof]
+    floor = hf.dilate_box(raw, lz) if lz > 0 else raw
+    floor = [v + lx if v > NEG / 2 else v for v in floor]
+    env = hf.dilate_disk(floor, nr) if nr > 0 else list(floor)
+    ef, _ = edge_floor(hf, floor, tool, s=sg, h=1)
+    if ef is not None:
+        env = [max(e, f) if (e > NEG / 2 and f > NEG / 2) else e for e, f in zip(env, ef)]
+    w_hi = z_hi + lz + nr if front else z_hi
+    pts = []
+    for i in range(hf.n - 1, -1, -1):
+        w = hf.ws[i]
+        if w > w_hi + 1e-9 or w < z_lo - 1e-9 or env[i] <= NEG / 2:
+            continue
+        pts.append((w, sg * env[i]))
+    if len(pts) < 2:
+        return None
+    if front and r_front is not None:
+        top = pts[0]
+        rf = r_front if side == "od" else r_front
+        if abs(top[1] - rf) > 1e-6:
+            pts.insert(0, (top[0], rf))
+    if side == "od":
+        pts = [(z, max(r, 0.0)) for z, r in pts]
+    pts = simplify(pts, 0.002)
+    segs = [Line(a, b) for a, b in zip(pts, pts[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-9]
+    ch = Chain(segs)
+    if tool.hand == "left":
+        ch = ch.reversed()
+    return ch
