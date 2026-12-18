@@ -18,7 +18,7 @@ def _job(ref, q, nr_in, nr_out, d_outer=46.0, step=None):
     j = Job()
     j.setup.blank = {"d_outer": 60, "d_inner": 0, "z_front": 0.0, "z_back": -40}
     j.tools = [ProjectTool("g", 1, kind="groove_face", nose_radius=nr_in, width=3.0, orientation=q,
-                           extra={"face_ref": ref, "nose_radius_outer": nr_out})]
+                           extra={"face_ref": ref, "corner_radii": [nr_in, nr_out]})]
     j.features = [Feature("fg", "groove", side="face",
                           params={"z_face": 0.0, "depth": 3.0, "d_inner": 40.0, "d_outer": d_outer})]
     prm = {"finish": False}
@@ -66,11 +66,8 @@ def test_all_references_cut_the_same_groove(nr_in, nr_out, d_outer):
         assert 40.0 in posted["inner"] and 43.0 in posted["center"] and 46.0 in posted["outer"]
 
 
-def test_reference_suggests_q_and_q_stays_editable():
-    from convlathe.tools.face_blade import face_blade
-    t = ProjectTool("g", 1, kind="groove_face", nose_radius=0.2, width=3.0, extra={"face_ref": "center"})
-    assert t.q() == 7
-    t.extra["face_ref"] = "outer"
-    assert t.q() == 3
+def test_q_stays_editable_and_reference_holds():
+    from convlathe.tools.face_blade import FaceBlade
+    t = ProjectTool("g", 1, kind="groove_face", nose_radius=0.2, width=3.0, extra={"face_ref": "outer"})
     t.orientation = 2                                         # operator's Q wins; reference stays outer
-    assert face_blade(t).ref == "outer" and t.q() == 2
+    assert FaceBlade.of(t).ref == "outer" and t.q() == 2

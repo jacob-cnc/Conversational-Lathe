@@ -135,9 +135,6 @@ class ProjectTool:
         from ..tools.orientation import BLADE_KINDS, suggest_q
         if self.orientation is not None:
             return int(self.orientation)
-        if self.kind == "groove_face":
-            from ..tools.face_blade import face_ref
-            return suggest_q(self.kind, self.hand, face_ref(self))
         return suggest_q(self.kind, self.hand,
                          self.blade_ref() if self.kind in BLADE_KINDS else None)
 
@@ -146,17 +143,6 @@ class ProjectTool:
         signs, derived from Q through the one shared mapping (L3)."""
         from ..tools.orientation import tip_vector
         return tip_vector(self.q())
-
-    def tip_offset(self) -> tuple:
-        """Controlled point minus the plan's (z, r) point, mm: the nose radius
-        along the Q tip direction, or for a face-grooving blade the touched
-        corner's radius (tools/face_blade.py, TE-2). Zero for Q0/Q9."""
-        if self.kind == "groove_face":
-            from ..tools.face_blade import face_blade
-            return face_blade(self).tip_offset()
-        tz, tr = self.tip_dir()
-        nr = float(self.nose_radius or 0.0)
-        return (tz * nr, tr * nr)
 
     def to_dict(self) -> dict:
         d = {k: copy.deepcopy(getattr(self, k)) for k in self.KNOWN}

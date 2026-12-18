@@ -1,78 +1,90 @@
-"""One conversion for face-grooving blades (Codex TE-2).
+"""Face-grooving blade: the one reference conversion (TE-2).
 
-A face-grooving blade plunges along -Z. Its cutting face is flat at the
-bottom (z_b) between two corners: the inner corner (toward the axis, radius
-``nose_radius``) and the outer corner (radius ``extra["nose_radius_outer"]``,
-default the same). ``width`` is the full radial width, edge to edge.
+A face-grooving blade spans radially from its inner edge ``r_lo`` to its
+outer edge ``r_lo + width`` and plunges along -Z; its front (cutting) end is
+at ``z_end``. Its two front corners may have different radii
+(``extra["corner_radii"] = [inner, outer]``, default ``nose_radius`` both).
 
-The operator measures the offset at one point of the cutting face, named by
-``extra["face_ref"]``: ``inner`` (inner edge), ``outer`` (outer edge) or
-``center`` (middle of the width). That is the controlled point C the
-G-code positions. Q stays editable; Q2 (inner) and Q3 (outer) are only the
-conventional suggestions, and center is a position reference, not a Q.
+The touched-off reference is ``extra["face_ref"]``: inner, outer or center
+(a position reference on the blade's middle). Without one it follows Q
+(Q2 inner, Q3 outer, Q6/Q7/Q8 center); otherwise inner. Inner Q2 and outer
+Q3 are only the conventional suggestions: Q stays editable.
 
-The plan's (z, r) point for every move is ``P = C - tip_offset`` so the post
-(which adds ``tip_offset``) emits C. Planner, material sweep, preview and
-post all read these functions, so one reference produces one physical groove.
+Planner, material sweep, preview and post meet at one point: the plan's
+move position ``P`` is what the post treats as the nose centre, so the
+controlled point it writes is ``C = P + nose_radius * tip_vector(Q)``
+(post/linuxcnc.py). ``C`` must be the reference point of the physical blade:
+``(z_end, r_lo)`` inner, ``(z_end, r_lo + w)`` outer, ``(z_end, r_lo + w/2)``
+center. ``plan_point`` and ``blade_at`` are the two directions of that
+conversion and nothing else converts. So an inner Ø40, a center Ø43 and an
+outer Ø46 reference on a 3 mm blade all describe the same physical groove.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Tuple
+from typing import List, Tuple
 
-REFS = ("inner", "outer", "center")
+from .orientation import tip_vector
 
-
-@dataclass(frozen=True)
-class FaceBlade:
-    width: float
-    nr_in: float
-    nr_out: float
-    ref: str
-    tip: Tuple[float, float]      # unit tip vector of the tool's Q
-
-    @property
-    def flat(self) -> float:
-        """Length of the flat cutting face between the corner arcs."""
-        return max(self.width - self.nr_in - self.nr_out, 0.0)
-
-    @property
-    def ref_from_inner_edge(self) -> float:
-        """Radial distance of the controlled point from the inner edge."""
-        return {"inner": 0.0, "outer": self.width, "center": self.width / 2.0}[self.ref]
-
-    @property
-    def ref_radius(self) -> float:
-        """Corner radius the post uses with Q (the touched corner's radius;
-        the inner radius for a center reference)."""
-        return self.nr_out if self.ref == "outer" else self.nr_in
-
-    def tip_offset(self) -> Tuple[float, float]:
-        return (self.tip[0] * self.ref_radius, self.tip[1] * self.ref_radius)
-
-    def plan_from_inner(self) -> Tuple[float, float]:
-        """P - IC: plan point relative to the inner corner's nose centre."""
-        tz, tr = self.tip_offset()
-        return (-self.nr_in - tz, self.ref_from_inner_edge - self.nr_in - tr)
-
-    def inner_edge_from_plan(self) -> Tuple[float, float]:
-        """(z_b, r_inner_edge) relative to the plan point."""
-        dz, dr = self.plan_from_inner()
-        return (-self.nr_in - dz, -self.nr_in - dr)
+REFS = ("inner", "center", "outer")
+_Q_REF = {2: "inner", 3: "outer", 6: "center", 7: "center", 8: "center"}
 
 
 def face_ref(tool) -> str:
-    ref = str(((getattr(tool, "extra", None) or {}).get("face_ref") or "inner")).lower()
-    return ref if ref in REFS else "inner"
+    ref = str((getattr(tool, "extra", None) or {}).get("face_ref") or "").lower()
+    if ref in REFS:
+        return ref
+    q = getattr(tool, "orientation", None)
+    return _Q_REF.get(int(q), "inner") if q is not None else "inner"
 
 
-def face_blade(tool) -> FaceBlade:
-    extra = getattr(tool, "extra", None) or {}
-    nr_in = max(float(getattr(tool, "nose_radius", 0.0) or 0.0), 0.0)
-    nr_out = extra.get("nose_radius_outer")
-    nr_out = nr_in if nr_out is None else max(float(nr_out), 0.0)
-    w = float(getattr(tool, "width", 0.0) or 0.0) or (nr_in + nr_out)
-    from .orientation import tip_vector
-    q = tool.q() if hasattr(tool, "q") else getattr(tool, "orientation", None)
-    return FaceBlade(w, nr_in, nr_out, face_ref(tool), tuple(tip_vector(q)))
+@dataclass
+class FaceBlade:
+    width: float
+    r_inner: float              # inner (-X) front corner radius
+    r_outer: float              # outer (+X) front corner radius
+    ref: str
+    nr: float                   # tool.nose_radius, the post's radius
+    tip: Tuple[float, float]    # tip_vector(Q)
+
+    @classmethod
+    def of(cls, tool) -> "FaceBlade":
+        nr = max(float(getattr(tool, "nose_radius", 0.0) or 0.0), 0.0)
+        cr = (getattr(tool, "extra", None) or {}).get("corner_radii")
+        ri, ro = (float(cr[0]), float(cr[1])) if cr else (nr, nr)
+        q = tool.q() if hasattr(tool, "q") else 2
+        return cls(float(getattr(tool, "width", 0.0) or 0.0), max(ri, 0.0), max(ro, 0.0),
+                   face_ref(tool), nr, tip_vector(q))
+
+    def ref_offset(self) -> float:
+        """Reference point's radius above the blade's inner edge."""
+        return {"inner": 0.0, "outer": self.width, "center": self.width / 2.0}[self.ref]
+
+    def plan_point(self, z_end: float, r_lo: float) -> Tuple[float, float]:
+        """Plan (nose-centre) position for a blade with front at ``z_end`` and
+        inner edge at ``r_lo``."""
+        cz, cr = z_end, r_lo + self.ref_offset()
+        return cz - self.nr * self.tip[0], cr - self.nr * self.tip[1]
+
+    def blade_at(self, p: Tuple[float, float]) -> Tuple[float, float]:
+        """Inverse: (z_end, r_lo) of the blade for plan position ``p``."""
+        cz, cr = p[0] + self.nr * self.tip[0], p[1] + self.nr * self.tip[1]
+        return cz, cr - self.ref_offset()
+
+    def controlled_point(self, p: Tuple[float, float]) -> Tuple[float, float]:
+        return p[0] + self.nr * self.tip[0], p[1] + self.nr * self.tip[1]
+
+    def outline(self, z_end: float = 0.0, r_lo: float = 0.0, length: float = 10.0) -> List[Tuple[float, float]]:
+        """Closed (z, r) outline of the blade's cutting end, corners rounded."""
+        import math
+        w, ri, ro = self.width, min(self.r_inner, self.width / 2), min(self.r_outer, self.width / 2)
+        pts = [(z_end + length, r_lo)]
+        for k in range(7):          # inner corner: from -X side round to the front
+            a = math.radians(270 - 90 * k / 6)
+            pts.append((z_end + ri + ri * math.cos(a), r_lo + ri + ri * math.sin(a)))
+        for k in range(7):          # outer corner: from the front round to +X side
+            a = math.radians(180 - 90 * k / 6)
+            pts.append((z_end + ro + ro * math.cos(a), r_lo + w - ro + ro * math.sin(a)))
+        pts.append((z_end + length, r_lo + w))
+        return pts
