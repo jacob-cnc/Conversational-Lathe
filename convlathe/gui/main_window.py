@@ -1081,7 +1081,13 @@ class MainWindow(QMainWindow):
         """Run a finding fix. The view is left where it is; after the edit the
         findings list moves to the next unresolved cause."""
         job = self.doc.job
-        if action == "edit_op":
+        if action == "set_approach":
+            oid, mm = payload
+            from ..plan import entry
+            self.doc.edit("Set feed approach",
+                          lambda j: entry.set_override(j.operation(oid), "feed_approach_mm", mm))
+            self.select("op", oid, from_view=True)
+        elif action == "edit_op":
             oid, key = payload
             self.select("op", oid, from_view=True)
             self.focus_field(key)

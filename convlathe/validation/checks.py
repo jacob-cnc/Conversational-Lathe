@@ -298,7 +298,8 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
                 j = _entry.next_motion(plan.moves, idx)
                 if plan.moves[j].op_id == m.op_id:
                     e = _entry.measure_entry(sec, tool, plan.moves, idx, entry_req, m.op_id)
-                    _entry.entry_findings(e, col.add)
+                    _o = _entry.covered_op(job, m.op_id)
+                    _entry.entry_findings(e, col.add, op_name=(_o.name or _o.type) if _o is not None else "")
             pos = m.end
         overcut.report(op, col)
         finish_op(cur_op)
