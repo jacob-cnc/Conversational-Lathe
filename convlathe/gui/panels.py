@@ -307,8 +307,16 @@ class NgcPanel(QWidget):
         from .theme import repolish
         repolish(self.info)
 
-    def show_move(self, move_id: Optional[str]) -> None:
+    def show_move(self, move_id: Optional[str], cycle: Optional[str] = None) -> None:
+        """Highlight the lines of a move. For a native cycle parent only the cycle
+        line itself (G76 / G83 ...), not its plane change or G80 cancel."""
         lines = self.move_lines.get(move_id, []) if move_id else []
+        if cycle and lines:
+            import re
+            rx = re.compile(r"\b" + re.escape(cycle) + r"\b", re.I)
+            doc = self.text.document()
+            hit = [ln for ln in lines if rx.search(doc.findBlockByNumber(ln - 1).text())]
+            lines = hit or lines
         self.text.show_lines(lines)
 
     def restyle(self) -> None:

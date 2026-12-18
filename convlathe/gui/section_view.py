@@ -159,7 +159,10 @@ class SectionView(QGraphicsView):
         self.zones = None                # PartZones for the shown stage
         self.refined = None              # (PartZones, (z0, z1), dz) or None
         self.refine_note = ""
-        self.playback_index: Optional[int] = None
+        self.playback_index: Optional[int] = None      # span index in self.sequence
+        self.playback_fraction: float = 1.0
+        self.sequence = None                           # preview.sequence.Sequence for self.plan
+        self._seq_key = None
         self._segments: List[tuple] = []
         self._marker = None
         self.debug = False
@@ -247,9 +250,19 @@ class SectionView(QGraphicsView):
         self.selected_op, self.selected_feature = op_id, feature_id
         self.rebuild()
 
-    def set_playback(self, index: Optional[int]) -> None:
+    def set_playback(self, index: Optional[int], fraction: float = 1.0) -> None:
+        """Show the tool at span ``index`` of ``self.sequence`` (None = overview)."""
         self.playback_index = index
+        self.playback_fraction = fraction
         self._draw_marker()
+
+    def _ensure_sequence(self):
+        key = (id(self.plan), getattr(self.plan, "job_revision", None), id(self.job))
+        if key != self._seq_key:
+            from ..preview import sequence as pseq
+            self.sequence = pseq.build(self.plan, self.job) if self.plan is not None else None
+            self._seq_key = key
+        return self.sequence
 
     # ---- extents ----------------------------------------------------------------
     def _extent(self):
@@ -298,8 +311,9 @@ class SectionView(QGraphicsView):
         sc = self.scene()
         sc.clear()
         self._marker = None
-        moves = list(getattr(self.plan, "moves", []) or [])
-        self._segments = move_segments(moves)
+        seq = self._ensure_sequence()
+        # one execution sequence (preview PR A): first approach, cycle children, park
+        self._segments = [(sp.move_index, sp, sp.points()) for sp in seq.spans] if seq else []
         t = theme.current()
         z0, z1, _, rmax = self._extent()
         r_cap = self._r_cap()
@@ -463,17 +477,17 @@ class SectionView(QGraphicsView):
             return
         if self.debug and not self.overlay.layers.get("marker", True):
             return
-        pos, op_id = None, None
-        for i, m, pts in self._segments:
-            if i > self.playback_index:
-                break
-            pos, op_id = pts[-1], m.op_id
-        if pos is None:
+        seq = self.sequence
+        if seq is None or not seq.spans:
             return
+        sp = seq.spans[min(self.playback_index, len(seq.spans) - 1)]
+        pos, op_id = sp.point_at(self.playback_fraction), sp.op_id
         nr = 0.4
-        if self.job is not None and op_id:
-            op = self.job.operation(op_id)
-            tl = self.job.tool(op.tool_id) if op else None
+        if self.job is not None:
+            tl = next((t for t in self.job.tools if t.number == sp.tool), None) if sp.tool is not None else None
+            if tl is None and op_id:
+                op = self.job.operation(op_id)
+                tl = self.job.tool(op.tool_id) if op else None
             if tl and tl.nose_radius:
                 nr = tl.nose_radius
         pen = QPen(QColor(theme.current().text), 1.5)
