@@ -10,18 +10,20 @@ from typing import Optional
 
 from PyQt5.QtCore import QByteArray, QSettings, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import (QAction, QActionGroup, QFileDialog, QHBoxLayout, QLabel, QMainWindow,
-                             QMessageBox, QPushButton, QSlider, QSplitter, QTabWidget, QToolBar,
-                             QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QFileDialog, QMainWindow, QMenu,
+                             QMessageBox, QSplitter, QTabWidget, QToolBar, QVBoxLayout, QWidget)
 
 from ..model.document import Feature, ProjectTool, new_id
 from ..profiles import INDUSTRY_ZX, get_profile
 from ..units import Kind, Units, from_internal
 from ..api import quick_journal
-from . import api, quick
+from . import api, quick, theme
 from .document import Document
+from .refine import INSPECT_DZ, INSPECT_MAX_WINDOW, SETUP, Refiner, auto_spacing, snap_window
+from .workspace import EmptyCard, ReadoutRow, StepStrip, Toast, attach_overlay, is_empty, step_status
 from .forms import ContextForm
-from .panels import FindingsPanel, NgcPanel, QuickEntry
+from .panels import FindingsPanel, NgcPanel, QuickEntry, TouchTracker
+from .review_panel import ReviewPanel
 from .section_view import SectionView
 from .tree import JobTree
 
@@ -49,6 +51,7 @@ def _safe_emit(signal, value) -> None:
 class MainWindow(QMainWindow):
     _regen_result = pyqtSignal(object)
     _checks_result = pyqtSignal(object)
+    _refined = pyqtSignal(object)
 
     def __init__(self, services: Optional[api.Services] = None, settings: Optional[QSettings] = None):
         super().__init__()
@@ -70,6 +73,9 @@ class MainWindow(QMainWindow):
         self.form = ContextForm(self.doc)
         self.quick = QuickEntry()
         self.findings = FindingsPanel()
+        self.touch = TouchTracker()          # UX21: quiet until edited or generated
+        self._known_ids: set = set()
+        self.review = ReviewPanel(self.services)
         self.ngc = NgcPanel()
         self._build_layout()
         self._build_actions()
@@ -98,10 +104,28 @@ class MainWindow(QMainWindow):
         self._play_timer.setInterval(60)
         self._play_timer.timeout.connect(self._play_step)
 
-        self.cursor_label = QLabel("")
-        self.statusBar().addPermanentWidget(self.cursor_label)
+        # UX7: finer sections of the visible window are computed off the GUI thread
+        self._refined.connect(self._on_refined)
+        self.refiner = Refiner(lambda r: _safe_emit(self._refined, r))
+        self.destroyed.connect(self.refiner.cancel)
+        self._refine_key = None
+        self._stage = None             # (before stage, after stage, allowance, op_id)
+        self._zones_cache = {}
+        self.touched = self.touch.touched      # ids the user edited (UX21 hook, same set)
+        self.view.viewport_changed.connect(self._schedule_refine)
+        self._refine_timer = QTimer(self)
+        self._refine_timer.setSingleShot(True)
+        self._refine_timer.setInterval(250)
+        self._refine_timer.timeout.connect(self._refine)
+
+        self.statusBar().hide()        # UX6: readout under the viewer, notices as toasts
+        self.toast = Toast(self.view)
+        self.empty_card = EmptyCard(templates=self._templates_dir() is not None)
+        attach_overlay(self.view, self.empty_card)
+        self.empty_card.action.connect(self._empty_action)
         missing = [k for k, v in self.services.summary().items() if k != "planners" and v != "available"]
-        self.statusBar().showMessage(("Not available yet: " + ", ".join(missing)) if missing else "Ready", 8000)
+        if missing:
+            self.notify("Not available yet: " + ", ".join(missing), 8000, "warn")
         self.resize(1800, 980)
         self._restore_layout()
         self._on_doc_changed()
@@ -118,23 +142,18 @@ class MainWindow(QMainWindow):
         self.bottom = QTabWidget()
         self.bottom.addTab(self.findings, "Findings")
         self.bottom.addTab(self.ngc, "NGC")
+        self.bottom.addTab(self.review, "Review")     # moves to the step strip (UX19)
 
         centre = QWidget()
         cl = QVBoxLayout(centre)
         cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(0)
         cl.addWidget(self.view, 1)
-        play = QHBoxLayout()
-        self.play_btn = QPushButton("▶")
-        self.play_btn.setFixedWidth(36)
-        self.play_btn.setCheckable(True)
-        self.slider = QSlider(Qt.Horizontal)
-        self.slider.setEnabled(False)
-        self.play_label = QLabel("No plan")
-        self.play_label.setMinimumWidth(360)
-        play.addWidget(self.play_btn)
-        play.addWidget(self.slider, 1)
-        play.addWidget(self.play_label)
-        cl.addLayout(play)
+        self.readout_row = ReadoutRow()
+        self.play_btn = self.readout_row.play_btn
+        self.slider = self.readout_row.slider
+        self.play_label = self.readout_row.play_label
+        cl.addWidget(self.readout_row)
 
         self.vsplit = QSplitter(Qt.Vertical)
         self.vsplit.addWidget(centre)
@@ -144,9 +163,18 @@ class MainWindow(QMainWindow):
         self.hsplit.addWidget(self.tree)
         self.hsplit.addWidget(self.vsplit)
         self.hsplit.addWidget(right)
-        self.hsplit.setSizes([330, 1080, 400])
+        self.hsplit.setSizes([340, 1000, 460])
         self.hsplit.setStretchFactor(1, 1)
-        self.setCentralWidget(self.hsplit)
+        self.steps = StepStrip()
+        self.steps.step.connect(self.go_step)
+        self.steps.generate.connect(lambda: self.generate(want_post=True))
+        body = QWidget()
+        bl = QVBoxLayout(body)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(0)
+        bl.addWidget(self.steps)
+        bl.addWidget(self.hsplit, 1)
+        self.setCentralWidget(body)
 
     def _act(self, text, slot, shortcut=None, menu=None, tb=None):
         a = QAction(text, self)
@@ -193,13 +221,32 @@ class MainWindow(QMainWindow):
         vm = mb.addMenu("&View")
         tb.addSeparator()
         self._act("&Fit section", self.view.fit, "F", vm, tb)
-        self.hires_action = QAction("High resolution (0.001 mm)", self, checkable=True)
-        self.hires_action.setToolTip("Display only: refines the visible material section to 0.001 mm. "
-                                     "Never changes posted motion or validation. Zoom to 10 mm or less.")
-        self.hires_action.toggled.connect(lambda _on: self._show_section_for(
-            self.sel[1] if self.sel[0] == "op" else None))
+        self.hires_action = QAction("Inspect 0.001 mm", self, checkable=True)
+        self.hires_action.setToolTip("Display only: computes the visible material at 0.001 mm in the "
+                                     "background (zoom to 10 mm or less). Zooming in refines automatically "
+                                     "anyway. Never changes posted motion or validation.")
+        self.hires_action.toggled.connect(lambda _on: self._schedule_refine(now=True))
         vm.addAction(self.hires_action)
         tb.addAction(self.hires_action)
+        lm = vm.addMenu("&Layers")
+        self.layer_actions = {}
+        from .section_view import LAYERS
+        for key, (label, on) in LAYERS.items():
+            a = QAction(label, self, checkable=True)
+            a.setChecked(on)
+            a.toggled.connect(lambda v, k=key: self.view.set_layer(k, v))
+            lm.addAction(a)
+            self.layer_actions[key] = a
+        tm = vm.addMenu("&Theme")
+        tgrp = QActionGroup(self)
+        self.theme_actions = {}
+        for name, label in (("dark", "Dark"), ("light", "Light")):
+            a = QAction(label, self, checkable=True)
+            a.triggered.connect(lambda _=False, n=name: self.set_theme(n))
+            tgrp.addAction(a)
+            tm.addAction(a)
+            self.theme_actions[name] = a
+        self.theme_actions.get(theme.current().name, self.theme_actions["dark"]).setChecked(True)
         self.debug_action = QAction("Visual &debug overlay", self, checkable=True)
         self.debug_action.setShortcut(QKeySequence("F12"))
         self.debug_action.setShortcutContext(Qt.ApplicationShortcut)
@@ -208,6 +255,14 @@ class MainWindow(QMainWindow):
         self.debug_action.toggled.connect(self.view.set_debug)
         vm.addAction(self.debug_action)
         self.addAction(self.debug_action)
+        dm = vm.addMenu("Debug &layers")
+        from .debug_overlay import LAYERS as DEBUG_LAYERS
+        for key, (label, _c, on) in DEBUG_LAYERS.items():
+            a = QAction(label, self, checkable=True)
+            a.setChecked(on)
+            a.toggled.connect(lambda v, k=key: (self.view.overlay.layers.__setitem__(k, v),
+                                                self.view.viewport().update()))
+            dm.addAction(a)
         grp = QActionGroup(self)
         self.unit_actions = {}
         for u in (Units.MM, Units.INCH):
@@ -234,6 +289,8 @@ class MainWindow(QMainWindow):
         self.view.op_picked.connect(lambda oid: self.select("op", oid, from_view=True))
         self.view.feature_picked.connect(lambda fid: self.select("feature", fid, from_view=True))
         self.view.cursor_moved.connect(self._cursor)
+        self.view.cursor_left.connect(lambda: self.readout_row.set_readout(f"Z —   Ø —  {self.units.value}"))
+        self.view.context_requested.connect(self._view_menu)
         self.quick.turn.connect(self.quick_turn)
         self.findings.focus_finding.connect(self._focus_finding)
         self.findings.acknowledge.connect(self._acknowledge)
@@ -251,33 +308,120 @@ class MainWindow(QMainWindow):
                          feature_id=ident if kind == "feature" else None)
         self._show_section_for(ident if kind == "op" else None)
 
-    HIRES_MAX_WINDOW_MM = 10.0
+    HIRES_MAX_WINDOW_MM = INSPECT_MAX_WINDOW
+
+    # ---- stage, zones and refinement (UX7, UX8) ---------------------------------
+    def _stage_for(self, op_id: Optional[str]):
+        """(before stage, after stage, allowance, op_id) for the selected
+        operation; the whole job (declared setup to final) otherwise."""
+        from ..geometry.part import op_allowance
+        plan = self.result.plan if self.result else None
+        order = [o.op_id for o in getattr(plan, "ops", []) or [] if o.moves]
+        if op_id is not None and op_id in order:
+            i = order.index(op_id)
+            after = order[i + 1] if i + 1 < len(order) else None
+            return (op_id, after, op_allowance(self.doc.job.operation(op_id)), op_id)
+        return (SETUP, None if plan is not None else SETUP, (0.0, 0.0), None)
+
+    def _stage_section(self, stage):
+        states = dict(self.result.section_states) if self.result and self.result.section_states else {}
+        if stage == SETUP or not states:
+            return self._initial_section()
+        if stage is None:
+            return states.get(None)
+        return states.get(stage)
 
     def _show_section_for(self, op_id: Optional[str]) -> None:
-        if getattr(self, "hires_action", None) is not None and self.hires_action.isChecked() \
-                and self.result is not None and self.result.plan is not None:
-            z0, z1 = self.view.visible_z()
-            if z1 - z0 <= self.HIRES_MAX_WINDOW_MM:
-                try:
-                    sec = api.high_res_section(self.doc.job, self.result.plan, op_id, (z0, z1))
-                    self.view.set_section(sec)
-                    self.statusBar().showMessage(f"Section spacing {sec.dz:g} mm over Z {z0:.2f} to "
-                                                 f"{z1:.2f} (display only)", 8000)
-                    return
-                except Exception as exc:
-                    self.statusBar().showMessage(f"High resolution failed: {exc}", 8000)
-            else:
-                self.statusBar().showMessage(f"High resolution needs a visible window of "
-                                             f"{self.HIRES_MAX_WINDOW_MM:g} mm or less; showing 0.05 mm", 8000)
-        states = self.result.section_states if self.result else []
-        if not states:
-            self.view.set_section(self._initial_section())
+        stage = self._stage_for(op_id)
+        key = (self.result_rev, id(self.result.plan) if self.result else None, stage[:2], stage[2])
+        if self._stage is not None and self._stage == stage and key in self._zones_cache:
             return
-        for oid, sec in states:
-            if oid == op_id and op_id is not None:
-                self.view.set_section(sec)
+        self._stage = stage
+        before = self._stage_section(stage[0])
+        after = self._stage_section(stage[1]) if stage[1] != stage[0] else None
+        self._stage_grid = before if before is not None else after
+        self.view.set_section(self._stage_grid)
+        zones = self._zones_cache.get(key)
+        if zones is None:
+            grid = before if before is not None else self._initial_section()
+            if grid is not None:
+                try:
+                    from ..geometry.part import part_zones
+                    zones = part_zones(self.doc.job, grid, before, after, stage[2])
+                except Exception as exc:
+                    zones = None
+                    self.notify(f"Could not draw the part zones: {exc}", 6000, "warn")
+            if len(self._zones_cache) > 32:
+                self._zones_cache.clear()
+            self._zones_cache[key] = zones
+        self.view.refined = None
+        self.view.set_zones(zones)
+        self._schedule_refine(now=True)
+
+    def _schedule_refine(self, now: bool = False) -> None:
+        if now:
+            self._refine_timer.start(0)
+        else:
+            self._refine_timer.start()
+
+    def _refine(self) -> None:
+        """Pick a spacing for the visible window and refine in the background."""
+        grid = getattr(self, "_stage_grid", None)
+        if self.result is None or self.result.plan is None or grid is None or self._stage is None:
+            self._set_refined(None, "")
+            return
+        z0, z1 = self.view.visible_z()
+        width = z1 - z0
+        base = getattr(grid, "dz", 0.05) or 0.05
+        if self.hires_action.isChecked():
+            if width > INSPECT_MAX_WINDOW:
+                self._set_refined(None, f"inspection: zoom to {INSPECT_MAX_WINDOW:g} mm or less")
                 return
-        self.view.set_section(states[-1][1])
+            dz = INSPECT_DZ
+        else:
+            dz = auto_spacing(width, self.view.viewport().width(), base)
+        if dz is None:
+            self.refiner.cancel()
+            self._refine_key = None
+            self._set_refined(None, "")
+            return
+        win = snap_window(z0, z1, dz)
+        cur = self.view.refined
+        if cur is not None and cur[2] <= dz and cur[1][0] <= z0 and cur[1][1] >= z1:
+            return                      # already fine enough here
+        stages = (self._stage[0], self._stage[1]) if self._stage[1] != self._stage[0] else (self._stage[0],)
+        self.readout_row.section_label.setText(f"refining {dz:g} mm…")
+        self._refine_key = self.refiner.request(self.doc.job, self.result.plan, stages, win, dz)
+
+    def _on_refined(self, r) -> None:
+        if r.key != self._refine_key or self._stage is None:
+            return                      # superseded: a newer request follows
+        if r.error or r.section is None:
+            self._set_refined(None, "")
+            if r.error:
+                self.notify(f"Section refinement failed: {r.error}", 8000, "warn")
+            return
+        secs = r.section
+        before = secs[0]
+        after = secs[1] if len(secs) > 1 else None
+        try:
+            from ..geometry.part import part_zones
+            zones = part_zones(self.doc.job, before, before, after, self._stage[2])
+        except Exception as exc:
+            self.notify(f"Could not draw the refined zones: {exc}", 6000, "warn")
+            return
+        win, dz = (r.key[3], r.key[4]), r.key[5]
+        self.view.section = before
+        self._set_refined((zones, win, dz), f"section {dz:g} mm")
+
+    def _set_refined(self, refined, note: str) -> None:
+        base = getattr(getattr(self, "_stage_grid", None), "dz", None)
+        if refined is None and getattr(self, "_stage_grid", None) is not None:
+            self.view.section = self._stage_grid
+        self.readout_row.section_label.setText(note or (f"section {base:g} mm" if base else ""))
+        if refined is None and self.view.refined is None:
+            return
+        self.view.set_refined(refined, note if refined is not None else "")
 
     def _initial_section(self):
         if not self.services.section.available:
@@ -294,6 +438,11 @@ class MainWindow(QMainWindow):
         if kind == "op" and not job.operation(ident) or kind == "feature" and not job.feature(ident) \
                 or kind == "tool" and not job.tool(ident):
             self.sel = ("job", None)
+        ids = {o.id for o in job.operations} | {f.id for f in job.features} | {t.id for t in job.tools}
+        if self._known_ids or job.revision > 0:
+            self.touch.edited(*self.sel)
+            self.touch.edited_new(self._known_ids, job)
+        self._known_ids = ids
         self.tree.populate(job, keep=self.sel)
         self.form.show_item(*self.sel)
         self.view.job = job
@@ -301,6 +450,9 @@ class MainWindow(QMainWindow):
         if want != self.units:
             self.set_units(want)
         self.ngc.mark_stale(self.post_rev >= 0 and self.post_rev != job.revision)
+        self._zones_cache.clear()
+        self._stage = None
+        self._update_chrome()
         self._preview_timer.start()
 
     def _update_title(self) -> None:
@@ -321,12 +473,116 @@ class MainWindow(QMainWindow):
         self.view.set_units(units)
         self.findings.units = units
         if self.result:
-            self.findings.set_findings(self.result.findings, self.doc.job, self._notes())
+            self.findings.refresh_units()
 
     def _cursor(self, z: float, r: float) -> None:
         u = self.units
-        self.cursor_label.setText(f"Z {from_internal(z, Kind.AXIAL, u):.4f}   "
-                                  f"Ø {from_internal(2 * r, Kind.DIAMETER, u):.4f} {u.value}")
+        dec = 4 if u is Units.INCH else 3
+        self.readout_row.set_readout(f"Z {from_internal(z, Kind.AXIAL, u):.{dec}f}   "
+                                     f"Ø {from_internal(abs(2 * r), Kind.DIAMETER, u):.{dec}f}  {u.value}")
+
+    # ---- workspace (UX6, UX19, UX20) ---------------------------------------------
+    def notify(self, text: str, ms: int = 5000, kind: str = "") -> None:
+        self.toast.show_message(text, ms, kind)
+
+    def set_theme(self, name: str) -> None:
+        app = QApplication.instance()
+        if app is not None:
+            theme.apply(app, name)
+        else:
+            theme.set_current(name)
+        self.settings.setValue("theme", name)
+        if name in self.theme_actions:
+            self.theme_actions[name].setChecked(True)
+        self.view.apply_theme()
+        self.tree.populate(self.doc.job, keep=self.sel)
+
+    def go_step(self, key: str) -> None:
+        job = self.doc.job
+        self.steps.set_current(key)
+        if key == "setup":
+            self.select("job", None, from_view=True)
+        elif key == "part":
+            if job.features:
+                self.select("feature", job.features[0].id, from_view=True)
+            else:
+                self._tree_request("add_feature", "profile")
+        elif key == "tools":
+            if job.tools:
+                self.select("tool", sorted(job.tools, key=lambda t: t.number)[0].id, from_view=True)
+            else:
+                self.tree.setFocus()
+                self.notify("Right-click Tools (or use the Add menu in the tree) to add a tool", 6000)
+        elif key == "ops":
+            if job.operations:
+                self.select("op", job.operations[0].id, from_view=True)
+            else:
+                self.notify("Add an operation from the tree, or use Quick turning on the right", 6000)
+        elif key == "review":
+            self.generate(want_post=True)
+            self.bottom.setCurrentWidget(self.review if self.result and self.result.post else self.findings)
+
+    def _templates_dir(self):
+        here = Path(__file__).resolve().parents[2] / "examples"
+        return here if here.is_dir() and any(here.glob("*.json")) else None
+
+    def _empty_action(self, key: str) -> None:
+        if key == "quick":
+            self.quick.d.setFocus()
+            self.notify("Enter Ø, Z front and Z back, then Turn OD", 6000)
+        elif key == "profile":
+            self._tree_request("add_feature", "profile")
+        elif key == "new":
+            self.go_step("setup")
+        elif key == "open":
+            self.file_open()
+        elif key == "templates":
+            d = self._templates_dir()
+            path, _ = QFileDialog.getOpenFileName(self, "Open a template", str(d or ""), "Lathe job (*.json)")
+            if path and self._confirm_discard():
+                try:
+                    import json
+                    from ..model.document import Job
+                    with open(path, encoding="utf-8") as fh:
+                        job = Job.from_dict(json.load(fh))
+                except Exception as exc:
+                    QMessageBox.critical(self, "Template", f"Could not open {path}:\n{exc}")
+                    return
+                self.doc.new(job)         # a copy: saving never overwrites the template
+                self._reset_after_load()
+        self._update_chrome()
+
+    def _update_chrome(self) -> None:
+        job = self.doc.job
+        st = step_status(job, self.result if self.result_rev == job.revision else None)
+        nxt = next((k for k in ("setup", "part", "tools", "ops") if st[k] == "todo"), None)
+        hints = {"setup": "Next: declare stock or a blank", "part": "Next: describe the part",
+                 "tools": "Next: add a tool", "ops": "Next: add an operation"}
+        self.steps.set_status(st, hints.get(nxt, "Ready to generate" if job.operations else ""))
+        self.empty_card.setVisible(is_empty(job))
+        if self.empty_card.isVisible():
+            self.empty_card.raise_()
+        try:
+            prof = self._profile()
+            self.view.set_x_down(bool((getattr(prof, "display", None) or {}).get("x_down", False)))
+        except Exception:
+            pass
+
+    def _view_menu(self, hit, gpos) -> None:
+        m = QMenu(self)
+        if hit and hit[0] in ("move", "feature") and hit[1]:
+            kind = "op" if hit[0] == "move" else "feature"
+            ident = hit[1]
+            self.select(kind, ident, from_view=True)
+            m.addAction("Duplicate").triggered.connect(lambda: self._duplicate(kind, ident))
+            m.addAction("Delete").triggered.connect(lambda: self._delete(kind, ident))
+            m.addSeparator()
+        m.addAction("Fit (F)").triggered.connect(self.view.fit)
+        half = m.addAction("Half section")
+        half.setCheckable(True)
+        half.setChecked(self.view.half_section)
+        half.toggled.connect(lambda on: self.layer_actions["mirror"].setChecked(not on))
+        m.exec_(gpos)
 
     # ---- edits from tree / quick entry ---------------------------------------
     def quick_turn(self, d, zf, zb, stock, side) -> None:
@@ -356,10 +612,9 @@ class MainWindow(QMainWindow):
             tid = new_id("tool")
 
             def fn(j):
-                used = {t.number for t in j.tools}
-                n = next(i for i in range(1, 1000) if i not in used)
-                j.tools.append(ProjectTool(id=tid, number=n, kind=payload, description=payload))
-            self.doc.edit(f"Add tool {payload}", fn)
+                from .tool_editor import new_tool_from_payload
+                j.tools.append(new_tool_from_payload(payload, tid, {t.number for t in j.tools}))
+            self.doc.edit("Add tool", fn)
             self.select("tool", tid, from_view=True)
         elif action in ("op_up", "op_down"):
             def fn(j):
@@ -482,6 +737,8 @@ class MainWindow(QMainWindow):
         self.findings.set_checking(False, r.seconds if not r.error else None)
 
     def generate(self, want_post: bool = True) -> Optional[api.GenerateResult]:
+        if want_post:
+            self.touch.generated = True          # UX21: Generate shows every check
         job = self.doc.job
         cached = self.result
         if (want_post and cached is not None and cached.plan is not None and self.result_rev == job.revision
@@ -503,7 +760,9 @@ class MainWindow(QMainWindow):
         self._show_section_for(self.sel[1] if self.sel[0] == "op" else None)
         self._show_findings(res)
         self._setup_playback(res.plan)
+        self._update_chrome()
         if want_post:
+            self.review.set_result(res, job, self._profile(), self.findings.review_findings)
             if res.post is not None:
                 self.post_rev = job.revision
                 self.ngc.set_result(res.post)
@@ -515,8 +774,10 @@ class MainWindow(QMainWindow):
 
     def _show_findings(self, res) -> None:
         job = self.doc.job
-        self.findings.set_findings(res.findings, job, self._notes())
-        self.view.set_findings(res.findings)
+        self.findings.set_findings(res.findings, job, self._notes(), touched=self.touch.touched,
+                                   generated=self.touch.generated)
+        from .panels import visible_findings
+        self.view.set_findings(visible_findings(res.findings, job, self.touch.touched, self.touch.generated)[0])
         # tree colouring by worst finding per op
         state = {}
         for f in res.findings:
@@ -540,7 +801,7 @@ class MainWindow(QMainWindow):
         if res and res.post is not None:
             ngc = self.doc.path.with_suffix(".ngc")
             self._write_ngc(ngc, res.post.text)
-            self.statusBar().showMessage(f"Saved {self.doc.path.name} and {ngc.name}", 8000)
+            self.notify(f"Saved {self.doc.path.name} and {ngc.name}", 8000, "ok")
 
     def export_ngc(self) -> None:
         if not self.result or self.result.post is None or self.post_rev != self.doc.job.revision:
@@ -652,12 +913,16 @@ class MainWindow(QMainWindow):
         return True
 
     def _reset_after_load(self) -> None:
+        self.touch.reset()
+        self._known_ids = set()
         self.sel = ("job", None)
         self.units_override = None
         self.result, self.post_rev = None, -1
         self.ngc.set_result(None)
+        self.review.set_result(None, None, None)
         self.view._fitted = False
         self._on_doc_changed()
+        self.touch.reset()                   # loading is not an edit
         self.generate(want_post=False)
         self.view.fit()
 
@@ -680,7 +945,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Save", str(exc))
             return False
-        self.statusBar().showMessage(f"Saved {self.doc.path}", 5000)
+        self.notify(f"Saved {self.doc.path}", 5000, "ok")
         return True
 
     def file_save_as(self) -> bool:

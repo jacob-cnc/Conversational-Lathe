@@ -15,7 +15,30 @@ from typing import List, Optional
 
 from .. import __version__
 from ..model.document import Job, ProjectTool
-from ..units import Kind, Units, from_internal
+from ..units import Kind, Units, diametral_keys, from_internal
+
+# UX9: X depths and allowances read as ΔØ / Ø, as on the entry forms.
+_CUT_LABELS = (("doc", "DOC"), ("min_doc", "min DOC"), ("leave_radial", "X allow"), ("leave", "X allow"),
+               ("leave_axial", "Z allow"), ("first_doc", "first depth"), ("peck", "peck"),
+               ("step", "step"), ("leave_floor", "floor allow"), ("leave_wall", "wall allow"))
+
+
+def _cut_summary(job: Job, op, u: Units) -> str:
+    feats = [job.feature(i) for i in op.feature_ids]
+    side = feats[0].side if feats and feats[0] is not None else ""
+    dd = diametral_keys(op.type, side)
+    out = []
+    for key, label in _CUT_LABELS:
+        v = op.params.get(key)
+        if not isinstance(v, (int, float)) or isinstance(v, bool):
+            continue
+        if op.type == "rough_contour" and key in ("doc", "leave"):
+            out.append(f"{label} {_n(v, u)} (normal)")
+        elif key in dd:
+            out.append(f"{label} {_n(v, u, Kind.DIAMETRAL_DEPTH)} {'ΔØ' if 'allow' not in label else 'Ø'}")
+        else:
+            out.append(f"{label} {_n(v, u)}")
+    return ", ".join(out) or "-"
 
 
 def _n(mm: Optional[float], u: Units, kind: Kind = Kind.LENGTH) -> str:
@@ -74,7 +97,8 @@ def setup_sheet_html(job: Job, profile=None, plan=None, post_result=None,
         rows_ops.append(
             f"<tr><td>{i}</td><td>{_e(op.name or op.type)}</td><td>{_e(op.type)}</td>"
             f"<td>{'T' + str(t.number) if t else '-'}</td><td>{_e(rpm)}</td>"
-            f"<td>{_n(feed, u, Kind.FEED_PER_REV) if feed is not None else '-'}</td></tr>")
+            f"<td>{_n(feed, u, Kind.FEED_PER_REV) if feed is not None else '-'}</td>"
+            f"<td>{_e(_cut_summary(job, op, u))}</td></tr>")
     rows_tools = []
     for n in used:
         t = job.tool_by_number(n)
@@ -131,7 +155,7 @@ def setup_sheet_html(job: Job, profile=None, plan=None, post_result=None,
 {spindle}{prog}
 <h2>Stock</h2><ul>{''.join(f'<li>{_e(x)}</li>' for x in stock)}</ul>
 <h2>Operations</h2>
-<table><tr><th>#</th><th>Name</th><th>Type</th><th>Tool</th><th>RPM</th><th>Feed/rev</th></tr>
+<table><tr><th>#</th><th>Name</th><th>Type</th><th>Tool</th><th>RPM</th><th>Feed/rev</th><th>Cut</th></tr>
 {''.join(rows_ops)}</table>
 <h2>Tools (planned, direct T numbers)</h2>
 <table><tr><th>Sketch</th><th>T</th><th>Description</th><th>Kind</th><th>Insert</th><th>Nose R</th>

@@ -8,9 +8,58 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor
 from PyQt5.QtWidgets import QAbstractItemView, QMenu, QTreeWidget, QTreeWidgetItem
 
-from .schema import FEATURE_KINDS, OP_LABELS, OP_SCHEMAS, TOOL_KINDS
+from . import quick, theme
+from .schema import OP_LABELS, OP_SCHEMAS, TOOL_KINDS, feature_label
 
 ROLE = Qt.UserRole
+
+# Feature entries for the Add menu: (label, stored kind). Side is set in the
+# feature form; a span then reads "Straight OD" or "Straight bore".
+FEATURE_MENU = (("Straight diameter (OD or bore)", "span"), ("Profile", "profile"), ("Face", "face"),
+                ("Groove", "groove"), ("Thread", "thread"), ("Hole", "hole"))
+
+
+def add_operation_menu(menu: QMenu, emit, available_types=None, feature_ids=None) -> QMenu:
+    """UX18 grouped operation picker: one submenu per machining family.
+    ``emit("add_op", preset_id)``; ``quick.new_operation`` resolves preset ids
+    (a bare planner type still works). Presets whose planner is not
+    registered are shown disabled with the reason as tooltip."""
+    m = menu.addMenu("Add operation")
+    for fam, rows in quick.family_presets(available_types):
+        sub = m.addMenu(fam) if len(rows) > 1 else m
+        for p, ok in rows:
+            a = sub.addAction(p.label)
+            a.setEnabled(ok)
+            a.setToolTip(p.tip if ok else f"{OP_LABELS.get(p.type, p.type)} planner not available")
+            a.setStatusTip(a.toolTip())
+            a.triggered.connect(lambda _=False, pid=p.id: emit("add_op", pid))
+    m.setToolTipsVisible(True)
+    return m
+
+
+def add_feature_menu(menu: QMenu, emit) -> QMenu:
+    m = menu.addMenu("Add feature")
+    for label, kind in FEATURE_MENU:
+        a = m.addAction(label)
+        a.triggered.connect(lambda _=False, k=kind: emit("add_feature", k))
+    return m
+
+
+def add_tool_menu(menu: QMenu, emit, job=None) -> QMenu:
+    """Tool editor stream (A) owns the real menu; fall back to kinds."""
+    try:
+        from . import tool_editor
+        if hasattr(tool_editor, "add_tool_menu"):
+            m = menu.addMenu("Add tool")
+            tool_editor.add_tool_menu(m, emit, job)
+            return m
+    except ImportError:
+        pass
+    m = menu.addMenu("Add tool")
+    for k in TOOL_KINDS:
+        a = m.addAction(k.replace("_", " "))
+        a.triggered.connect(lambda _=False, k=k: emit("add_tool", k))
+    return m
 
 
 class JobTree(QTreeWidget):
@@ -27,48 +76,60 @@ class JobTree(QTreeWidget):
         self.itemSelectionChanged.connect(self._sel)
         self._suspend = False
         self.op_types = list(OP_SCHEMAS)
+        self.registered = None    # registered planner types (None = unknown, assume all)
         self.op_state = {}     # op_id -> "ok" | "warning" | "refuse" | "missing"
 
     def set_op_types(self, types) -> None:
+        self.registered = set(types) if types else None
         self.op_types = sorted(set(OP_SCHEMAS) | set(types), key=lambda t: list(OP_SCHEMAS).index(t)
                                if t in OP_SCHEMAS else 99)
 
     def populate(self, job, keep: Optional[tuple] = None) -> None:
+        self.job = job
         self._suspend = True
         self.clear()
         root_job = QTreeWidgetItem(self, [job.name or "Untitled", f"{job.units.value} · {job.machine}"])
         root_job.setData(0, ROLE, ("job", None))
-        g_feat = QTreeWidgetItem(self, ["Features", str(len(job.features))])
+        g_feat = QTreeWidgetItem(self, ["Part features", str(len(job.features))])
         g_feat.setData(0, ROLE, ("group", "features"))
         for f in job.features:
-            it = QTreeWidgetItem(g_feat, [f.name or f.kind, f"{f.kind} · {f.side}"])
+            lab = feature_label(f.kind, f.side)
+            it = QTreeWidgetItem(g_feat, [f.name or lab, f"{lab} · {f.side.upper()}"])
             it.setData(0, ROLE, ("feature", f.id))
+        self._add_row(g_feat, "Add feature…", "features")
         g_tool = QTreeWidgetItem(self, ["Tools", str(len(job.tools))])
         g_tool.setData(0, ROLE, ("group", "tools"))
         for t in sorted(job.tools, key=lambda t: t.number):
             it = QTreeWidgetItem(g_tool, [f"T{t.number}  {t.description or t.kind}",
                                           f"{t.kind} · r{t.nose_radius:g}"])
             it.setData(0, ROLE, ("tool", t.id))
+        self._add_row(g_tool, "Add tool…", "tools")
         g_ops = QTreeWidgetItem(self, ["Operations", str(len(job.operations))])
         g_ops.setData(0, ROLE, ("group", "ops"))
         for n, o in enumerate(job.operations, 1):
             t = job.tool(o.tool_id)
-            info = (f"T{t.number}" if t else "no tool") + ("" if o.enabled else " · off")
-            it = QTreeWidgetItem(g_ops, [f"{n}. {o.name or OP_LABELS.get(o.type, o.type)}", info])
+            info = quick.op_label(o) + " · " + (f"T{t.number}" if t else "no tool") + ("" if o.enabled else " · off")
+            it = QTreeWidgetItem(g_ops, [f"{n}. {o.name or quick.op_label(o)}", info])
             it.setData(0, ROLE, ("op", o.id))
             st = self.op_state.get(o.id)
-            if not o.enabled:
-                it.setForeground(0, QBrush(QColor("#999")))
-            elif st == "refuse":
-                it.setForeground(0, QBrush(QColor("#b91c1c")))
-            elif st == "warning":
-                it.setForeground(0, QBrush(QColor("#b45309")))
-            elif st == "missing":
-                it.setForeground(0, QBrush(QColor("#6b7280")))
+            t_ = theme.current()
+            col = (t_.faint if not o.enabled else t_.error if st == "refuse" else
+                   t_.warn if st == "warning" else t_.muted if st == "missing" else None)
+            if col:
+                it.setForeground(0, QBrush(QColor(col)))
+        self._add_row(g_ops, "Add operation…", "ops")
         self.expandAll()
         self._suspend = False
         if keep:
             self.select_item(*keep)
+
+    def _add_row(self, parent, text: str, group: str) -> None:
+        """Visible Add action as the last row of each group (UX18/UX19):
+        a click opens the same grouped menu as the context menu."""
+        it = QTreeWidgetItem(parent, ["＋ " + text, ""])
+        it.setData(0, ROLE, ("add", group))
+        it.setForeground(0, QBrush(QColor(theme.current().accent)))
+        it.setToolTip(0, "Click to add")
 
     def select_item(self, kind: str, ident) -> None:
         for i in range(self.topLevelItemCount()):
@@ -88,26 +149,48 @@ class JobTree(QTreeWidget):
         if self._suspend:
             return
         kind, ident = self.current()
+        if kind == "add":
+            self._suspend = True
+            self.setCurrentItem(None)
+            self._suspend = False
+            it = next((i for i in self._add_items() if i.data(0, ROLE) == (kind, ident)), None)
+            rect = self.visualItemRect(it) if it is not None else None
+            pos = rect.bottomLeft() if rect is not None else self.rect().center()
+            self.open_add_menu(ident, self.viewport().mapToGlobal(pos))
+            return
         if kind == "group":
             kind, ident = "job", None
         self.selected.emit(kind, ident)
 
+    def _add_items(self):
+        for i in range(self.topLevelItemCount()):
+            top = self.topLevelItem(i)
+            for c in range(top.childCount()):
+                if (top.child(c).data(0, ROLE) or ("",))[0] == "add":
+                    yield top.child(c)
+
+    def build_add_menu(self, group: str) -> QMenu:
+        m = QMenu(self)
+        emit = self.request.emit
+        if group == "ops":
+            sub = add_operation_menu(m, emit, self.registered)
+            return sub
+        if group == "features":
+            return add_feature_menu(m, emit)
+        return add_tool_menu(m, emit, getattr(self, "job", None))
+
+    def open_add_menu(self, group: str, global_pos) -> None:
+        self.build_add_menu(group).exec_(global_pos)
+
     def _menu(self, pos) -> None:
         it = self.itemAt(pos)
         kind, ident = it.data(0, ROLE) if it else ("job", None)
+        if kind == "add":
+            kind, ident = "job", None
         m = QMenu(self)
-        add_op = m.addMenu("Add operation")
-        for t in self.op_types:
-            a = add_op.addAction(OP_LABELS.get(t, t))
-            a.triggered.connect(lambda _=False, t=t: self.request.emit("add_op", t))
-        add_f = m.addMenu("Add feature")
-        for k in FEATURE_KINDS:
-            a = add_f.addAction(k)
-            a.triggered.connect(lambda _=False, k=k: self.request.emit("add_feature", k))
-        add_t = m.addMenu("Add tool")
-        for k in TOOL_KINDS:
-            a = add_t.addAction(k)
-            a.triggered.connect(lambda _=False, k=k: self.request.emit("add_tool", k))
+        add_operation_menu(m, self.request.emit, self.registered)
+        add_feature_menu(m, self.request.emit)
+        add_tool_menu(m, self.request.emit, getattr(self, "job", None))
         if kind in ("op", "feature", "tool"):
             m.addSeparator()
             if kind == "op":

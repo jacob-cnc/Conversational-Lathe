@@ -5,6 +5,9 @@ converts correctly at the display boundary, and a radial depth is never shown
 as a diameter), and a widget type. Stored values are always mm; the form
 converts with ``units.from_internal`` / ``to_internal``.
 
+X depths and allowances use ``Kind.DIAMETRAL_DEPTH`` (UX9): the stored
+value is the physical radial amount, shown and entered as ΔØ.
+
 Keys follow docs/build/contracts.md (operation types table and feature kinds).
 Parameters a planner stores that are not in the schema are still shown in an
 "other parameters" JSON box, so nothing is hidden or lost.
@@ -13,7 +16,7 @@ Parameters a planner stores that are not in the schema are still shown in an
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from ..units import Kind
 
@@ -26,60 +29,76 @@ class F:
     widget: str = "number"               # number | int | choice | bool | text | json
     choices: Tuple[str, ...] = ()
     tip: str = ""
+    labels: Dict[str, str] = field(default_factory=dict)   # choice value -> display text
 
 
 FEED = F("feed", "Feed", Kind.FEED_PER_REV, tip="per revolution")
 RPM = F("rpm", "Spindle (advisory)", Kind.RPM, "int",
         tip="Manual spindle on Industry ZX: S is advisory, M3 enables encoder feedback")
 
+# UX9: every X depth or allowance the operator types is a change in diameter
+# (Kind.DIAMETRAL_DEPTH, stored as the physical radial amount, so planners and
+# saved jobs are unchanged). Z amounts stay axial; real radii stay radii.
+DD = Kind.DIAMETRAL_DEPTH
+X_ALLOW = "X allowance (Ø)"
+Z_ALLOW = "Z allowance"
+
 OP_SCHEMAS = {
     "face": [F("z", "Face Z", Kind.AXIAL), F("d_outer", "Outer Ø", Kind.DIAMETER),
-             F("d_inner", "Inner Ø", Kind.DIAMETER), F("doc", "Depth per pass", Kind.AXIAL),
-             F("finish_leave", "Finish leave", Kind.AXIAL), FEED, RPM],
-    "rough_turn": [F("side", "Side", widget="choice", choices=("od", "id")),
+             F("d_inner", "Inner Ø", Kind.DIAMETER), F("doc", "Depth per pass (Z)", Kind.AXIAL),
+             F("finish_leave", "Z allowance", Kind.AXIAL), FEED, RPM],
+    "rough_turn": [F("side", "Side", widget="choice", choices=("od", "id"),
+                     labels={"od": "OD (outside)", "id": "ID (bore)"}),
                    F("direction", "Layers", widget="choice", choices=("z", "x"),
-                     tip="z = axial passes, x = radial (facing-style) passes"),
-                   F("doc", "Depth of cut (radial)", Kind.RADIUS),
+                     labels={"z": "Along Z (turning passes)", "x": "Along X (facing passes)"}),
+                   F("doc", "DOC (ΔØ)", DD, tip="Maximum depth of cut as a change in diameter"),
                    F("depth_mode", "Depth schedule", widget="choice",
-                     choices=("equal", "max_first", "balance_last_two")),
-                   F("min_doc", "Min depth", Kind.RADIUS),
-                   F("leave_radial", "Leave radial", Kind.RADIUS),
-                   F("leave_axial", "Leave axial", Kind.AXIAL),
+                     choices=("equal", "max_first", "balance_last_two"),
+                     labels={"equal": "Equal passes", "max_first": "Full DOC first",
+                             "balance_last_two": "Balance last two"}),
+                   F("min_doc", "Min DOC (ΔØ)", DD),
+                   F("leave_radial", X_ALLOW, DD, tip="Left for finishing, as a diameter"),
+                   F("leave_axial", Z_ALLOW, Kind.AXIAL),
                    F("z_front", "Z front", Kind.AXIAL), F("z_back", "Z back", Kind.AXIAL),
                    F("stock_d", "Stock Ø (if unknown)", Kind.DIAMETER),
-                   F("front_end", "Front end", widget="choice", choices=("auto", "open")),
+                   F("front_end", "Front end", widget="choice", choices=("auto", "open"),
+                     labels={"auto": "Protected (automatic)", "open": "Open"}),
                    F("back_end", "Back end", widget="choice", choices=("auto", "open"),
+                     labels={"auto": "Protected (automatic)", "open": "Open"},
                      tip="Automatic = protected. Open needs a back limit or the chuck face Z"),
                    F("open_limit_back", "Back machining limit Z", Kind.AXIAL),
                    F("chuck_face_z", "Chuck face Z (optional)", Kind.AXIAL,
                      tip="Back limit = chuck face + allowance. Boundary only, not a clearance check"),
                    F("chuck_clearance", "Chuck allowance", Kind.AXIAL), FEED, RPM],
-    "finish": [F("side", "Side", widget="choice", choices=("od", "id")),
+    "finish": [F("side", "Side", widget="choice", choices=("od", "id"),
+                 labels={"od": "OD (outside)", "id": "ID (bore)"}),
                F("passes", "Passes", Kind.COUNT, "int"),
-               F("leave", "Leave", Kind.RADIUS),
-               F("comp", "Compensation", widget="choice", choices=("computer", "control", "off")),
+               F("leave", X_ALLOW, DD, tip="Left after this pass, as a diameter (0 = to size)"),
+               F("comp", "Compensation", widget="choice", choices=("auto", "computer", "control", "off")),
                F("lead_in", "Lead in", Kind.LENGTH), F("lead_out", "Lead out", Kind.LENGTH), FEED, RPM],
     "drill": [F("diameter", "Drill Ø", Kind.DIAMETER), F("z_start", "Z start", Kind.AXIAL),
-              F("depth", "Depth", Kind.AXIAL), F("peck", "Peck", Kind.AXIAL),
-              F("retract", "Retract", widget="choice", choices=("full", "chip_break")),
+              F("depth", "Depth", Kind.AXIAL), F("peck", "Peck (Z)", Kind.AXIAL),
+              F("retract", "Retract", widget="choice", choices=("full", "chip_break"),
+                labels={"full": "Full retract (peck)", "chip_break": "Chip break"}),
               F("native", "Native cycle (G83)", widget="bool"), FEED, RPM],
     "groove": [F("strategy", "Strategy", widget="choice", choices=("plunge", "progressive", "staggered")),
-               F("step", "Step", Kind.AXIAL), F("peck", "Peck", Kind.RADIUS),
-               F("leave_wall", "Leave wall", Kind.AXIAL), F("leave_floor", "Leave floor", Kind.RADIUS),
+               F("step", "Z step", Kind.AXIAL), F("peck", "X peck (ΔØ)", DD),
+               F("leave_wall", "Z allowance walls", Kind.AXIAL), F("leave_floor", "X allowance floor (Ø)", DD),
                F("finish", "Finish pass", widget="bool"), FEED, RPM],
     "part": [F("z", "Part Z", Kind.AXIAL),
              F("datum", "Datum", widget="choice", choices=("finished_face", "front", "back", "center")),
              F("d_stop", "Stop at Ø", Kind.DIAMETER), F("chamfer", "Chamfer", Kind.LENGTH),
              F("feed_reduce_d", "Reduce feed below Ø", Kind.DIAMETER),
              F("separation_pause", "Pause at separation", widget="bool"), FEED, RPM],
-    "thread": [F("passes", "Passes", Kind.COUNT, "int"), F("first_doc", "First depth", Kind.RADIUS),
+    "thread": [F("passes", "Passes", Kind.COUNT, "int"), F("first_doc", "First depth (ΔØ)", DD),
                F("infeed_angle", "Infeed angle", Kind.ANGLE), F("spring_passes", "Spring passes", Kind.COUNT, "int"),
                F("native", "Native cycle (G76)", widget="bool"), RPM],
     "form": [F("z", "Z", Kind.AXIAL), F("d_floor", "Floor Ø", Kind.DIAMETER),
-             F("d_start", "Start Ø (if unknown)", Kind.DIAMETER), F("peck", "Peck", Kind.RADIUS),
+             F("d_start", "Start Ø (if unknown)", Kind.DIAMETER), F("peck", "X peck (ΔØ)", DD),
              F("dwell", "Dwell", Kind.TIME), FEED, RPM],
-    "rough_contour": [F("doc", "Offset step", Kind.RADIUS), F("leave", "Leave", Kind.RADIUS),
-                      FEED, RPM],
+    "rough_contour": [F("doc", "Offset step (normal)", Kind.RADIUS,
+                        tip="Offset normal to the profile, equal in X and Z, so not a diameter"),
+                      F("leave", "Allowance (normal)", Kind.RADIUS), FEED, RPM],
     "quick_moves": [F("moves", "Moves", widget="json",
                       tip='list of {"kind","z","d","inc","feed","arc"}')],
     "event": [F("event", "Event", widget="choice",
@@ -88,6 +107,21 @@ OP_SCHEMAS = {
               F("text", "Text / message", widget="text"),
               F("seconds", "Dwell s", Kind.TIME)],
 }
+
+# Face grooves plunge in Z and step across in X (planners/face_groove.py).
+FACE_GROOVE_SCHEMA = [
+    F("strategy", "Strategy", widget="choice", choices=("plunge", "progressive", "staggered")),
+    F("step", "X step (ΔØ)", DD), F("peck", "Z peck", Kind.AXIAL),
+    F("leave_wall", "X allowance walls (Ø)", DD), F("leave_floor", "Z allowance floor", Kind.AXIAL),
+    F("finish", "Finish pass", widget="bool"), FEED, RPM]
+
+
+def op_schema(op_type: str, side: str = "") -> List[F]:
+    """Fields for an operation; ``side`` is the cut feature's side."""
+    if op_type == "groove" and side == "face":
+        return FACE_GROOVE_SCHEMA
+    return OP_SCHEMAS.get(op_type, [])
+
 
 OP_LABELS = {"face": "Face", "rough_turn": "Rough turn", "finish": "Finish", "drill": "Drill",
              "groove": "Groove", "part": "Part off", "thread": "Thread",
@@ -114,6 +148,16 @@ FEATURE_SCHEMAS = {
 
 FEATURE_KINDS = ("span", "profile", "face", "groove", "thread", "hole")
 
+# UX11: display names only; the stored kind stays "span" so jobs load.
+FEATURE_LABELS = {"span": "Straight diameter", "profile": "Profile", "face": "Face",
+                  "groove": "Groove", "thread": "Thread", "hole": "Hole"}
+
+
+def feature_label(kind: str, side: str = "") -> str:
+    if kind == "span":
+        return "Straight bore" if side == "id" else "Straight OD"
+    return FEATURE_LABELS.get(kind, kind)
+
 TOOL_KINDS = ("turn_od", "bore", "groove_od", "groove_id", "groove_face", "part", "drill",
               "thread_od", "thread_id", "form", "custom")
 
@@ -137,6 +181,67 @@ TOOL_SCHEMA = [
     F("min_bore", "Min bore Ø", Kind.DIAMETER),
     F("lateral", "Lateral cutting", widget="bool"),
 ]
+
+# ---- Tool editor (UX12): fields per kind ----------------------------------
+TOOL_KIND_LABELS = {"turn_od": "OD turning", "bore": "Boring bar", "groove_od": "OD groove",
+                    "groove_id": "ID groove", "groove_face": "Face groove", "part": "Part-off blade",
+                    "drill": "Drill", "thread_od": "OD thread", "thread_id": "ID thread",
+                    "form": "Form tool", "custom": "Custom"}
+
+# Every tool field once; the editor picks per kind. Keys in TOOL_EXTRA_KEYS
+# are stored in ``ProjectTool.extra`` (ProjectTool fields stay unchanged).
+TOOL_FIELD = {f.key: f for f in TOOL_SCHEMA}
+TOOL_FIELD.update({
+    "nose_radius": F("nose_radius", "Nose radius", Kind.RADIUS, tip="Insert corner radius (a real radius)"),
+    "width": F("width", "Blade width", Kind.LENGTH, tip="Cutting width along Z (face groove: along X)"),
+    "reach": F("reach", "Reach", Kind.AXIAL,
+               tip="How far the tool can go in along Z before the holder or bar touches"),
+    "min_bore": F("min_bore", "Min bore Ø", Kind.DIAMETER, tip="Smallest bore the bar and insert fit into"),
+    "kappa": F("kappa", "Entering angle κ", Kind.ANGLE,
+               tip="Holder lead (entering) angle; front angle follows it"),
+    "usable_edge": F("usable_edge", "Usable end edge", Kind.LENGTH,
+                     tip="Operator-confirmed end edge for radial steps (blank = estimated)"),
+    "mount_confirmed": F("mount_confirmed", "Mounting confirmed", widget="bool",
+                         tip="Holder angle checked on the machine; lets the insert size set the usable edge"),
+    "groove_depth": F("groove_depth", "Max cut depth", Kind.LENGTH,
+                      tip="Deepest radial plunge the blade allows (part-off: largest radius it reaches)"),
+    "ref_corner": F("ref_corner", "Touched-off corner", widget="choice", choices=("back", "front", "center"),
+                    tip="Blade edge the offset is measured on: back (-Z), front (+Z) or center"),
+    "face_ref": F("face_ref", "Touched-off corner", widget="choice", choices=("inner", "outer"),
+                  tip="Face-groove blade corner the offset is measured on"),
+    "face_d_min": F("face_d_min", "Face groove min Ø", Kind.DIAMETER),
+    "face_d_max": F("face_d_max", "Face groove max Ø", Kind.DIAMETER),
+    "end_angle": F("end_angle", "End-edge angle", Kind.ANGLE),
+})
+TOOL_EXTRA_KEYS = ("kappa", "usable_edge", "mount_confirmed", "groove_depth", "ref_corner",
+                   "face_ref", "face_d_min", "face_d_max", "end_angle", "style")
+
+# kind -> (basic keys, advanced keys). Style, insert and Q have their own
+# widgets in the editor; hidden fields keep their stored values (UX12).
+_TURN_ADV = ("front_angle", "back_angle", "kappa", "usable_edge", "end_angle", "mount_confirmed")
+TOOL_FIELDS = {
+    "turn_od": (("nose_radius",), _TURN_ADV),
+    "bore": (("nose_radius", "reach", "min_bore"), _TURN_ADV),
+    "groove_od": (("width", "groove_depth", "ref_corner"), ("nose_radius", "lateral")),
+    "groove_id": (("width", "groove_depth", "reach", "min_bore", "ref_corner"), ("nose_radius", "lateral")),
+    "groove_face": (("width", "reach", "face_ref", "face_d_min", "face_d_max"), ("nose_radius", "lateral")),
+    "part": (("width", "groove_depth", "ref_corner"), ("nose_radius",)),
+    "drill": (("diameter", "point_angle", "reach"), ()),
+    "thread_od": (("nose_radius",), ("front_angle", "back_angle")),
+    "thread_id": (("nose_radius", "reach", "min_bore"), ("front_angle", "back_angle")),
+    "form": (("width", "nose_radius", "groove_depth"), ("front_angle", "back_angle", "lateral")),
+    "custom": (("nose_radius", "front_angle", "back_angle", "width", "reach"),
+               ("diameter", "point_angle", "min_bore", "lateral")),
+}
+# kinds where Hand is meaningful (blades and drills follow Q / ref corner)
+TOOL_HANDED = ("turn_od", "bore", "thread_od", "thread_id", "form", "custom")
+
+
+def tool_fields(kind: str):
+    """(basic F list, advanced F list) for a tool kind."""
+    basic, adv = TOOL_FIELDS.get(kind, TOOL_FIELDS["custom"])
+    return [TOOL_FIELD[k] for k in basic], [TOOL_FIELD[k] for k in adv]
+
 
 BLANK_SCHEMA = [F("d_outer", "Blank Ø", Kind.DIAMETER), F("d_inner", "Blank bore Ø", Kind.DIAMETER),
                 F("z_front", "Blank Z front", Kind.AXIAL), F("z_back", "Blank Z back", Kind.AXIAL)]

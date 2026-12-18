@@ -16,6 +16,14 @@ Layers (all clipped to the visible window):
   stand out from normal cutting contact)
 * findings at their location, coloured by severity, with their code
 * a HUD with counts and what is under the cursor
+* move start points (origin of each move), the playback marker
+
+UX1: every layer has a key entry and a toggle (``LAYERS``, View ▸ Debug
+layers); hovering identifies the individual mark under the cursor (move,
+nose, controlled point, cell state and extent, contact, finding, zone,
+feature), and a click pins those details in the HUD until the next click or
+Escape. Labels stay sparse: only move ids (thinned) and finding codes are
+permanent.
 """
 
 from __future__ import annotations
@@ -34,6 +42,20 @@ MAX_LABELS = 400
 MAX_POINTS = 4000
 MAX_COLUMNS = 800
 MIN_COLUMN_PX = 6.0
+
+# layer key -> (key label, colour, default on)
+LAYERS = {
+    "ids": ("move id labels", "#111827", True),
+    "nose": ("nose centre (dot) and nose circle", "#1d4ed8", True),
+    "tip": ("controlled point (cross)", "#ea580c", True),
+    "link": ("nose → controlled point link", "#f59e0b", True),
+    "refcorner": ("tool reference corner (Q tangents)", "#ea580c", True),
+    "starts": ("move start (origin of each move)", "#64748b", False),
+    "cells": ("material cells: material / unknown / air", "#475569", True),
+    "contacts": ("contacts: cut / rapid / holder / unknown", "#dc2626", True),
+    "findings": ("findings at their location", "#c026d3", True),
+    "marker": ("playback marker", "#facc15", True),
+}
 
 
 def contact_category(c) -> str:
@@ -103,10 +125,25 @@ class DebugOverlay:
         self._contacts = None
         self._contacts_key = None
         self.contact_error = ""
+        self.layers = {k: on for k, (_l, _c, on) in LAYERS.items()}
+        self.pinned: List[str] = []
 
     # ---- data ---------------------------------------------------------------
     def invalidate(self) -> None:
         self._contacts, self._contacts_key = None, None
+
+    def invalidate_cells(self) -> None:
+        """The shown section changed (stage or refinement)."""
+
+    def pin_at(self, pos) -> bool:
+        """Click with F12 on: pin details of what is under the cursor (UX1)."""
+        p = self.view.mapToScene(pos)
+        self.cursor = (p.x(), -p.y())
+        self.pinned = list(self._under_cursor())[1:]
+        return True
+
+    def unpin(self) -> None:
+        self.pinned = []
 
     def contacts(self) -> list:
         v = self.view
@@ -129,14 +166,17 @@ class DebugOverlay:
         stats: Dict[str, object] = {}
         painter.save()
         painter.setTransform(v.viewportTransform())
-        self._paint_cells(painter, vis, px_per_mm, stats)
-        self._paint_contacts(painter, vis, stats)
+        if self.layers.get("cells", True):
+            self._paint_cells(painter, vis, px_per_mm, stats)
+        if self.layers.get("contacts", True):
+            self._paint_contacts(painter, vis, stats)
         painter.restore()
         painter.save()
         painter.resetTransform()
         painter.setRenderHint(QPainter.Antialiasing)
         self._paint_points(painter, vis, px_per_mm, stats)
-        self._paint_findings(painter, vis, stats)
+        if self.layers.get("findings", True):
+            self._paint_findings(painter, vis, stats)
         self._paint_hud(painter, vp, stats)
         painter.restore()
 
@@ -211,27 +251,40 @@ class DebugOverlay:
             nose, tip, vec, nr = nose_and_tip(m, tools[m.op_id])
             sn = v.mapFromScene(QPointF(nose[0], -nose[1]))
             st = v.mapFromScene(QPointF(tip[0], -tip[1]))
-            p.setPen(nose_pen)
-            p.setBrush(QBrush(QColor("#1d4ed8")))
-            p.drawEllipse(QPointF(sn), 2, 2)
+            L = self.layers
+            if L.get("starts") and len(pts) > 1:
+                s0 = v.mapFromScene(QPointF(pts[0][0], -pts[0][1]))
+                p.setPen(QPen(QColor(LAYERS["starts"][1]), 1))
+                p.setBrush(Qt.NoBrush)
+                p.drawRect(QRectF(s0.x() - 2.5, s0.y() - 2.5, 5, 5))
+            if L.get("nose", True):
+                p.setPen(nose_pen)
+                p.setBrush(QBrush(QColor("#1d4ed8")))
+                p.drawEllipse(QPointF(sn), 2, 2)
             rad_px = nr * px_per_mm
-            if rad_px >= 4:
+            if rad_px >= 4 and L.get("nose", True):
                 p.setBrush(Qt.NoBrush)
                 p.setPen(circle_pen)
                 p.drawEllipse(QPointF(sn), rad_px, rad_px)
             if nr > 0 and vec != (0.0, 0.0):
-                p.setPen(link_pen)
-                p.drawLine(sn, st)
+                if L.get("link", True):
+                    p.setPen(link_pen)
+                    p.drawLine(sn, st)
                 p.setPen(tip_pen)
-                p.drawLine(st.x() - 3, st.y() - 3, st.x() + 3, st.y() + 3)
-                p.drawLine(st.x() - 3, st.y() + 3, st.x() + 3, st.y() - 3)
+                if L.get("tip", True):
+                    p.drawLine(st.x() - 3, st.y() - 3, st.x() + 3, st.y() + 3)
+                    p.drawLine(st.x() - 3, st.y() + 3, st.x() + 3, st.y() - 3)
                 # reference corner: tangents from the tip back toward the nose along Z and X
-                L = max(rad_px, 6.0)
-                if vec[0]:
-                    p.drawLine(st, QPointF(st.x() - vec[0] * L, st.y()))
-                if vec[1]:
-                    p.drawLine(st, QPointF(st.x(), st.y() + vec[1] * L))
-            if labels < MAX_LABELS:
+                # (screen directions follow the view transform, so +X down flips them too)
+                if L.get("refcorner", True):
+                    Ln = max(rad_px, 6.0)
+                    if vec[0]:
+                        e = v.mapFromScene(QPointF(tip[0] - vec[0] * Ln / max(px_per_mm, 1e-9), -tip[1]))
+                        p.drawLine(st, e)
+                    if vec[1]:
+                        e = v.mapFromScene(QPointF(tip[0], -(tip[1] - vec[1] * Ln / max(px_per_mm, 1e-9))))
+                        p.drawLine(st, e)
+            if labels < MAX_LABELS and L.get("ids", True):
                 text = m.move_id or str(i)
                 rect = QRectF(sn.x() + 4, sn.y() - fm.height() - 2, fm.horizontalAdvance(text) + 4, fm.height())
                 if not any(rect.intersects(t) for t in taken):
@@ -275,12 +328,49 @@ class DebugOverlay:
         if sec is not None and hasattr(sec, "state"):
             try:
                 i = sec._idx(z)
-                st = sec.state(z, r)
-                out.append(f"cell: col {i}  {getattr(st, 'value', st)}")
+                if i is not None:
+                    for a, b, st in sec.cols[i]:
+                        if a <= r < b:
+                            hi = "∞" if b >= 1e5 else f"{b:.4f}"
+                            out.append(f"cell: col {i} z {sec.z_min + i * sec.dz:.4f}..{sec.z_min + (i + 1) * sec.dz:.4f}"
+                                       f"  {getattr(st, 'value', st)} r {a:.4f}..{hi}")
+                            break
             except Exception:
                 pass
+        zones = v.zones
+        if zones is not None:
+            try:
+                i = int((z - zones.z_min) // zones.dz)
+                if 0 <= i < zones.n:
+                    for zone, cols in zones.cols.items():
+                        if any(a <= r < b for a, b in cols[i]):
+                            out.append(f"zone: {zone}")
+                            break
+            except Exception:
+                pass
+        tol = 8.0 / max(abs(v.transform().m11()), 1e-9)
+        for c in self.contacts() if self.layers.get("contacts", True) else []:
+            if abs(c.z - z) <= max(tol, 0.03) and c.r0 - tol <= r <= c.r1 + tol:
+                out.append(f"contact: {contact_category(c)} {c.component} z {c.z:.4f} r {c.r0:.4f}..{c.r1:.4f}"
+                           + (f" op {c.op_id}" if getattr(c, "op_id", None) else ""))
+                break
+        for f in self.findings:
+            loc = getattr(f, "location", None)
+            if loc and math.hypot(loc[0] - z, loc[1] - r) <= tol:
+                out.append(f"finding: {f.code} ({getattr(f.severity, 'value', f.severity)}): {f.message[:80]}")
+                break
+        try:
+            for it in v.items(v.mapFromScene(QPointF(z, -r)).x() - 4, v.mapFromScene(QPointF(z, -r)).y() - 4, 8, 8):
+                d = it.data(0)
+                if d and d[0] == "feature" and v.job is not None:
+                    f = v.job.feature(d[1])
+                    if f:
+                        out.append(f"feature: {f.name or f.kind} ({f.kind}, {f.side})")
+                        break
+        except Exception:
+            pass
         best, best_d = None, None
-        tol = 12.0 / max(v.transform().m11(), 1e-9)        # 12 px in mm
+        tol = 12.0 / max(abs(v.transform().m11()), 1e-9)   # 12 px in mm
         for i, m, pts in v._segments:
             dz, dr = pts[-1][0] - z, pts[-1][1] - r
             d = math.hypot(dz, dr)
@@ -303,6 +393,8 @@ class DebugOverlay:
             if k in stats:
                 lines.append(f"{k}: {stats[k]}")
         lines += self._under_cursor()
+        if self.pinned:
+            lines += ["── pinned (click to re-pin, Esc clears) ──"] + self.pinned
         font = QFont("Consolas", 8)
         p.setFont(font)
         fm = QFontMetrics(font)
@@ -314,10 +406,13 @@ class DebugOverlay:
         for n, s in enumerate(lines):
             p.drawText(QPointF(x + 6, y + 4 + fm.ascent() + n * fm.height()), s)
         # key
-        key = [("nose centre", "#1d4ed8"), ("tip / ref corner", "#ea580c"),
-               ("rapid contact", "#dc2626"), ("holder contact", "#9333ea"), ("unknown contact", "#eab308")]
+        key = [(LAYERS[k][0] + ("" if self.layers.get(k) else "  (off)"), LAYERS[k][1]) for k in LAYERS]
+        key += [("  cut contact", "#16a34a"), ("  rapid contact", "#dc2626"), ("  holder contact", "#9333ea"),
+                ("  unknown contact", "#eab308"), ("  cell: material", CELL_COLORS["material"]),
+                ("  cell: unknown", CELL_COLORS["unknown"]), ("  cell: air", CELL_COLORS["air"])]
+        kw = max(fm.horizontalAdvance(n) for n, _c in key) + 30
         ky = y + h + 6
-        p.fillRect(QRectF(x, ky, 130, 14 * len(key) + 6), QColor(255, 255, 255, 215))
+        p.fillRect(QRectF(x, ky, kw, 14 * len(key) + 6), QColor(255, 255, 255, 215))
         for n, (name, col) in enumerate(key):
             p.fillRect(QRectF(x + 6, ky + 5 + 14 * n, 10, 8), QColor(col))
             p.setPen(QColor("#111827"))

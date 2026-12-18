@@ -59,9 +59,9 @@ def test_form_edit_converts_display_units(window):
     w.select("op", op.id, from_view=True)
     from PyQt5.QtWidgets import QLineEdit
     field = w.form.widget().findChild(QLineEdit, "f:doc")
-    field.setText("0.05")                 # inches of radial depth
+    field.setText("0.05")                 # inches of DOC as ΔØ (UX9) = 0.025 in radial
     field.editingFinished.emit()
-    assert abs(w.doc.job.operation(op.id).params["doc"] - 1.27) < 1e-9
+    assert abs(w.doc.job.operation(op.id).params["doc"] - 0.635) < 1e-9
 
 
 def test_generate_posts_and_syncs_lines(window):
