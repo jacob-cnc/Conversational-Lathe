@@ -235,6 +235,7 @@ def build(form, lay, op) -> None:
     no.clicked.connect(cancel)
     ok.clicked.connect(accept)
     form._continue = (show_preview, accept, cancel)
+    _keys(box)
 
 
 
@@ -259,6 +260,7 @@ def build_finish(form, lay, op) -> None:
     fv = QVBoxLayout(fbox)
     fv.setContentsMargins(0, 0, 0, 0)
     ff = QFormLayout()
+    ff.setRowWrapPolicy(QFormLayout.WrapLongRows)      # the finishing section is indented
     fv.addLayout(ff)
     fmode = QComboBox()
     fmode.setObjectName("finish_extent_mode")
@@ -272,13 +274,15 @@ def build_finish(form, lay, op) -> None:
     f_to = _combo("finish_to", vd, units, min(hi, lo + 1), hi, fb)
     frng = QWidget()
     fr = QFormLayout(frng)
+    fr.setRowWrapPolicy(QFormLayout.WrapLongRows)
     fr.setContentsMargins(0, 0, 0, 0)
     fr.addRow("Finish from", f_from)
     fr.addRow("Finish to", f_to)
+    fv.addWidget(frng)                  # parent first: a parentless show() opens a window
     frng.setVisible(not r.finish_same)
-    fv.addWidget(frng)
-    fbox.setVisible(fin_on)
     lay.addWidget(fbox)
+    fbox.setVisible(fin_on)
+    _keys(fbox)
 
     def fmode_changed(i):
         if i == 0:
@@ -295,6 +299,13 @@ def build_finish(form, lay, op) -> None:
     f_from.currentIndexChanged.connect(frange_changed)
     f_to.currentIndexChanged.connect(frange_changed)
 
+
+
+def _keys(root) -> None:
+    """Stable F12 names from the object names (the combo texts change with the data)."""
+    for w in [root] + root.findChildren(QWidget):
+        if w.objectName() and not w.property("inspectKey"):
+            w.setProperty("inspectKey", w.objectName())
 
 
 class _Hover:

@@ -536,6 +536,8 @@ def build_profile(form, lay, f) -> None:
                            keep=False)
         ed.accepted.connect(accepted)
         holder.addWidget(ed)
+        from .profile_extent import _keys
+        _keys(ed)
         form._row_editor = ed
         ed._refresh()
 
@@ -564,6 +566,9 @@ def build_profile(form, lay, f) -> None:
     go.clicked.connect(lambda: form._split_decide(True))
     no.clicked.connect(lambda: form._split_decide(False))
     vt.new_chain.connect(lambda n: form.preview_split(fid, n))
+    for w, key in ((dots, "vertex_dots"), (ids, "vertex_ids"), (go, "split_go"), (no, "split_cancel"),
+                   (split, "split_preview")):
+        w.setProperty("inspectKey", key)
     form._open_vertex_row = open_row
     sel = getattr(form, "_vertex_sel", None)
     if sel and sel[0] == fid and sel[1] is not None:
