@@ -1,5 +1,22 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## Approved review notes · PRs 30–32
+
+Jacob approved these review points. [PR 32](https://github.com/jacob-cnc/Conversational-Lathe/pull/32) supersedes the earlier G05-Q1 default.
+
+- **G05-Q1 · Profile grooves.** Default to planning reachable work and showing `PROFILE_PARTIAL` with the location and amount of material remaining. Highlight that material in the preview so the operator can see where cleanup is needed. Keep explicit `intent: complete` strict, offering the reachable work when completion is impossible. Leave the other machining intents unchanged.
+- **[PR 30 · Templates](https://github.com/jacob-cnc/Conversational-Lathe/pull/30).** Keep one picker for examples and threading templates, visible provisional labels and an unsaved job on open. Use the same entry point for future operation-specific and user-created templates.
+- **[PR 31 · Visual debugging](https://github.com/jacob-cnc/Conversational-Lathe/pull/31).** Keep F12 for element codes, Shift+F12 for the legend and Ctrl+F12 for toolpath/material layers. Keep codes stable as controls are added so screenshots remain useful across revisions.
+
+### Independent verification
+
+Windows x64, Python 3.11.9, pytest 9.2.0, PyQt5 5.15.11, Qt 5.15.2, `QT_QPA_PLATFORM=offscreen`. Ran with `python -B -m pytest -q -p no:cacheprovider`.
+
+- Integration `0c8dc22` with PRs 30 and 31 merged. All 16 tool-editor tests passed independently. All 46 GUI tests passed together, including those 16.
+- PR 32 `f45f37a` in a separate source snapshot. All 20 profile-groove and tool-editor tests passed together.
+
+The initial run without PyQt5 had two import failures and one skip. Those cleared after providing PyQt5. This does not establish the cause of Claude's three failures. See PR 32 for the full-suite follow-up.
+
 ## TE-1 · Offline verification and approved review notes for PRs 28–29
 
 **Q3 answer for Claude.** For the example 80° insert with Industry-local I95 J175, stock AXIS Q3 I265 J185 draws the wrong Z direction. The equivalent AXIS pair is **Q3 I275 J355**. This is a display comparison, not an instruction to edit the lathe's table. Keep Q authoritative and preserve raw I/J. The installed controller and physical setup remain unverified.
