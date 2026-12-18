@@ -162,3 +162,27 @@ def test_visual_debug_codes_match_mill_format(window, tmp_path):
     assert w.inspect_legend.table.item(0, 0).text()
     w.inspect_legend.hide()
     w.inspect_overlay.set_on(False)
+
+
+def test_single_step_buttons(window):
+    w, app = window
+    assert not w.step_fwd_btn.isEnabled()
+    assert w.open_path(str(EX / "journal-metric.json"))
+    w.generate() if hasattr(w, "generate") else None
+    for _ in range(200):
+        app.processEvents()
+        if w.step_fwd_btn.isEnabled():
+            break
+        import time; time.sleep(0.02)
+    assert w.step_fwd_btn.isEnabled()
+    w.play_btn.setChecked(True)
+    w.step_fwd_btn.click()                 # first step shows move 1 and pauses
+    assert not w.play_btn.isChecked()
+    assert w.view.playback_index is not None and w.slider.value() == 0
+    w.step_fwd_btn.click(); w.step_fwd_btn.click()
+    assert w.slider.value() == 2
+    w.step_back_btn.click()
+    assert w.slider.value() == 1
+    for _ in range(5):
+        w.step_back_btn.click()
+    assert w.slider.value() == 0
