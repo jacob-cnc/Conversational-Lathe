@@ -20,19 +20,43 @@ Additions in 0.3 (W2):
     s.z_front() / s.z_back()                    # axial extent of known material
     contact_regions(contacts) -> [ContactRegion] # connected raw contacts, classified one by one
 
-Model: axial columns of width ``dz`` holding sorted radial intervals that cover
-[0, R_MAX]. The tool is a cutter envelope (``cutter.py``): nose disk, the
-insert body above the nose (so a pass leaves no ring above the nose disk) and
-a holder that never removes material. Raw contacts are one per (column,
-material interval, component) and are kept separate from any display
-threshold (A4 error policy, P1c): a thin sliver next to a thick hit is its own
-contact and its own region.
+Model: axial columns holding sorted radial intervals that cover [0, R_MAX].
+The tool is a cutter envelope (``cutter.py``): nose disk, the insert body
+above the nose (so a pass leaves no ring above the nose disk) and a holder
+that never removes material. Raw contacts are one per (column, material
+interval, component) and are kept separate from any display threshold (A4
+error policy, P1c): a thin sliver next to a thick hit is its own contact and
+its own region.
+
+Accuracy (contracts.md#computational-accuracy, N6, 0.4). Columns have exact,
+variable edges, and each interval's lower and upper boundary is a straight
+line across its column (``(a0, a1, b0, b1, state)``):
+
+* every declared region and every cutting sweep puts column edges at its own
+  axial extremes and knots (hull vertices, disk centres, tangent points), so
+  faces, shoulders, tapers, chamfers and thin features between samples are
+  exact, with no grid between them;
+* where a cut boundary crosses a stored one inside a column, the column is
+  split at the crossing, so boundaries stay straight within columns;
+* the end arcs of a swept nose disk are stored as chords within ``tol``
+  (0.4 um) where they meet non-air; arcs of the tool path are swept as
+  chords within ``chord_tol`` (0.2 um);
+* neighbouring columns whose boundaries continue as the same lines are
+  merged after each apply.
+
+``error_bound()`` = ``tol + chord_tol`` is the worst stored-boundary error,
+normal to the boundary. ``cols`` / ``n`` / ``col_z`` / ``_idx`` / ``_set``
+remain a uniform view on the nominal ``dz`` grid (the section at each
+nominal column centre) for display and zone consumers; planning queries
+(``state``, ``radial_extent``, ``intervals_at``, ``z_front``, ``bands``,
+``bands_linear``, ``bodies``, ``overlaps``) read the exact columns.
 """
 
 from __future__ import annotations
 
-import copy
+import copy as _copy
 import math
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, List, Optional, Tuple
@@ -40,6 +64,13 @@ from typing import Dict, List, Optional, Tuple
 from .cutter import Cutter, SweptComponent, cutter_for
 
 R_MAX = 1e6  # "outward to infinity" sentinel, mm
+# Computational accuracy (contracts.md#computational-accuracy, N6): every
+# stored boundary is within BOUNDARY_TOL + CHORD_TOL (0.6 um) of the exact
+# swept geometry, normal to the boundary. See docs/build/precision-study.md.
+BOUNDARY_TOL = 0.0004   # mm, column sampling error bound
+CHORD_TOL = 0.0002      # mm, sag of arcs swept as chords
+EDGE_EPS = 1e-7         # mm, edges closer than this to an existing edge reuse it
+EPS_R = 1e-10           # mm, radial sign tests for boundary crossings
 
 
 class CellState(str, Enum):
@@ -63,9 +94,13 @@ class Contact:
     state: str = "material"      # material | unknown
     assumed: bool = False        # hit by an assumed (default) holder
     op_id: Optional[str] = None
+    z0: Optional[float] = None   # column the contact was found in (exact edges)
+    z1: Optional[float] = None
+    col: Optional[int] = None    # fine column index at the time of the sweep
 
 
 Interval = Tuple[float, float, CellState]
+LinIv = Tuple[float, float, float, float, CellState]   # (a0, a1, b0, b1, state)
 
 
 @dataclass
@@ -103,11 +138,67 @@ class _Shifted:
         sp = self.sw.span(z - self.dz)
         return None if sp is None else (sp[0] + self.dr, sp[1] + self.dr)
 
+    def lo_hi(self, z):
+        lo, hi = self.sw.lo_hi(z - self.dz)
+        return lo + self.dr, hi + self.dr
+
+    def knots(self):
+        return [k + self.dz for k in self.sw.knots()]
+
+    def breaks(self, tol):
+        return [k + self.dz for k in self.sw.breaks(tol)]
+
+    @property
+    def r_bounds(self):
+        lo, hi = self.sw.r_bounds
+        return lo + self.dr, hi + self.dr
+
+
+def _lin(p0: float, p1: float, t: float) -> float:
+    return p0 + (p1 - p0) * t
+
+
+def _cross_t(f0: float, f1: float) -> Optional[float]:
+    """Parameter in (0, 1) where a linear function with end values f0, f1
+    changes sign, or None."""
+    if (f0 > EPS_R and f1 < -EPS_R) or (f0 < -EPS_R and f1 > EPS_R):
+        return f0 / (f0 - f1)
+    return None
+
+
+def _normalize(cell: List[LinIv]) -> List[LinIv]:
+    """Drop intervals of no thickness and merge neighbours of one state."""
+    out: List[LinIv] = []
+    for iv in cell:
+        if iv[2] - iv[0] <= 1e-12 and iv[3] - iv[1] <= 1e-12:
+            continue
+        if out and out[-1][4] is iv[4]:
+            p = out[-1]
+            out[-1] = (p[0], p[1], iv[2], iv[3], iv[4])
+        else:
+            out.append(iv)
+    return out
+
+
+def _sub(iv: LinIv, t0: float, t1: float) -> LinIv:
+    return (_lin(iv[0], iv[1], t0), _lin(iv[0], iv[1], t1),
+            _lin(iv[2], iv[3], t0), _lin(iv[2], iv[3], t1), iv[4])
+
 
 class Section:
-    def __init__(self, z_min: float, z_max: float, dz: float = 0.05, chord_tol: float = 0.005):
+    """Planar material section (module docstring, "Accuracy"). Storage is a
+    list of columns with exact, variable edges ``_edges`` and, per column,
+    intervals whose radial boundaries are straight lines across the column:
+    ``(a0, a1, b0, b1, state)`` = lower boundary at the left/right edge,
+    upper boundary at the left/right edge. ``dz``, ``n``, ``col_z(i)``,
+    ``_idx(z)`` and ``cols`` keep their old meaning as a *uniform view*:
+    the section at the centre of each nominal column, ``(r0, r1, state)``."""
+
+    def __init__(self, z_min: float, z_max: float, dz: float = 0.05,
+                 chord_tol: float = CHORD_TOL, tol: float = BOUNDARY_TOL):
         self.z_min, self.z_max, self.dz = z_min, z_max, dz
         self.chord_tol = chord_tol
+        self.tol = tol
         n = max(1, int(math.ceil((z_max - z_min) / dz)))
         self.n = n
         self.held_z: Optional[float] = None  # material reaching z <= held_z is held
@@ -115,16 +206,75 @@ class Section:
         # preview. Removal is unchanged (the holder never removes material);
         # only holder contacts are not reported. Background checks keep it on.
         self.check_holder: bool = True
-        # each column: sorted, non-overlapping intervals covering [0, R_MAX]
-        self.cols: List[List[Interval]] = [[(0.0, R_MAX, CellState.UNKNOWN)] for _ in range(n)]
+        self._edges: List[float] = [z_min, z_min + n * dz]
+        self._cells: List[List[LinIv]] = [[(0.0, 0.0, R_MAX, R_MAX, CellState.UNKNOWN)]]
+        self._ver = 0
+        self._view: Optional[List[List[Interval]]] = None
+        self._view_ver = -1
+
+    # ---- accuracy ---------------------------------------------------------
+    def error_bound(self) -> float:
+        """Worst computational error (mm) of any stored material boundary,
+        normal to the boundary: arcs of swept disks are stored as chords
+        within ``tol`` and arcs of the tool path are swept as chords within
+        ``chord_tol``; straight boundaries are exact."""
+        return float(self.tol) + float(self.chord_tol)
+
+    # ---- uniform view (legacy column API) -----------------------------------
+    @property
+    def cols(self) -> List[List[Interval]]:
+        """Uniform-grid view: column i holds the section at ``col_z(i)``.
+        Read-only; write through ``set_region`` / ``_set``."""
+        if self._view_ver != self._ver or self._view is None:
+            E, C = self._edges, self._cells
+            out = []
+            k = 0
+            last = len(C) - 1
+            for i in range(self.n):
+                zc = self.z_min + (i + 0.5) * self.dz
+                while k < last and E[k + 1] <= zc:
+                    k += 1
+                out.append(self._at(k, zc))
+            self._view, self._view_ver = out, self._ver
+        return self._view
+
+    @cols.setter
+    def cols(self, v) -> None:
+        """Replace the section by uniform constant columns (zones, tests)."""
+        v = list(v)
+        self.n = len(v)
+        self._edges = [self.z_min + i * self.dz for i in range(self.n + 1)]
+        self._cells = [[(a, a, b, b, s) for a, b, s in c] for c in v]
+        self._ver = getattr(self, "_ver", 0) + 1
+        self._view, self._view_ver = None, -1
+
+    def _at(self, k: int, z: float) -> List[Interval]:
+        za, zb = self._edges[k], self._edges[k + 1]
+        t = (z - za) / (zb - za) if zb > za else 0.5
+        t = min(max(t, 0.0), 1.0)
+        out = []
+        for a0, a1, b0, b1, s in self._cells[k]:
+            a, b = _lin(a0, a1, t), _lin(b0, b1, t)
+            if b - a > 1e-12:
+                out.append((a, b, s))
+        return out
+
+    def fingerprint(self) -> str:
+        """Digest of the full material state."""
+        import hashlib
+        h = hashlib.sha1()
+        h.update(repr((self.z_min, self.dz, self.held_z, self._edges)).encode())
+        h.update(repr(self._cells).encode())
+        return h.hexdigest()
 
     # ---- construction ---------------------------------------------------
     @classmethod
     def from_setup(cls, job, dz: Optional[float] = 0.05, z_window: Optional[tuple] = None) -> "Section":
-        """Declared stock and blank; everything else UNKNOWN. ``dz=None``
-        picks a resolution from the part length (0.01 to 0.05 mm).
-        ``z_window`` limits the section to (z_lo, z_hi), e.g. for a
-        high-resolution display of the visible region (L6)."""
+        """Declared stock and blank; everything else UNKNOWN. ``dz`` is only
+        the nominal grid of the uniform view (``cols``); boundaries are exact
+        or within ``error_bound()`` regardless of it. ``dz=None`` picks it
+        from the part length (0.01 to 0.05 mm). ``z_window`` limits the
+        section to (z_lo, z_hi), e.g. for a display of the visible region."""
         zs = [0.0, 5.0]
         st = job.setup
         decl = list(st.stock)
@@ -156,7 +306,7 @@ class Section:
                 ri = s.get("d_inner", 0.0) / 2
                 sec.set_region(lo, hi, 0.0, R_MAX, CellState.AIR)
                 sec.set_region(lo, hi, ri, ro, CellState.MATERIAL)
-                sec.set_region(hi, z_max, 0.0, R_MAX, CellState.AIR)   # in front of the face
+                sec.set_region(hi, sec._edges[-1], 0.0, R_MAX, CellState.AIR)   # in front of the face
             elif s.get("kind") == "od":
                 ro = s["d"] / 2
                 sec.set_region(lo, hi, ro, R_MAX, CellState.AIR)
@@ -172,9 +322,174 @@ class Section:
         return sec
 
     def copy(self) -> "Section":
-        return copy.deepcopy(self)
+        """Independent copy. Column lists are never modified in place, so a
+        copy of the outer lists is a full copy."""
+        out = _copy.copy(self)
+        out._edges = list(self._edges)
+        out._cells = list(self._cells)
+        out._view, out._view_ver = None, -1
+        return out
 
-    # ---- column helpers -------------------------------------------------
+    # ---- columns ----------------------------------------------------------
+    @property
+    def nf(self) -> int:
+        """Number of stored columns."""
+        return len(self._cells)
+
+    def z_max_edge(self) -> float:
+        """Front-most z the section covers (last column edge)."""
+        return self._edges[-1]
+
+    def _find(self, z: float) -> Optional[int]:
+        """Column holding z (the right one on an edge)."""
+        E = self._edges
+        if z < E[0] or z >= E[-1]:
+            return None
+        return bisect_right(E, z) - 1
+
+    def _range(self, z0: float, z1: float) -> Tuple[int, int]:
+        """Columns overlapping [z0, z1] with positive width (k0 > k1: none)."""
+        E = self._edges
+        k0 = max(0, bisect_right(E, z0) - 1)
+        k1 = min(len(self._cells) - 1, bisect_left(E, z1) - 1)
+        return k0, k1
+
+    def _insert_edges(self, zs) -> None:
+        E = self._edges
+        lo_lim, hi_lim = E[0] + EDGE_EPS, E[-1] - EDGE_EPS
+        adds: List[Tuple[int, float]] = []
+        for z in sorted(zs):
+            if not lo_lim < z < hi_lim:
+                continue
+            k = bisect_right(E, z) - 1
+            if z - E[k] < EDGE_EPS or E[k + 1] - z < EDGE_EPS:
+                continue
+            if adds and (adds[-1][0] == k and z - adds[-1][1] < EDGE_EPS):
+                continue
+            adds.append((k, z))
+        if not adds:
+            return
+        C = self._cells
+        k0, k1 = adds[0][0], adds[-1][0]
+        ne: List[float] = []
+        nc: List[List[LinIv]] = []
+        j = 0
+        for k in range(k0, k1 + 1):
+            za, zb = E[k], E[k + 1]
+            pts = [za]
+            while j < len(adds) and adds[j][0] == k:
+                pts.append(adds[j][1])
+                j += 1
+            pts.append(zb)
+            cell = C[k]
+            w = zb - za
+            for p, q in zip(pts, pts[1:]):
+                ne.append(p)
+                if len(pts) == 2:
+                    nc.append(cell)
+                else:
+                    t0, t1 = (p - za) / w, (q - za) / w
+                    nc.append(_normalize([_sub(iv, t0, t1) for iv in cell]))
+        E[k0:k1 + 1] = ne
+        C[k0:k1 + 1] = nc
+        self._ver += 1
+
+    def coalesce(self, z0: Optional[float] = None, z1: Optional[float] = None) -> None:
+        """Merge neighbouring columns whose boundaries continue as the same
+        straight lines with the same states (exact to 1e-9 mm)."""
+        E, C = self._edges, self._cells
+        if len(C) < 2:
+            return
+        k0, k1 = (0, len(C) - 1) if z0 is None else self._range(z0, z1)
+        k0, k1 = max(0, k0 - 1), min(len(C) - 1, k1 + 1)
+        if k1 <= k0:
+            return
+        ne, nc = [E[k0]], [C[k0]]
+        zl = E[k0]
+        for k in range(k0 + 1, k1 + 1):
+            prev, cur = nc[-1], C[k]
+            zm, zr = E[k], E[k + 1]
+            m = _join(prev, cur, zl, zm, zr)
+            if m is not None:
+                nc[-1] = m
+                continue
+            ne.append(zm)
+            nc.append(cur)
+            zl = zm
+        if len(nc) == k1 - k0 + 1:
+            return
+        E[k0:k1 + 1] = ne
+        C[k0:k1 + 1] = nc
+        self._ver += 1
+
+    # ---- writing -----------------------------------------------------------
+    def _set_span(self, k: int, l0: float, l1: float, h0: float, h1: float, st: CellState) -> int:
+        """Set the band between the straight lines lo (l0 -> l1) and hi
+        (h0 -> h1) of column k to ``st``. The column is first split where
+        either line crosses a stored boundary, so every piece stays a set of
+        straight-bounded intervals. Returns the number of columns column k
+        became."""
+        if h0 - l0 <= 1e-12 and h1 - l1 <= 1e-12:
+            return 1
+        cell = self._cells[k]
+        # no-op: already that state wherever the band has thickness
+        for a0, a1, b0, b1, s in cell:
+            if s is not st and _overlap_max(a0, a1, b0, b1, l0, l1, h0, h1) > 1e-12:
+                break
+        else:
+            return 1
+        ts = []
+        bnds = [(iv[0], iv[1]) for iv in cell] + [(cell[-1][2], cell[-1][3])]
+        for p0, p1 in bnds:
+            for q0, q1 in ((l0, l1), (h0, h1)):
+                t = _cross_t(p0 - q0, p1 - q1)
+                if t is not None:
+                    ts.append(t)
+        if ts:
+            E = self._edges
+            za, zb = E[k], E[k + 1]
+            zs = sorted({za + (zb - za) * t for t in ts})
+            before = len(self._cells)
+            self._insert_edges(zs)
+            m = len(self._cells) - before + 1
+            if m > 1:
+                E = self._edges
+                for j in range(k, k + m):
+                    t0 = (E[j] - za) / (zb - za)
+                    t1 = (E[j + 1] - za) / (zb - za)
+                    self._set_plain(j, _lin(l0, l1, t0), _lin(l0, l1, t1),
+                                    _lin(h0, h1, t0), _lin(h0, h1, t1), st)
+                return m
+        self._set_plain(k, l0, l1, h0, h1, st)
+        return 1
+
+    def _set_plain(self, k, l0, l1, h0, h1, st) -> None:
+        """``_set_span`` on a column where the lines cross no boundary."""
+        l0, l1 = max(l0, 0.0), max(l1, 0.0)
+        h0, h1 = min(h0, R_MAX), min(h1, R_MAX)
+        below, above = [], []
+        for a0, a1, b0, b1, s in self._cells[k]:
+            bb0, bb1 = min(b0, l0), min(b1, l1)
+            if bb0 - a0 > 1e-12 or bb1 - a1 > 1e-12:
+                below.append((a0, a1, max(bb0, a0), max(bb1, a1), s))
+            aa0, aa1 = max(a0, h0), max(a1, h1)
+            if b0 - aa0 > 1e-12 or b1 - aa1 > 1e-12:
+                above.append((min(aa0, b0), min(aa1, b1), b0, b1, s))
+        self._cells[k] = _normalize(below + [(l0, l1, h0, h1, st)] + above)
+        self._ver += 1
+
+    def set_region(self, z0: float, z1: float, r0: float, r1: float, st: CellState) -> None:
+        """Set [z0, z1] x [r0, r1] exactly: column edges are placed at z0 and z1."""
+        z0, z1 = min(z0, z1), max(z0, z1)
+        self._insert_edges([z0, z1])
+        E = self._edges
+        k0, k1 = self._range(z0, z1)
+        for k in range(k1, k0 - 1, -1):
+            zc = 0.5 * (E[k] + E[k + 1])
+            if z0 - 1e-12 <= zc <= z1 + 1e-12:
+                self._set_span(k, r0, r0, r1, r1, st)
+
+    # ---- uniform-grid helpers (legacy) --------------------------------------
     def _idx(self, z: float) -> Optional[int]:
         i = int(math.floor((z - self.z_min) / self.dz))
         return i if 0 <= i < self.n else None
@@ -183,73 +498,50 @@ class Section:
         return self.z_min + (i + 0.5) * self.dz
 
     def _set(self, i: int, r0: float, r1: float, st: CellState) -> None:
-        r0 = max(r0, 0.0)
-        r1 = min(r1, R_MAX)
-        if r1 <= r0:
-            return
-        out: List[Interval] = []
-        for a, b, s in self.cols[i]:
-            if b <= r0 or a >= r1:
-                out.append((a, b, s))
-                continue
-            if a < r0:
-                out.append((a, r0, s))
-            if b > r1:
-                out.append((r1, b, s))
-        out.append((r0, r1, st))
-        out.sort(key=lambda t: t[0])
-        merged: List[Interval] = []
-        for iv in out:
-            if merged and merged[-1][2] == iv[2] and abs(merged[-1][1] - iv[0]) < 1e-12:
-                merged[-1] = (merged[-1][0], iv[1], iv[2])
-            else:
-                merged.append(iv)
-        self.cols[i] = merged
-
-    def set_region(self, z0: float, z1: float, r0: float, r1: float, st: CellState) -> None:
-        i0 = max(0, int(math.floor((z0 - self.z_min) / self.dz)) - 1)
-        i1 = min(self.n - 1, int(math.ceil((z1 - self.z_min) / self.dz)) + 1)
-        for i in range(i0, i1 + 1):
-            zc = self.col_z(i)
-            if z0 - 1e-12 <= zc <= z1 + 1e-12:
-                self._set(i, r0, r1, st)
+        """Set radial band [r0, r1] over uniform column i (legacy writers)."""
+        z0 = self.z_min + i * self.dz
+        self.set_region(z0, z0 + self.dz, r0, r1, st)
 
     # ---- queries --------------------------------------------------------
+    def intervals_at(self, z: float) -> List[Interval]:
+        """Exact radial intervals (r0, r1, state) at axial position z."""
+        k = self._find(z)
+        return [] if k is None else self._at(k, z)
+
     def state(self, z: float, r: float) -> CellState:
-        i = self._idx(z)
-        if i is None:
-            return CellState.UNKNOWN
-        for a, b, s in self.cols[i]:
+        for a, b, s in self.intervals_at(z):
             if a <= r < b:
                 return s
         return CellState.UNKNOWN
 
     def radial_extent(self, z: float, side: str = "od") -> Optional[float]:
-        i = self._idx(z)
-        if i is None:
-            return None
-        mats = [(a, b) for a, b, s in self.cols[i] if s is CellState.MATERIAL]
+        mats = [(a, b) for a, b, s in self.intervals_at(z) if s is CellState.MATERIAL]
         if not mats:
             return None
         return max(b for _, b in mats) if side == "od" else min(a for a, _ in mats)
 
     def bands(self):
-        out = []
-        for i, c in enumerate(self.cols):
-            z0 = self.z_min + i * self.dz
-            out.append((z0, z0 + self.dz, list(c)))
-        return out
+        """(z0, z1, [(r0, r1, state)]) per stored column, exact edges, radii
+        at the column centre. ``bands_linear`` gives the boundary lines."""
+        E = self._edges
+        return [(E[k], E[k + 1], self._at(k, 0.5 * (E[k] + E[k + 1]))) for k in range(len(self._cells))]
+
+    def bands_linear(self):
+        """(z0, z1, [(a0, a1, b0, b1, state)]) per stored column: the lower
+        and upper boundary of each interval at the left and right edge."""
+        E = self._edges
+        return [(E[k], E[k + 1], list(c)) for k, c in enumerate(self._cells)]
 
     def _material_cols(self) -> List[int]:
-        return [i for i, c in enumerate(self.cols) if any(s is CellState.MATERIAL for _, _, s in c)]
+        return [k for k, c in enumerate(self._cells) if any(iv[4] is CellState.MATERIAL for iv in c)]
 
     def z_front(self) -> Optional[float]:
         m = self._material_cols()
-        return self.z_min + (m[-1] + 1) * self.dz if m else None
+        return self._edges[m[-1] + 1] if m else None
 
     def z_back(self) -> Optional[float]:
         m = self._material_cols()
-        return self.z_min + m[0] * self.dz if m else None
+        return self._edges[m[0]] if m else None
 
     # ---- sweeping -------------------------------------------------------
     def apply(self, moves, tool, start=None) -> List[Contact]:
@@ -261,6 +553,7 @@ class Section:
         cutter = tool if isinstance(tool, Cutter) else cutter_for(tool)
         contacts: List[Contact] = []
         pos = tuple(start) if start is not None else None
+        zlo, zhi = math.inf, -math.inf
         for m in moves:
             if not m.is_motion() or m.end is None:
                 continue
@@ -275,7 +568,13 @@ class Section:
             for a, b in zip(pts, pts[1:]):
                 contacts += self._sweep(a, b, cutter, remove, m.move_id, m.kind.value,
                                         getattr(m, "op_id", None))
+            if remove:
+                zs = [p[0] for p in pts]
+                zlo, zhi = min(zlo, min(zs)), max(zhi, max(zs))
             pos = m.end
+        if zhi >= zlo:
+            lo, hi = cutter.z_extent()
+            self.coalesce(zlo + max(lo, -50.0) - 1.0, zhi + min(hi, 50.0) + 1.0)
         return contacts
 
     def _sweep(self, a, b, cutter: Cutter, remove, move_id, kind, op_id=None) -> List[Contact]:
@@ -283,11 +582,11 @@ class Section:
         was before the move and then remove their swept area. A holder on a
         cutting move is judged in order (W1-Q2): against the material removed
         *before the holder reaches each location*, by stepping along the move
-        in sub-steps no longer than half a column, cutting first, then testing
-        the holder swept over the same sub-step. Each corner of the holder is
-        thus judged where it actually is, leading or trailing. The ordered
-        pass runs only when the holder meets the material as it was, only
-        over the columns it met, in sub-steps of one column width."""
+        in sub-steps no longer than one nominal column, cutting first, then
+        testing the holder swept over the same sub-step. Each corner of the
+        holder is thus judged where it actually is, leading or trailing. The
+        ordered pass runs only when the holder meets the material as it was,
+        only around the columns it met."""
         out: List[Contact] = []
         cut_comps = [c for c in cutter.components if c.removes]
         hold_comps = [c for c in cutter.components if not c.removes] \
@@ -297,12 +596,13 @@ class Section:
         pre_hold = []
         for sw in swept_hold:
             pre_hold += self._column_hits(sw, move_id, kind, op_id)
-        cuts = []
         for sw in swept_cut:
-            out += self._column_hits(sw, move_id, kind, op_id, collect=cuts if remove else None)
-        if not remove or not pre_hold:
-            for i, r0, r1 in cuts:
-                self._set(i, r0, r1, CellState.AIR)
+            out += self._column_hits(sw, move_id, kind, op_id)
+        if not remove:
+            return out + pre_hold
+        if not pre_hold:
+            for sw in swept_cut:
+                self._cut(sw)
             return out + pre_hold
         L = math.hypot(b[0] - a[0], b[1] - a[1])
         n = max(1, int(math.ceil(L / self.dz)))
@@ -311,68 +611,138 @@ class Section:
         base_cut = [SweptComponent(c, a, first) for c in cut_comps]
         base_hold = [SweptComponent(c, a, first) for c in hold_comps]
         seen = set()
-        # only the columns the holder met can change their answer
-        hot = sorted({int(math.floor((h.z - self.z_min) / self.dz)) for h in pre_hold})
-        hot_set = set(hot)
-        zlo, zhi = self.col_z(hot[0]) - self.dz, self.col_z(hot[-1]) + self.dz
+        zlo = min(h.z0 for h in pre_hold) - self.dz
+        zhi = max(h.z1 for h in pre_hold) + self.dz
         for j in range(n):
             off = (step[0] * j, step[1] * j)
-            sub_cuts = []
             for bc in base_cut:
                 sw = _Shifted(bc, off)
                 if sw.z1 < zlo or sw.z0 > zhi:
                     continue
-                self._column_hits(sw, move_id, kind, op_id, collect=sub_cuts, record=False, only=hot_set)
-            for i, r0, r1 in sub_cuts:
-                self._set(i, r0, r1, CellState.AIR)
+                self._cut(sw)
             for bh in base_hold:
                 sw = _Shifted(bh, off)
                 if sw.z1 < zlo or sw.z0 > zhi:
                     continue
-                for h in self._column_hits(sw, move_id, kind, op_id, only=hot_set):
+                for h in self._column_hits(sw, move_id, kind, op_id, window=(zlo, zhi)):
                     key = (round(h.z, 6), round(h.r0, 6), round(h.r1, 6), h.component)
                     if key not in seen:
                         seen.add(key)
                         out.append(h)
-        for i, r0, r1 in cuts:
-            self._set(i, r0, r1, CellState.AIR)
+        for sw in swept_cut:
+            self._cut(sw)
         return out
 
-    def _column_hits(self, sw, move_id, kind, op_id, collect=None, record=True, only=None) -> List[Contact]:
+    def _cut(self, sw) -> None:
+        """Remove one swept convex component: edges at its axial extremes and
+        knots (so its boundaries are straight within each column, arcs as
+        chords within ``tol`` where they meet non-air), then each column's
+        band between the boundary lines becomes air."""
+        self._insert_edges([sw.z0, sw.z1] + sw.knots())
+        arcs = sw.breaks(self.tol)
+        E, C = self._edges, self._cells
+        k0, k1 = self._range(sw.z0, sw.z1)
+        if len(arcs) > len(sw.knots()):
+            adds = []
+            rb = sw.r_bounds
+            for k in range(k0, k1 + 1):
+                za, zb = E[k], E[k + 1]
+                if not any(iv[4] is not CellState.AIR and min(iv[0], iv[1]) < rb[1] and max(iv[2], iv[3]) > rb[0]
+                           for iv in C[k]):
+                    continue
+                i0 = bisect_right(arcs, za)
+                while i0 < len(arcs) and arcs[i0] < zb:
+                    adds.append(arcs[i0])
+                    i0 += 1
+            if adds:
+                self._insert_edges(adds)
+                E, C = self._edges, self._cells
+                k0, k1 = self._range(sw.z0, sw.z1)
+        for k in range(k1, k0 - 1, -1):
+            za, zb = E[k], E[k + 1]
+            if zb <= sw.z0 + 1e-12 or za >= sw.z1 - 1e-12:
+                continue
+            l0, h0 = sw.lo_hi(za)
+            l1, h1 = sw.lo_hi(zb)
+            self._set_span(k, l0, l1, h0, h1, CellState.AIR)
+
+    def _column_hits(self, sw, move_id, kind, op_id, window=None) -> List[Contact]:
         out: List[Contact] = []
-        i0 = max(0, int(math.floor((sw.z0 - self.z_min) / self.dz)))
-        i1 = min(self.n - 1, int(math.floor((sw.z1 - self.z_min) / self.dz)))
-        for i in range(i0, i1 + 1):
-            if only is not None and i not in only:
-                continue
-            zc = self.col_z(i)
-            span = sw.span(zc)
-            if span is None:
-                continue
-            r0, r1 = max(span[0], 0.0), min(span[1], R_MAX)
-            if r1 <= r0:
-                continue
-            if record:
-                out += self._hits(i, zc, sw, r0, r1, move_id, kind, op_id)
-            if collect is not None:
-                collect.append((i, r0, r1))
+        for k, z, lo, hi, depth, st in self.overlaps(sw, 1e-9, window=window):
+            out.append(Contact(move_id, kind, z, lo, hi, depth, sw.comp.name, st.value,
+                               sw.comp.assumed, op_id, z0=self._edges[k], z1=self._edges[k + 1], col=k))
         return out
 
-    def _hits(self, i, zc, sw, r0, r1, move_id, kind, op_id) -> List[Contact]:
+    def overlaps(self, sw, eps: float, window=None):
+        """Where swept convex component ``sw`` overlaps non-air: per stored
+        column and interval the deepest overlap, as (column, z, r0, r1,
+        depth, state). Exact for straight boundaries; arcs of swept disks
+        within ``tol`` (the overlap depth is minimised over column ends,
+        knots, arc chord points and the crossings between them)."""
         out = []
-        for aa, bb, st in self.cols[i]:
-            if st is CellState.AIR:
+        E, C = self._edges, self._cells
+        z0, z1 = sw.z0, sw.z1
+        if window is not None:
+            z0, z1 = max(z0, window[0]), min(z1, window[1])
+            if z1 < z0:
+                return out
+        k0, k1 = self._range(z0, z1)
+        if k1 < k0 and z0 == z1:
+            k = self._find(z0)
+            k0 = k1 = k if k is not None else 0
+        rb_lo, rb_hi = sw.r_bounds
+        brk = sw.breaks(self.tol)
+        for k in range(k0, k1 + 1):
+            za, zb = E[k], E[k + 1]
+            cell = C[k]
+            cand = [iv for iv in cell if iv[4] is not CellState.AIR
+                    and min(iv[0], iv[1]) < rb_hi and max(iv[2], iv[3]) > rb_lo]
+            if not cand:
                 continue
-            lo, hi = max(aa, r0), min(bb, r1)
-            if hi - lo > 1e-9:
-                out.append(Contact(move_id, kind, zc, lo, hi, hi - lo, sw.comp.name,
-                                   st.value, sw.comp.assumed, op_id))
+            lo_z, hi_z = max(za, z0), min(zb, z1)
+            if hi_z < lo_z:
+                continue
+            i0 = bisect_right(brk, lo_z)
+            zs = [lo_z]
+            while i0 < len(brk) and brk[i0] < hi_z:
+                zs.append(brk[i0])
+                i0 += 1
+            if hi_z > lo_z:
+                zs.append(hi_z)
+            sp = [sw.lo_hi(z) for z in zs]
+            w = zb - za
+            for a0, a1, b0, b1, st in cand:
+                best = None
+                for j in range(len(zs)):
+                    pts = [zs[j]]
+                    if j + 1 < len(zs):
+                        # crossings of a with lo and b with hi inside the piece
+                        zp, zq = zs[j], zs[j + 1]
+                        tp = (zp - za) / w if w > 0 else 0.0
+                        tq = (zq - za) / w if w > 0 else 0.0
+                        ap, aq = _lin(a0, a1, tp), _lin(a0, a1, tq)
+                        bp, bq = _lin(b0, b1, tp), _lin(b0, b1, tq)
+                        for f0, f1 in ((ap - sp[j][0], aq - sp[j + 1][0]), (bp - sp[j][1], bq - sp[j + 1][1])):
+                            t = _cross_t(f0, f1)
+                            if t is not None:
+                                pts.append(zp + (zq - zp) * t)
+                    for z in pts:
+                        t = (z - za) / w if w > 0 else 0.0
+                        a, b = _lin(a0, a1, t), _lin(b0, b1, t)
+                        lo, hi = sw.lo_hi(z)
+                        r0, r1 = max(a, lo), min(b, hi)
+                        if r1 - r0 > eps and (best is None or r1 - r0 > best[3]):
+                            best = (z, r0, r1, r1 - r0)
+                if best is not None:
+                    out.append((k, best[0], best[1], best[2], best[3], st))
         return out
 
     # ---- bodies, lands, outline ------------------------------------------
     def _components(self, pred) -> List[List[Tuple[int, int]]]:
-        """Connected groups of intervals satisfying pred, across adjacent columns."""
-        nodes = [(i, k) for i, c in enumerate(self.cols) for k, iv in enumerate(c) if pred(iv)]
+        """Connected groups of intervals satisfying pred, across adjacent
+        columns (joined where they overlap on the shared edge)."""
+        C = self._cells
+        nodes = [(i, k) for i, c in enumerate(C) for k, iv in enumerate(c) if pred(iv)]
         parent = {n: n for n in nodes}
 
         def find(x):
@@ -386,10 +756,11 @@ class Section:
             by_col.setdefault(i, []).append(k)
         for i, ks in by_col.items():
             for k in ks:
-                a, b, _ = self.cols[i][k]
+                iv = C[i][k]
+                a, b = iv[1], iv[3]                 # right edge of column i
                 for k2 in by_col.get(i + 1, []):
-                    a2, b2, _ = self.cols[i + 1][k2]
-                    if min(b, b2) - max(a, a2) > 1e-9:
+                    jv = C[i + 1][k2]
+                    if min(b, jv[2]) - max(a, jv[0]) > 1e-9:
                         ra, rb = find((i, k)), find((i + 1, k2))
                         if ra != rb:
                             parent[ra] = rb
@@ -398,35 +769,55 @@ class Section:
             groups.setdefault(find(n), []).append(n)
         return sorted(groups.values(), key=lambda g: min(g))
 
-    def _touches_unknown(self, i: int, a: float, b: float) -> bool:
-        for j in (i - 1, i, i + 1):
-            if not 0 <= j < self.n:
+    def _touches_unknown(self, i: int, k: int) -> bool:
+        C = self._cells
+        cell = C[i]
+        if k > 0 and cell[k - 1][4] is CellState.UNKNOWN:
+            return True
+        if k + 1 < len(cell) and cell[k + 1][4] is CellState.UNKNOWN:
+            return True
+        a0, a1, b0, b1, _ = cell[k]
+        for j, (a, b) in ((i - 1, (a0, b0)), (i + 1, (a1, b1))):
+            if not 0 <= j < len(C):
                 continue
-            for aa, bb, s in self.cols[j]:
-                if s is not CellState.UNKNOWN:
+            for iv in C[j]:
+                if iv[4] is not CellState.UNKNOWN:
                     continue
-                if j == i and (abs(bb - a) < 1e-9 or abs(aa - b) < 1e-9):
-                    return True
-                if j != i and min(b, bb) - max(a, aa) > 1e-9:
+                aa, bb = (iv[1], iv[3]) if j < i else (iv[0], iv[2])
+                if min(b, bb) - max(a, aa) > 1e-9:
                     return True
         return False
+
+    def _cells_of(self, g):
+        """(column, r0, r1) at column centres and the exact area of a group."""
+        E, C = self._edges, self._cells
+        cells, area = [], 0.0
+        for i, k in g:
+            a0, a1, b0, b1, _ = C[i][k]
+            cells.append((i, 0.5 * (a0 + a1), 0.5 * (b0 + b1)))
+            area += 0.5 * ((b0 - a0) + (b1 - a1)) * (E[i + 1] - E[i])
+        return cells, area
 
     def bodies(self) -> List[Body]:
         """Connected material bodies. ``held`` reaches the chuck side (z at or
         behind ``held_z``, or the rearmost body when no stock says where the
         part is held); ``uncertain`` touches unknown space, so the section
-        cannot prove separation; the rest are ``detached``."""
-        groups = self._components(lambda iv: iv[2] is CellState.MATERIAL)
+        cannot prove separation; the rest are ``detached``. ``cells`` hold
+        (column, r0, r1) at column centres, valid until the section changes."""
+        E, C = self._edges, self._cells
+        groups = self._components(lambda iv: iv[4] is CellState.MATERIAL)
         out: List[Body] = []
         for n, g in enumerate(groups):
-            cells = [(i, self.cols[i][k][0], self.cols[i][k][1]) for i, k in g]
-            z0 = self.z_min + min(c[0] for c in cells) * self.dz
-            z1 = self.z_min + (max(c[0] for c in cells) + 1) * self.dz
-            body = Body(n, "detached", z0, z1, min(c[1] for c in cells), max(c[2] for c in cells),
-                        sum((c[2] - c[1]) * self.dz for c in cells), cells)
+            cells, area = self._cells_of(g)
+            z0 = E[min(i for i, _ in g)]
+            z1 = E[max(i for i, _ in g) + 1]
+            r_min = min(min(C[i][k][0], C[i][k][1]) for i, k in g)
+            r_max = max(max(C[i][k][2], C[i][k][3]) for i, k in g)
+            body = Body(n, "detached", z0, z1, r_min, r_max, area, cells)
+            body._members = list(g)
             if self.held_z is not None and z0 <= self.held_z + self.dz:
                 body.status = "held"
-            elif any(self._touches_unknown(i, a, b) for i, a, b in cells):
+            elif any(self._touches_unknown(i, k) for i, k in g):
                 body.status = "uncertain"
             out.append(body)
         if self.held_z is None and out and not any(b.status == "held" for b in out):
@@ -437,20 +828,33 @@ class Section:
         """Turn detached bodies into ``to`` (UNKNOWN by default: a revolved
         section cannot verify that a parted piece actually left, A4)."""
         gone = [b for b in self.bodies() if b.status == "detached"]
+        touched = set()
         for b in gone:
-            for i, r0, r1 in b.cells:
-                self._set(i, r0, r1, to)
+            for i, k in b._members:
+                cell = list(self._cells[i])
+                a0, a1, b0, b1, _ = cell[k]
+                cell[k] = (a0, a1, b0, b1, to)
+                self._cells[i] = cell
+                touched.add(i)
+        for i in touched:
+            self._cells[i] = _normalize(self._cells[i])
+        if touched:
+            self._ver += 1
         return gone
 
     def thin_lands(self, max_thickness: float) -> List[Land]:
         """Connected material whose radial thickness never exceeds max_thickness."""
+        E, C = self._edges, self._cells
         out: List[Land] = []
-        for g in self._components(lambda iv: iv[2] is CellState.MATERIAL and iv[1] - iv[0] <= max_thickness):
-            cells = [(i, self.cols[i][k][0], self.cols[i][k][1]) for i, k in g]
-            out.append(Land(self.z_min + min(c[0] for c in cells) * self.dz,
-                            self.z_min + (max(c[0] for c in cells) + 1) * self.dz,
-                            min(c[1] for c in cells), max(c[2] for c in cells),
-                            max(c[2] - c[1] for c in cells)))
+
+        def thin(iv):
+            return iv[4] is CellState.MATERIAL and max(iv[2] - iv[0], iv[3] - iv[1]) <= max_thickness
+
+        for g in self._components(thin):
+            ivs = [C[i][k] for i, k in g]
+            out.append(Land(E[min(i for i, _ in g)], E[max(i for i, _ in g) + 1],
+                            min(min(v[0], v[1]) for v in ivs), max(max(v[2], v[3]) for v in ivs),
+                            max(max(v[2] - v[0], v[3] - v[1]) for v in ivs)))
         return out
 
     def outline(self, r_cap: Optional[float] = None) -> Dict[CellState, List[List[Tuple[float, float]]]]:
@@ -458,22 +862,24 @@ class Section:
         the region (holes run clockwise). Space reaching R_MAX is clipped at
         ``r_cap`` (default: 5 mm above the largest finite boundary)."""
         if r_cap is None:
-            finite = [b for c in self.cols for a, b, _ in c if b < R_MAX] + [1.0]
+            finite = [max(iv[2], iv[3]) for c in self._cells for iv in c if max(iv[2], iv[3]) < R_MAX] + [1.0]
             r_cap = max(finite) + 5.0
         out: Dict[CellState, List[List[Tuple[float, float]]]] = {}
         for st in CellState:
             out[st] = self._loops(st, r_cap)
         return out
 
-    def _clipped(self, i: int, st: CellState, r_cap: float) -> List[Tuple[float, float]]:
+    def _clipped(self, i: int, st: CellState, r_cap: float):
         res = []
-        for a, b, s in self.cols[i]:
-            if s is st and a < r_cap:
-                res.append((a, min(b, r_cap)))
+        for a0, a1, b0, b1, s in self._cells[i]:
+            if s is st and min(a0, a1) < r_cap:
+                res.append((min(a0, r_cap), min(a1, r_cap), min(b0, r_cap), min(b1, r_cap)))
         return res
 
     def _loops(self, st: CellState, r_cap: float) -> List[List[Tuple[float, float]]]:
         edges: Dict[Tuple[float, float], List[Tuple[float, float]]] = {}
+        E = self._edges
+        nf = len(self._cells)
 
         def key(p):
             return (round(p[0], 9), round(p[1], 9))
@@ -482,20 +888,22 @@ class Section:
             if key(p) != key(q):
                 edges.setdefault(key(p), []).append(key(q))
 
-        prev: List[Tuple[float, float]] = []
-        for i in range(self.n + 1):
-            cur = self._clipped(i, st, r_cap) if i < self.n else []
-            zl = self.z_min + i * self.dz
+        prev: List[Tuple[float, float, float, float]] = []
+        for i in range(nf + 1):
+            cur = self._clipped(i, st, r_cap) if i < nf else []
+            zl = E[i]
+            left = [(a0, b0) for a0, a1, b0, b1 in cur if b0 - a0 > 1e-12]
+            right = [(a1, b1) for a0, a1, b0, b1 in prev if b1 - a1 > 1e-12]
             # vertical edges at the line z = zl: right-only parts go down, left-only go up
-            for a, b in _diff(cur, prev):
+            for a, b in _diff(left, right):
                 add((zl, b), (zl, a))
-            for a, b in _diff(prev, cur):
+            for a, b in _diff(right, left):
                 add((zl, a), (zl, b))
-            if i < self.n:
-                zr = zl + self.dz
-                for a, b in cur:
-                    add((zl, a), (zr, a))    # bottom runs +z
-                    add((zr, b), (zl, b))    # top runs -z
+            if i < nf:
+                zr = E[i + 1]
+                for a0, a1, b0, b1 in cur:
+                    add((zl, a0), (zr, a1))    # bottom runs +z
+                    add((zr, b1), (zl, b0))    # top runs -z
             prev = cur
         loops = []
         while edges:
@@ -514,6 +922,37 @@ class Section:
                     break
             loops.append(_simplify(loop))
         return [lp for lp in loops if len(lp) >= 3]
+
+
+def _overlap_max(a0, a1, b0, b1, l0, l1, h0, h1) -> float:
+    """Largest thickness of [max(a, l), min(b, h)] over the column (the
+    function is concave and piecewise linear: its maximum is at an end or
+    where b meets h or a meets l)."""
+    ts = [0.0, 1.0]
+    for f0, f1 in ((b0 - h0, b1 - h1), (a0 - l0, a1 - l1)):
+        t = _cross_t(f0, f1)
+        if t is not None:
+            ts.append(t)
+    return max(min(_lin(b0, b1, t), _lin(h0, h1, t)) - max(_lin(a0, a1, t), _lin(l0, l1, t)) for t in ts)
+
+
+def _join(p: List[LinIv], q: List[LinIv], zl: float, zm: float, zr: float) -> Optional[List[LinIv]]:
+    """Merged column [zl, zr] of neighbours p = [zl, zm] and q = [zm, zr]
+    when every boundary continues as one straight line (1e-9 mm), else None."""
+    if len(p) != len(q):
+        return None
+    t = (zm - zl) / (zr - zl)
+    out = []
+    for u, v in zip(p, q):
+        if u[4] is not v[4]:
+            return None
+        for x0, x1, y0, y1 in ((u[0], u[1], v[0], v[1]), (u[2], u[3], v[2], v[3])):
+            if abs(x1 - y0) > 1e-9:
+                return None
+            if abs(_lin(x0, y1, t) - x1) > 1e-9 and min(x0, y1) < R_MAX:
+                return None
+        out.append((u[0], v[1], u[2], v[3], u[4]))
+    return out
 
 
 def _diff(a: List[Tuple[float, float]], b: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
@@ -537,7 +976,7 @@ def _diff(a: List[Tuple[float, float]], b: List[Tuple[float, float]]) -> List[Tu
 
 
 def _simplify(loop):
-    """Drop collinear vertices (axis-aligned loops)."""
+    """Drop collinear vertices."""
     if len(loop) < 4:
         return loop
     out = []
@@ -546,6 +985,9 @@ def _simplify(loop):
         p, q, r = loop[k - 1], loop[k], loop[(k + 1) % n]
         if (abs(p[0] - q[0]) < 1e-12 and abs(q[0] - r[0]) < 1e-12) or \
            (abs(p[1] - q[1]) < 1e-12 and abs(q[1] - r[1]) < 1e-12):
+            continue
+        ux, uy, vx, vy = q[0] - p[0], q[1] - p[1], r[0] - q[0], r[1] - q[1]
+        if abs(ux * vy - uy * vx) <= 1e-12 and ux * vx + uy * vy > 0:
             continue
         out.append(q)
     return out
@@ -592,19 +1034,12 @@ def contact_regions(contacts: List[Contact], dz: Optional[float] = None) -> List
         groups.setdefault((c.move_id, c.component, c.state, c.kind), []).append(c)
     out: List[ContactRegion] = []
     for (mid, comp, state, kind), cs in groups.items():
-        step = dz or _min_step(cs)
-        z_ref = min(c.z for c in cs)
-        # per column: merged intervals, each with its member contacts
-        cols: Dict[int, List[list]] = {}
-        for c in sorted(cs, key=lambda c: (c.z, c.r0)):
-            ci = int(round((c.z - z_ref) / step))
-            ivs = cols.setdefault(ci, [])
-            if ivs and c.r0 <= ivs[-1][1] + 1e-9:
-                ivs[-1][1] = max(ivs[-1][1], c.r1)
-                ivs[-1][2].append(c)
-            else:
-                ivs.append([c.r0, c.r1, [c]])
-        nodes = [(ci, k) for ci in cols for k in range(len(cols[ci]))]
+        if all(c.z0 is not None and c.z1 is not None for c in cs):
+            cols = _exact_columns(cs)
+        else:
+            cols = _grid_columns(cs, dz)
+        # cols: [(z0, z1, [[r0, r1, members], ...])] sorted by z0
+        nodes = [(ci, k) for ci in range(len(cols)) for k in range(len(cols[ci][2]))]
         parent = {n: n for n in nodes}
 
         def find(x):
@@ -613,36 +1048,70 @@ def contact_regions(contacts: List[Contact], dz: Optional[float] = None) -> List
                 x = parent[x]
             return x
 
-        for ci, ivs in cols.items():
-            nxt = cols.get(ci + 1)
-            if not nxt:
-                continue
-            j = 0
-            for k, (a0, a1, _) in enumerate(ivs):
-                while j < len(nxt) and nxt[j][1] <= a0 + 1e-9:
-                    j += 1
-                jj = j
-                while jj < len(nxt) and nxt[jj][0] < a1 - 1e-9:
-                    ra, rb = find((ci, k)), find((ci + 1, jj))
-                    if ra != rb:
-                        parent[ra] = rb
-                    jj += 1
+        active: List[int] = []
+        for ci, (z0, z1, ivs) in enumerate(cols):
+            # columns that touch or overlap this one along z (exact edges)
+            active = [cj for cj in active if cols[cj][1] >= z0 - 1e-9]
+            for cj in active:
+                nxt = cols[cj][2]
+                for k, (a0, a1, _) in enumerate(ivs):
+                    for jj, (b0, b1, _) in enumerate(nxt):
+                        if b0 < a1 - 1e-9 and b1 > a0 + 1e-9:
+                            ra, rb = find((ci, k)), find((cj, jj))
+                            if ra != rb:
+                                parent[ra] = rb
+            active.append(ci)
         sub: Dict[tuple, List[tuple]] = {}
         for n in nodes:
             sub.setdefault(find(n), []).append(n)
         for members in sub.values():
             g: List[Contact] = []
             per_col: Dict[int, float] = {}
+            area = 0.0
             for ci, k in members:
-                r0, r1, mem = cols[ci][k]
+                z0, z1, ivs = cols[ci]
+                r0, r1, mem = ivs[k]
                 g += mem
                 per_col[ci] = per_col.get(ci, 0.0) + (r1 - r0)
+                area += (r1 - r0) * (z1 - z0)
             out.append(ContactRegion(mid, g[0].op_id, kind, comp, state,
                                      any(c.assumed for c in g),
                                      min(c.z for c in g), max(c.z for c in g),
                                      min(c.r0 for c in g), max(c.r1 for c in g),
-                                     max(per_col.values()), sum(per_col.values()) * step, g))
+                                     max(per_col.values()), area, g))
     out.sort(key=lambda r: (str(r.move_id), r.z0))
+    return out
+
+
+def _merge_col(cs: List[Contact]) -> List[list]:
+    ivs: List[list] = []
+    for c in sorted(cs, key=lambda c: c.r0):
+        if ivs and c.r0 <= ivs[-1][1] + 1e-9:
+            ivs[-1][1] = max(ivs[-1][1], c.r1)
+            ivs[-1][2].append(c)
+        else:
+            ivs.append([c.r0, c.r1, [c]])
+    return ivs
+
+
+def _exact_columns(cs: List[Contact]):
+    by: Dict[Tuple[float, float], List[Contact]] = {}
+    for c in cs:
+        by.setdefault((round(c.z0, 9), round(c.z1, 9)), []).append(c)
+    return [(k[0], k[1], _merge_col(v)) for k, v in sorted(by.items())]
+
+
+def _grid_columns(cs: List[Contact], dz: Optional[float]):
+    """Contacts without column edges: columns of width ``dz`` around ``z``."""
+    step = dz or _min_step(cs)
+    z_ref = min(c.z for c in cs)
+    by: Dict[int, List[Contact]] = {}
+    for c in cs:
+        by.setdefault(int(round((c.z - z_ref) / step)), []).append(c)
+    out = []
+    for ci in sorted(by):
+        zc = z_ref + ci * step
+        out.append((zc - 0.5 * step, zc + 0.5 * step, _merge_col(by[ci])))
     return out
 
 

@@ -25,7 +25,6 @@ checkpoint:
 """
 from __future__ import annotations
 
-import copy as _copy
 import math
 from bisect import bisect_right
 from collections import OrderedDict
@@ -48,8 +47,7 @@ def fast_copy(sec):
     """Private display copy of a Section: columns are lists of immutable
     tuples, so a shallow copy of each column is a full copy. Holder checks
     are switched off on the copy only (the display discards contacts)."""
-    out = _copy.copy(sec)
-    out.cols = [list(c) for c in sec.cols]
+    out = sec.copy()
     out.check_holder = False
     return out
 
