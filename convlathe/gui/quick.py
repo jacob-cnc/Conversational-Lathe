@@ -293,6 +293,15 @@ def _fits(t, want: str) -> bool:
     return t.kind == want or t.kind == "custom" or (want == "turn_od" and t.kind == "form")
 
 
+def assumed_text(t) -> str:
+    """R6-Q2: the flag an assumed template tool carries wherever it is shown
+    (inspector, tool editor, Review, setup sheet). '' for a confirmed tool."""
+    if t is None or not getattr(t, "assumed", False):
+        return ""
+    return (f"T{t.number} is an assumed template tool: its geometry is a template, not the tool in the "
+            "turret. Check it against the installed tool and confirm it in the tool editor.")
+
+
 def tool_problems(job: Job, op, tool=None) -> List[str]:
     """Sentences for the operator, empty when the tool fits (UX18, UXB-Q6):
     kind against the preset/side, then reach and minimum bore for ID work."""

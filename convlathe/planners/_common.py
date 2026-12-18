@@ -123,6 +123,64 @@ def info(op, code, msg, **kw) -> Finding:
     return Finding(code, Severity.INFO, msg, op_id=op.id, **kw)
 
 
+def geometry_findings(op, built, feature_id=None, within=None) -> Tuple[List[Finding], bool]:
+    """Findings for a built section chain: a break the build cannot make is
+    refused with its remedy (``BREAK_NEXT_TO_ARC``, R7-Q4); other build
+    problems stay ``GEOMETRY`` warnings. ``within(vertex index)`` limits the
+    refusals to the vertices an operation actually cuts (a break outside a
+    roughing Z range does not stop it). Returns ``(findings, refused)``."""
+    out: List[Finding] = []
+    refs = getattr(built, "refusals", [])
+    refused = {m for k, m in refs if within is None or within(k)}
+    outside = {m for k, m in refs if m not in refused}
+    for pr in built.problems:
+        if pr in outside:
+            continue
+        if pr in refused:
+            out.append(refuse(op, "BREAK_NEXT_TO_ARC", pr, feature_id=feature_id,
+                              actions=["Clear the corner", "Draw the blend as an arc span"]))
+        else:
+            out.append(warn(op, "GEOMETRY", pr, feature_id=feature_id))
+    return out, bool(refused)
+
+
+def _end_text(job, feat, first: bool, pt) -> str:
+    from ..geometry.features import feature_vertices
+    from ..geometry.profile import vertex_label
+    from ..units import Kind, Units, display
+    u = getattr(job, "units", Units.MM)
+    u = u if isinstance(u, Units) else Units.parse(str(u))
+    nv = len(feature_vertices(feat) or []) if feat is not None else 0
+    name = (getattr(feat, "name", "") or "the feature") if feat is not None else "the feature"
+    where = f"{'first' if first else 'last'} vertex {vertex_label(0 if first else nv - 1)}" if nv else \
+        ("start" if first else "end")
+    return (f"{name} {where} (Z{display(pt[0], Kind.AXIAL, u, unit=False)} "
+            f"Ø{display(2 * pt[1], Kind.DIAMETER, u, unit=False)})")
+
+
+def chain_gap_finding(op, job, prev_feat, a, next_feat, b, purpose: str) -> Optional[Finding]:
+    """R7-Q5: linked features must meet within the shared joining tolerance.
+    A gap is refused with its size and both endpoints, never bridged."""
+    from ..geometry.entities import JOIN_TOL, dist
+    from ..units import Kind, Units, display
+    gap = dist(a, b)
+    if gap <= JOIN_TOL:
+        return None
+    u = getattr(job, "units", Units.MM)
+    u = u if isinstance(u, Units) else Units.parse(str(u))
+    size = display(gap, Kind.LENGTH, u, decimals=u.decimals + 2)
+    return refuse(op, "CHAIN_GAP",
+                  f"The linked features do not join: {_end_text(job, prev_feat, False, a)} and "
+                  f"{_end_text(job, next_feat, True, b)} are {size} apart (joining tolerance "
+                  f"{display(JOIN_TOL, Kind.LENGTH, Units.MM, decimals=6)}). {purpose} needs one connected "
+                  "chain; the gap is not bridged. Move one end onto the other, or link one feature per "
+                  "operation.",
+                  feature_id=getattr(next_feat, "id", None), location=(b[0], b[1]),
+                  inputs={"gap_mm": round(gap, 9), "end": [round(a[0], 9), round(a[1], 9)],
+                          "start": [round(b[0], 9), round(b[1], 9)],
+                          "features": [getattr(prev_feat, "id", None), getattr(next_feat, "id", None)]})
+
+
 # ---------------------------------------------------------------------------
 # cut frame
 # ---------------------------------------------------------------------------

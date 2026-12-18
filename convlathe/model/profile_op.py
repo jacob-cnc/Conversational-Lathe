@@ -226,6 +226,7 @@ def expand_stages(op: Operation, job) -> Expansion:
     Rough only: rough face -> rough profile (allowances kept). Finish only:
     finish face and profile, joined where feasible. No face: no face cut."""
     from ..geometry.features import extent_chain, feature_vertices
+    from ..geometry.profile import vertex_label
     ex = Expansion()
     prm = normalized(op)
     side = prm["side"]
@@ -276,10 +277,12 @@ def expand_stages(op: Operation, job) -> Expansion:
             else:
                 fa, fb = a, b
         elif ext.get("start") is not None or ext.get("end") is not None or fext:
-            ex.findings.append(("warning", "EXTENT_UNSUPPORTED",
-                                f"{name}: a vertex extent needs a profile or span feature; using the "
-                                "whole geometry."))
-            a = b = fa = fb = None
+            # R7-Q6: a selected range is never widened to the whole geometry
+            ex.findings.append(("refuse", "EXTENT_UNSUPPORTED",
+                                f"{name}: a vertex range needs a profile or span feature, and "
+                                f"{main.name or 'the linked feature'} has no vertices. The range is kept "
+                                "as entered. Link a profile, or clear the range to cut the whole feature."))
+            return ex
         else:
             a = b = fa = fb = None
     except ValueError as e:
@@ -303,16 +306,21 @@ def expand_stages(op: Operation, job) -> Expansion:
         # R7 (§3 B implementation boundary): never rough the full part for a
         # partial range, never invent a roughing interval of zero width
         strat = str(rough.get("strategy", "standard")).lower()
+        rng = f"{vertex_label(a)}–{vertex_label(b)}"
         if strat == "contour":
             ex.findings.append(("refuse", "CONTOUR_EXTENT",
-                                f"{name}: contour roughing cannot honour a partial extent yet. Choose "
-                                "Standard roughing, the whole profile, or finish only."))
+                                f"{name}: contour roughing cannot honour the partial range {rng} yet. The "
+                                "range is kept and nothing is roughed outside it. Supported alternatives: "
+                                "Standard roughing of this range, finish only (roughing off), or select "
+                                "the whole profile for contour roughing."))
             return ex
         span_z = [float(v["z"]) for v in vd[min(a, b):max(a, b) + 1]] if vd is not None else rz
         if max(span_z) - min(span_z) < 1e-6:
             ex.findings.append(("refuse", "ROUGH_EXTENT_SHOULDER",
-                                f"{name}: the extent is a shoulder at one Z, which layer roughing cannot "
-                                "select. Turn roughing off (finish only) or use a groove operation."))
+                                f"{name}: the range {rng} is a shoulder at one Z, which layer roughing "
+                                "cannot select. The range is kept and nothing is roughed outside it. "
+                                "Supported alternatives: finish only (roughing off), a range that includes "
+                                "the adjoining diameter, or a groove operation."))
             return ex
     full = extent_chain(main).chain if vd is not None else rch
     full_front = max(q[0] for q in full.polyline(0.01)) if len(full) else max(rz)

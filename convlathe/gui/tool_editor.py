@@ -223,6 +223,31 @@ def build(form, lay: QVBoxLayout, t) -> None:
             inserts.apply_values(tool, catalog_for(tool, style_code, insert), replace_edited=replace)
         commit(label_, fn)
 
+    # ---- R6-Q2: an assumed template tool stays flagged until confirmed ------
+    if t.assumed:
+        from . import quick
+        box = QWidget()
+        box.setObjectName("tool_assumed_box")
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        note = QLabel("⚠ " + quick.assumed_text(t) + " Editing values does not confirm it.")
+        note.setObjectName("tool_assumed")
+        note.setWordWrap(True)
+        note.setProperty("role", "warn")
+        row.addWidget(note, 1)
+        ok = QPushButton("Matches installed tool")
+        ok.setObjectName("tool_confirm_installed")
+        ok.setToolTip("Confirm these values describe the tool in the turret (one undoable edit). "
+                      "Nothing is qualified by the template itself.")
+
+        def confirm_installed(_=False):
+            def fn(tool):
+                tool.extra = {k: v for k, v in (tool.extra or {}).items() if k != "template"}
+            commit(f"Confirm T{t.number} as installed", fn)
+        ok.clicked.connect(confirm_installed)
+        row.addWidget(ok)
+        lay.addWidget(box)
+
     # ---- header: number, kind, description, hand --------------------------
     head = QFormLayout()
     head.setLabelAlignment(Qt.AlignRight)

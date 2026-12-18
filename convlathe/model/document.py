@@ -118,6 +118,13 @@ class ProjectTool:
     def internal(self) -> bool:
         return self.kind in ("bore", "groove_id", "thread_id")
 
+    @property
+    def assumed(self) -> bool:
+        """An assumed template tool (``extra["template"]``, R6-Q2): added from
+        a typed T number with template geometry. It describes no installed
+        tool until the operator confirms it in the tool editor."""
+        return bool((self.extra or {}).get("template"))
+
     def blade_ref(self) -> str:
         """Measured blade edge, resolved once (W2-Q2, L-W3.5): a stored Q
         decides it; otherwise ``extra["ref_corner"]`` (back = -Z default,

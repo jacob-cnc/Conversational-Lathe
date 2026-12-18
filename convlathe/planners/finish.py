@@ -31,7 +31,8 @@ from ..geometry.entities import Arc, Chain, Line, add, dist, dot, left, mul, sub
 from ..geometry.features import extent_chain, feature_chain
 from ..geometry.offset import offset_chain
 from ..plan.moves import Move, MoveKind, OpResult, Purpose
-from ._common import (clearances, defaults, finish_result, info, p, pf, refuse, spindle_for,
+from ._common import (chain_gap_finding, clearances, defaults, finish_result, geometry_findings, info, p, pf,
+                      refuse, spindle_for,
                       tool_for, warn, MoveBuilder, Frame, HeightField, NEG, profile_u, simplify)
 from .base import Planner, register
 from .reach import LIFT_TOL, edge_floor, lifted_runs, limited_finding
@@ -102,24 +103,28 @@ class Finish(Planner):
                 lo, hi = min(ea, eb), max(ea, eb)
                 open_ends = (lo > 0, hi < nv - 1)
             br = extent_chain(f, ext.get("start"), ext.get("end"))
-            for pr in br.problems:
-                res.findings.append(warn(op, "GEOMETRY", pr, feature_id=f.id))
+            fs, bad = geometry_findings(op, br, f.id)
+            res.findings += fs
+            if bad:
+                return res
             segs.extend(br.chain.segs)
         else:
+            prev = None
             for f in feats:
                 br = feature_chain(f)
-                for pr in br.problems:
-                    res.findings.append(warn(op, "GEOMETRY", pr, feature_id=f.id))
-                if segs and br.chain.segs and dist(segs[-1].end, br.chain.segs[0].start) > 1e-6:
-                    # R7 (§3 B "Mind the split"): one continuous chain, never bridged
-                    a, b = segs[-1].end, br.chain.segs[0].start
-                    res.findings.append(refuse(
-                        op, "CHAIN_GAP",
-                        f"The linked features do not join: one ends at Z{a[0]:.3f} Ø{2 * a[1]:.3f} and "
-                        f"{f.name or 'the next'} starts at Z{b[0]:.3f} Ø{2 * b[1]:.3f}. Finishing needs one "
-                        "connected chain; the gap is not bridged.", feature_id=f.id))
+                fs, bad = geometry_findings(op, br, f.id)
+                res.findings += fs
+                if bad:
                     return res
+                if segs and br.chain.segs:
+                    # R7-Q5 (§3 B "Mind the split"): one continuous chain, never bridged
+                    gap = chain_gap_finding(op, ctx.job, prev, segs[-1].end, f, br.chain.segs[0].start,
+                                            "Finishing")
+                    if gap is not None:
+                        res.findings.append(gap)
+                        return res
                 segs.extend(br.chain.segs)
+                prev = f
         if not segs:
             res.findings.append(refuse(op, "NO_GEOMETRY", "The feature has no section chain."))
             return res

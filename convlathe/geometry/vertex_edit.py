@@ -79,10 +79,12 @@ def corner_eligible(verts: List[dict], i: int) -> Tuple[bool, str]:
                        "The last row has no following surface") + ", so it cannot carry a corner break."
     if verts[i - 1].get("arc"):
         return False, (f"The span {vertex_label(i - 1)}–{vertex_label(i)} is an arc; corner breaks "
-                       "join two straight spans only in this build.")
+                       "join two straight spans only in this build. Draw the blend as an arc span "
+                       "of its own instead (To next = Arc between two vertices).")
     if verts[i].get("arc"):
         return False, (f"The span {vertex_label(i)}–{vertex_label(i + 1)} is an arc; corner breaks "
-                       "join two straight spans only in this build.")
+                       "join two straight spans only in this build. Draw the blend as an arc span "
+                       "of its own instead (To next = Arc between two vertices).")
     a, b, c = (Vertex.from_dict(verts[k]).pt for k in (i - 1, i, i + 1))
     if dist(a, b) < 1e-9 or dist(b, c) < 1e-9:
         return False, "An adjoining span has no length."

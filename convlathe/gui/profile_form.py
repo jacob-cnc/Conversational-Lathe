@@ -85,7 +85,7 @@ def face_fields(side: str):
 
 
 def _tool_text(t) -> str:
-    return f"T{t.number} {t.description or t.kind}"
+    return f"T{t.number} {t.description or t.kind}" + (" (assumed)" if getattr(t, "assumed", False) else "")
 
 
 def _keyed(w, key: str):
@@ -362,6 +362,14 @@ def _tool_hint(lay, job, op, side, tool_id, key) -> None:
     from . import quick
     probe = Operation(id=op.id, type="rough_turn" if key == "rough" else "finish", tool_id=tool_id,
                       feature_ids=list(op.feature_ids), params={"side": side})
+    note = quick.assumed_text(job.tool(tool_id))
+    if note:
+        al = QLabel("⚠ " + note)
+        al.setObjectName(f"profile_{key}_tool_assumed")
+        al.setProperty("inspectKey", f"profile_{key}_tool_assumed")
+        al.setWordWrap(True)
+        al.setProperty("role", "warn")
+        lay.addWidget(al)
     probs = quick.tool_problems(job, probe)
     if probs:
         lab = QLabel("\n".join(probs))
