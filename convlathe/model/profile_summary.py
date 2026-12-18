@@ -68,6 +68,21 @@ def stage_tool_ids(op) -> Tuple[Optional[str], Optional[str]]:
     return (prm["rough"].get("tool_id") or op.tool_id, prm["finish"].get("tool_id") or op.tool_id)
 
 
+def op_tool_ids(op) -> List[str]:
+    """Every tool an operation runs, in use order: a profile's enabled rough
+    and finish stage tools (its face stages use the same two), else the
+    operation's tool. Review and the setup sheet list tools from this."""
+    if getattr(op, "type", None) != PROFILE_TYPE:
+        return [op.tool_id] if op.tool_id else []
+    prm = normalized(op)
+    r, f = stage_tool_ids(op)
+    out: List[str] = []
+    for on, tid in ((prm["rough"].get("enabled"), r), (prm["finish"].get("enabled"), f)):
+        if on and tid and tid not in out:
+            out.append(tid)
+    return out
+
+
 def _geometry(job, op, prm, units) -> Tuple[str, Optional[float], Optional[Tuple[float, float]]]:
     from ..geometry.features import feature_vertices
     f = job.feature(op.feature_ids[0]) if op.feature_ids else None

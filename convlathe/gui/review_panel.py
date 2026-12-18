@@ -86,11 +86,13 @@ def capability_rows(result, profile, review_findings=None) -> List[CapRow]:
 def review_summary(result, job, profile, review_findings=None) -> dict:
     """Qt-free summary used by the panel (and tests)."""
     ops = [o for o in job.operations if o.enabled]
+    from ..model.profile_summary import op_tool_ids
     tools = []
     for o in ops:
-        t = job.tool(o.tool_id)
-        if t is not None and t.number not in tools:
-            tools.append(t.number)
+        for tid in op_tool_ids(o):           # a profile's rough and finish tools both count
+            t = job.tool(tid)
+            if t is not None and t.number not in tools:
+                tools.append(t.number)
     counts = {}
     for f in getattr(result, "findings", []) or []:
         if f.code in ("POST_CAPABILITY_UNQUALIFIED", "THREAD_TARGET_UNQUALIFIED", "MULTISTART_UNQUALIFIED") \
@@ -106,6 +108,7 @@ def review_summary(result, job, profile, review_findings=None) -> dict:
         "operations": len(ops),
         "disabled": len(job.operations) - len(ops),
         "tools": tools,
+        "assumed_tools": [n for n in tools if getattr(job.tool_by_number(n), "assumed", False)],
         "counts": counts,
         "blocking": blocking,
         "program": None if post is None else {
@@ -194,6 +197,11 @@ class ReviewPanel(QScrollArea):
         parts.append(f"<p>{s['operations']} operations"
                      + (f" ({s['disabled']} disabled)" if s["disabled"] else "")
                      + " · tools " + (", ".join(f"T{n}" for n in s["tools"]) or "none") + "</p>")
+        if s.get("assumed_tools"):
+            parts.append(f"<p style='color:{t.warn}'>Assumed template tools: "
+                         + ", ".join(f"T{n}" for n in s["assumed_tools"])
+                         + ". Their geometry is a template, not the installed tool; check each against the "
+                         "turret and confirm it in the tool editor.</p>")
         if s["manual_spindle"]:
             parts.append(f"<p style='color:{t.muted}'>Manual spindle: set each speed by hand; "
                          "S words are advisory.</p>")

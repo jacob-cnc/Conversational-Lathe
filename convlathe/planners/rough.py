@@ -70,7 +70,7 @@ from ..geometry.features import feature_chain
 from ..plan.moves import OpResult, Purpose
 from ..tools.edges import end_edge
 from ..validation.findings import Finding, Severity
-from ._common import (EPS, NEG, Frame, HeightField, MoveBuilder, clearances, depth_schedule,
+from ._common import (EPS, NEG, Frame, HeightField, MoveBuilder, clearances, depth_schedule, geometry_findings,
                       finish_result, info, p, pf, profile_u, refuse, simplify, spindle_for,
                       stock_u_fn, tool_for, warn, defaults)
 from .base import Planner, register
@@ -120,8 +120,10 @@ class RoughTurn(Planner):
                 res.findings.append(refuse(op, "FEATURE_MISSING", f"Feature {fid} does not exist.", feature_id=fid))
                 continue
             br = feature_chain(feat)
-            for pr in br.problems:
-                res.findings.append(warn(op, "GEOMETRY", pr, feature_id=fid))
+            fs, bad = geometry_findings(op, br, fid, within=_z_window(op, feat))
+            res.findings += fs
+            if bad:
+                return res
             if len(br.chain):
                 pls.append(br.chain.polyline(0.002))
         if not pls:
@@ -654,6 +656,21 @@ def _semi_finish_follows(op, ctx) -> bool:
         except (TypeError, ValueError):
             continue
     return False
+
+
+def _z_window(op, feat):
+    """Vertex filter for refusals: inside the op's z_front/z_back, if set."""
+    from ..geometry.features import feature_vertices
+    vs = feature_vertices(feat) or []
+    zf, zb = (op.params or {}).get("z_front"), (op.params or {}).get("z_back")
+    if not vs or (zf is None and zb is None):
+        return None
+    hi = float(zf) if zf is not None else math.inf
+    lo = float(zb) if zb is not None else -math.inf
+
+    def within(k):
+        return k >= len(vs) or lo - 1e-6 <= float(vs[k]["z"]) <= hi + 1e-6
+    return within
 
 
 def _note(res, text):

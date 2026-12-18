@@ -44,6 +44,18 @@ class Vertex:
 class BuildResult:
     chain: Chain
     problems: List[str] = field(default_factory=list)
+    # Problems a planner must refuse rather than skip (also in ``problems``):
+    # today a corner break next to an arc (R7-Q4), which would otherwise be
+    # dropped and leave the corner sharp. ``(vertex index, text)``.
+    refusals: List[Tuple[int, str]] = field(default_factory=list)
+
+
+def break_next_to_arc_text(vi: int) -> str:
+    """R7-Q4 refusal: a chamfer or radius beside an arc span, with the remedy."""
+    v = vertex_label(vi)
+    return (f"The corner break at {v} meets an arc span; breaks join two straight spans only in this "
+            f"build. Clear the corner at {v}, or draw the blend as an arc span of its own (To next = Arc "
+            "between two vertices). Line-to-arc and arc-to-arc blends are tracked for later geometry work.")
 
 
 def build_chain(vertices: List[Vertex]) -> BuildResult:
@@ -55,6 +67,7 @@ def build_chain_tagged(vertices: List[Vertex]):
     ``("span", k)`` for the span from vertex k to k + 1 (or its remainder
     after corner breaks) and ``("break", k)`` for a break at vertex k."""
     problems: List[str] = []
+    refusals: List[Tuple[int, str]] = []
     if len(vertices) < 2:
         return BuildResult(Chain([]), ["profile needs at least two vertices"]), []
     segs: List[Seg] = []
@@ -87,7 +100,9 @@ def build_chain_tagged(vertices: List[Vertex]):
             continue
         s0, s1 = out[i - 1], out[i]
         if not (isinstance(s0, Line) and isinstance(s1, Line)):
-            problems.append(f"corner break at vertex {vi} needs two straight spans (skipped)")
+            msg = break_next_to_arc_text(vi)
+            problems.append(msg)
+            refusals.append((vi, msg))
             continue
         res = _break(s0, s1, corner)
         if isinstance(res, str):
@@ -95,7 +110,7 @@ def build_chain_tagged(vertices: List[Vertex]):
             continue
         out[i - 1:i + 1] = res
         tags[i - 1:i + 1] = [("span", vi - 1)] + [("break", vi)] * (len(res) - 2) + [("span", vi)]
-    return BuildResult(Chain(out), problems), tags
+    return BuildResult(Chain(out), problems, refusals), tags
 
 
 VERTEX_LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -173,7 +188,9 @@ def slice_extent(vertices: List[Vertex], start: Optional[int], end: Optional[int
                 ok = False
         if ok:
             keep.append(seg)
-    return BuildResult(Chain(keep), list(br.problems))
+    refused = [(k, m) for k, m in br.refusals if a <= k <= b]
+    gone = {m for k, m in br.refusals if not a <= k <= b}
+    return BuildResult(Chain(keep), [m for m in br.problems if m not in gone], refused)
 
 
 def _break(s0: Line, s1: Line, corner: dict):

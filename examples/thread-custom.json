@@ -1,0 +1,94 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "Custom thread \u00b7 M20x1.5 at \u00d819.90",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 0,
+  "setup": {
+    "park": null,
+    "work_offset": "G54",
+    "stock": [
+      {
+        "id": "s1",
+        "kind": "od",
+        "d": 19.9,
+        "z_front": 0.0,
+        "z_back": -24.0,
+        "d_min": 0.0
+      }
+    ],
+    "start_pose": null,
+    "held_side": "chuck",
+    "blank": null
+  },
+  "features": [
+    {
+      "kind": "thread",
+      "side": "od",
+      "id": "feat_45c663d495",
+      "params": {
+        "designation": "M20x1.5",
+        "z_front": 0.0,
+        "z_back": -18.0,
+        "standard": {
+          "pitch": 1.5,
+          "form": "60"
+        },
+        "custom": true,
+        "form": "60",
+        "pitch": 1.5,
+        "d_major": 19.9,
+        "pd_target": 18.925721499999998
+      },
+      "name": "M20x1.5 custom \u00d819.90",
+      "provenance": null
+    }
+  ],
+  "tools": [
+    {
+      "hand": "right",
+      "kind": "thread_od",
+      "orientation": null,
+      "profile": null,
+      "lateral": false,
+      "insert": "16ER AG60",
+      "back_angle": null,
+      "source": "project",
+      "number": 6,
+      "diameter": null,
+      "point_angle": null,
+      "reach": null,
+      "id": "tool_b17716b957",
+      "min_bore": null,
+      "width": null,
+      "description": "60\u00b0 threading",
+      "front_angle": null,
+      "nose_radius": 0.05
+    }
+  ],
+  "operations": [
+    {
+      "params": {
+        "rpm": 300,
+        "approach": 5.0
+      },
+      "name": "Custom thread",
+      "feature_ids": [
+        "feat_45c663d495"
+      ],
+      "type": "thread",
+      "tool_id": "tool_b17716b957",
+      "overrides": {},
+      "id": "op_43116a74e9",
+      "enabled": true,
+      "preset": "thread_od"
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

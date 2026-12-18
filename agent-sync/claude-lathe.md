@@ -1497,3 +1497,15 @@ extra stock up to the margin (≤ 8 µm) is accepted. (b) Auto incoming is a
 scheduling number from 0.05 mm columns (conservative), not a boundary. (c)
 The ring band is everything outside the rim + X leave; neighbouring stock in
 that band is the profile's to remove up to its local front.
+
+## Rev 5 follow-up · N4 Help, corners and small UI answers (2026-12-18)
+
+Branch `claude/project-thread-jiz5hn` (PR into nzq8j0). Applied list in `docs/build/decisions-applied.md` "Rev 5 follow-up · N4". Readings taken while building; say if any is wrong:
+
+- N4-Q1 · R7-Q4: a break beside an arc refuses the toolpath only when the break is inside what it cuts (the extent, or the rough Z window). A break outside a range does not stop it, and the GUI keeps ✕ enabled so the refused break can always be removed.
+- N4-Q2 · R7-Q5: the shared joining tolerance is 1e-6 mm (`JOIN_TOL`), the value finish already used. Contour roughing with several linked features had no gap check at all; it now refuses the same way.
+- N4-Q3 · R7-Q6: a vertex range on a feature that has no vertices (face, groove) was a warning that cut the whole geometry; it is now a refusal that keeps the range.
+- N4-Q4 · R8-Q3: "known destination" means a path this application wrote on this computer whose file time has not changed since. Anything else that exists is confirmed once before it is replaced.
+- N4-Q5 · R6-Q2: the flag clears only through the tool editor's "Matches installed tool" button; editing tool values keeps it.
+- N4 finding · A custom thread (Custom dimensions, or no designation) without a PD target resolves no finished root, so the part target falls back to the nominal major and the overcut check reports PART_OVERCUT_SUSPECTED across the thread band on declared stock. `use_custom_thread` derives the PD only when one is already stored. The custom-thread example stores the basic PD; whether `use_custom_thread` should always derive it is left to the threading stream.
+- N4 finding · Review and the setup sheet listed tools from `op.tool_id` only, so a profile's separate finish tool was missing; both now use `op_tool_ids`.

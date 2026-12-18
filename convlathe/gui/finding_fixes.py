@@ -114,9 +114,51 @@ def _family(insert: str) -> str:
     return m.group(1).upper() if m else ""
 
 
+DIM_TOL = 0.0013     # mm, the supported precision of a blade width (tools.camtool.W_TOL_MM)
+BLADE_KINDS = ("groove_od", "groove_id", "groove_face", "part", "form", "custom")
+
+
+def _num(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _cutting_dims(t, d) -> List[str]:
+    """R8-Q2: the cutting dimensions relevant to the tool's kind, compared
+    only where both the job and the library record state them. Edge angles
+    are left out while the table's I/J convention is unverified (TE-1), and
+    side cutting because a tool table line does not record it."""
+    out: List[str] = []
+    ex = t.extra or {}
+
+    def cmp(label, a, b, unit="mm", tol=DIM_TOL):
+        a, b = _num(a), _num(b)
+        if a is not None and b is not None and abs(a - b) > tol:
+            out.append(f"{label} {a:g} vs {b:g}{(' ' + unit) if unit else ''}")
+
+    if t.kind in BLADE_KINDS or d.get("kind") in BLADE_KINDS:
+        cmp("width", t.width, d.get("width"))
+        cmp("groove depth", ex.get("groove_depth"), d.get("groove_depth"))
+    if t.kind in ("form", "custom") or d.get("kind") in ("form", "custom"):
+        a, b = t.profile, d.get("profile")
+        if a and b:
+            try:
+                same = len(a) == len(b) and all(abs(float(p[0]) - float(q[0])) <= DIM_TOL
+                                                and abs(float(p[1]) - float(q[1])) <= DIM_TOL
+                                                for p, q in zip(a, b))
+            except (TypeError, ValueError, IndexError):
+                same = a == b
+            if not same:
+                out.append("cutting profile differs")
+    if t.kind == "drill" or d.get("kind") == "drill":
+        cmp("drill Ø", t.diameter, d.get("diameter"))
+        cmp("point angle", t.point_angle, d.get("point_angle"), "°", 0.05)
+    return out
+
+
 def tool_comparison(job, library_src) -> List[ToolDiff]:
-    """Job tools against the machine library by direct T number. Advisory:
-    offsets and wear are never compared or written."""
+    """Job tools against the machine library by direct T number: kind, insert
+    family, nose radius, Q and the kind's cutting dimensions (R8-Q2). Advisory:
+    offsets and wear are never compared or written, and nothing blocks."""
     lib = {}
     for d in (library_src.tools if library_src is not None else []):
         n = d.get("number")
@@ -140,6 +182,7 @@ def tool_comparison(job, library_src) -> List[ToolDiff]:
         q = d.get("orientation")
         if q is not None and t.orientation is not None and q != t.orientation:
             diffs.append(f"Q{t.orientation} vs Q{q}")
+        diffs += _cutting_dims(t, d)
         ld = f"{d.get('description') or d.get('kind')} · {d.get('insert') or '-'} r{(nr or 0):g}"
         out.append(ToolDiff(t.number, jd, ld, "differs" if diffs else "match", diffs))
     return out

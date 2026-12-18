@@ -8,6 +8,11 @@ from typing import Iterable, List, Optional, Sequence, Tuple, Union
 
 Pt = Tuple[float, float]  # (z, r)
 EPS = 1e-9
+# Shared joining tolerance (mm, R7-Q5): two section ends closer than this are
+# the same point. Anything further apart is a gap, reported with its size and
+# endpoints and never bridged. Well inside the 0.001 mm computational-accuracy
+# contract (docs/build/contracts.md#computational-accuracy).
+JOIN_TOL = 1e-6
 
 
 def sub(a: Pt, b: Pt) -> Pt:
