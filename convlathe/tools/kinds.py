@@ -66,6 +66,11 @@ def effective(tool):
         setattr(out, a, defaults.get(a))
     for k in OPTIONAL_EXTRA - keep:
         out.extra.pop(k, None)
+    if tool.kind == "drill":
+        # an axial drill's reference is its point: a turning nose radius kept
+        # on the record (hidden in the editor) never translates it (Codex
+        # drill-reference finding). The record itself keeps the value and Q.
+        out.nose_radius = 0.0
     return out
 
 

@@ -117,3 +117,21 @@ def q_choices(kind: str, hand: Optional[str] = None,
     common = [sug] + [q for q in common if q != sug]
     advanced = [q for q in range(10) if q not in common]
     return sug, common, advanced
+
+
+def tip_offset(tool) -> Tuple[float, float]:
+    """Controlled point minus the plan's (z, r) point, mm: the nose radius
+    along the Q tip direction. The one conversion the post, replay, Quick
+    Moves and previews share. Reads the tool's effective geometry (TE-4), so
+    a drill's hidden turning radius never shifts its point. Zero for Q0/Q9."""
+    if tool is None:
+        return (0.0, 0.0)
+    from .kinds import effective
+    t = effective(tool)
+    nr = float(getattr(t, "nose_radius", 0.0) or 0.0)
+    q = t.q() if hasattr(t, "q") else getattr(t, "orientation", None)
+    if not nr or q is None or int(q) in (0, 9):
+        return (0.0, 0.0)
+    tz, tr = tip_vector(q)
+    return (tz * nr, tr * nr)
+

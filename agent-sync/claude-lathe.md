@@ -1004,3 +1004,51 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
   cutter, tip_radius 0.05 -> 0.17 moves the nose 0.12 with the thread point fixed, posted text unchanged);
   tests/gui/test_thread_layer.py (LOD hysteresis, mask, layer toggle).
 - Not done here (Preview E): pass-by-pass groove removal, G33 vs expanded G76 section comparison.
+
+## 2026-12-18 Preview PR A · one execution sequence (Codex preview handoff)
+- convlathe/preview/sequence.py (Qt-free, read-only): Span per predicted motion seeded from the job
+  planner's start pose; native G76/G83 children expanded once from Move.expand, addressed by parent
+  move id + child ordinal (`<parent>#k`), G76 thread_start kept apart from stroke/pass, G83 feed pecks
+  counted; zero-length spans kept; events (first_tool/tool_change/stop/dwell/spindle) at their execution
+  position; tool tracked from events (park = outgoing tool, approach = incoming, park keeps last tool);
+  custom blocks, unexpanded cycles and unknown start = explicit gap, never connected.
+  controlled_point() normalizes centre vs tip references before any duplicate test.
+  Cursor + step/seek/locate (binary search on cumulative times, for PR C).
+- GUI: slider positions = spans; the viewer draws paths from spans (all 30 two-start strokes, no false
+  diagonal); explicit seeks work at span 0; Play from overview starts at the first approach; replan
+  stops the clock; NGC highlights only the G76/G83 line for cycle children; readout shows T, start,
+  pass/peck and "(predicted)".
+- Measured: two-start fixture 128 spans / 30 strokes; G83 fixture 14 children (9 rapids, 5 pecks, bottom
+  Z-20); sleeve-solid 124 spans, tools 1→4→1→2→3→5, last two park spans keep T5. Plan/NGC unchanged.
+- Next: PR C (distance-based continuous timing), then PR B (mounted tool). Preview D runs in its own thread.
+
+## 2026-12-18 Preview PR C · continuous distance-based playback
+- convlathe/preview/timing.py Player (Qt-free, injectable clock): at 100 % a feed moves 20.83 mm/s
+  (5 mm in 240 ms, the PR 37 pace), rapids 2x; slider 1–200 % scales preview time and rebases without
+  moving the tool; zero-length spans take no time; exact Line/Arc point_at (both senses, full circle);
+  stall capped at 0.1 s; binary-search seek; stops exactly at tool change / first tool / programmed
+  stop (paused at the end of the outgoing tool's park), then Play resumes. GUI timer = 16 ms frames.
+- Zone loops cached per zones object + radial cap (operation-boundary stall).
+- Offscreen desktop numbers (not the lathe PC): sleeve-solid frame median 2.2 ms, p95 7.5 ms, first
+  op-boundary max ~52 ms (24 ms once cached); synthetic 10,000-span path median 9.7 ms, p95 11.7–16.4 ms.
+- Not done (optional per doc): equal-time-per-move mode, feed-proportional mode, path chunking.
+
+## 2026-12-18 Preview PR B · mounted tool in the playback view
+- convlathe/preview/tool_shape.py (Qt-free): physical contours only (insert, cutting/usable edges,
+  estimated holder) taken from the editor's tool_geometry, cached by the full tool record. Anchor by
+  move meaning: centre refs → planner nose centre; drill → drill point (hidden turning radius ignored);
+  threading → "thread_point" marker (built by the thread-section thread in tool_preview) else tip;
+  other tip refs (Quick Moves) → controlled point. Placement = sampled reference + (p − anchor), no
+  rotation, active side only.
+- SectionView: persistent QGraphicsItemGroup moved with setPos per frame (filled insert, yellow cutting
+  edge, translucent dashed holder), non-pickable; View layers "Tool at the playback position" and
+  "Tool holder (estimated)"; selecting an operation shows its tool at its first approach; the old
+  nose circle/crosshair is now Ctrl+F12 only (or the fallback with "Tool outline unavailable").
+- Tests: face blade inner Q2 / center Q7 / outer Q3 with 0.2/0.4 radii all give the edge
+  (−3, 20.2)–(−3, 22.6); turning nose/tip anchors; converted drill with r 0.7937 Q2 still anchors at
+  the point; cache invalidates on record changes; GUI anchor = span point.
+- Remaining from the plan: PR E (progressive stock), optional feed-proportional timing, path chunking.
+- Preview E cached-inspection defect fixed: MainWindow publishes the expected refine key before
+  Refiner.request (hits are delivered synchronously), and a hit supersedes outstanding work so a late
+  result for an older window cannot replace it. Test reproduces Codex's A → B → cached A sequence
+  (fails before, passes after).

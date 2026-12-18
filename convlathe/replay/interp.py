@@ -65,15 +65,16 @@ def strip_comments(line: str) -> Tuple[str, List[str]]:
 
 
 def _nose(prog, tool, comp, seg_dir):
+    if tool is not None and hasattr(tool, "kind"):
+        from ..tools.kinds import effective
+        tool = effective(tool)        # same effective geometry as the post (TE-4, drills)
     nr = getattr(tool, "nose_radius", 0.0) or 0.0
     if tool is None or nr == 0:
         return prog
     if comp == "off":
-        q = getattr(tool, "orientation", None)
-        if q in (0, 9):
-            return prog
-        dz, dr = tool.tip_dir()
-        return (prog[0] - dz * nr, prog[1] - dr * nr)
+        from ..tools.orientation import tip_offset
+        dz, dr = tip_offset(tool)     # same conversion as the post
+        return (prog[0] - dz, prog[1] - dr)
     if seg_dir is None:
         return None
     tz, tr = seg_dir

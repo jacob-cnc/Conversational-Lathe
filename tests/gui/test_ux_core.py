@@ -132,19 +132,19 @@ def test_window_theme_switch(window):
 
 
 def test_playback_speed_default_quarter_and_range(window, tmp_path):
-    from convlathe.gui.workspace import PLAY_BASE_MS, play_interval_ms
+    from convlathe.preview.timing import FEED_MM_S, FRAME_MS
     w, _ = window
-    # 100 % now = a quarter of the original 100 % (60 ms -> 240 ms per move)
-    assert PLAY_BASE_MS == 240
+    # 100 % = a quarter of the original 100 %: a 5 mm feed takes 240 ms (distance based, PR C)
+    assert FEED_MM_S * 0.240 == pytest.approx(5.0)
     assert w.speed_slider.value() == 100
-    assert w._play_timer.interval() == PLAY_BASE_MS
+    assert w._play_timer.interval() == FRAME_MS
     assert (w.speed_slider.minimum(), w.speed_slider.maximum()) == (1, 200)
+    assert w.open_path(str(EX / "journal-metric.json"))
+    w.generate(want_post=False)
     w.speed_slider.setValue(200)
-    assert w._play_timer.interval() == PLAY_BASE_MS // 2
+    assert w._player.speed == 200
     w.speed_slider.setValue(1)
-    assert w._play_timer.interval() == 100 * PLAY_BASE_MS
     assert w.settings.value("playback_pct") in (1, "1")
-    assert play_interval_ms(100) == PLAY_BASE_MS
 
 
 def test_visual_debug_codes_match_mill_format(window, tmp_path):
@@ -205,3 +205,79 @@ def test_ngc_view_edit_tab_colours(window):
     assert view.gutter_width() > 0
     view.show_lines([2])
     assert view.extraSelections() and view.play_lines == [2]
+
+
+def test_playback_walks_g76_children_and_marks_cycle_line(window, tmp_path):
+    from convlathe.model import io
+    w, app = window
+    job = io.load(str(EX / "two-start.json"))
+    [o for o in job.operations if o.type == "thread"][0].params["native"] = True
+    io.save(job, str(tmp_path / "g76.json"))
+    assert w.open_path(str(tmp_path / "g76.json"))
+    res = w.generate(want_post=True)
+    if res.post is None:
+        pytest.skip("post not available")
+    seq = w._seq
+    assert len(seq.cycle_parents) == 2 and w.slider.maximum() == len(seq.spans) - 1
+    parent = next(iter(seq.cycle_parents))
+    w._ngc_line([parent])
+    sp = seq.spans[w.slider.value()]
+    assert sp.parent_id == parent and sp.child == 0
+    for _ in range(4):
+        w.step_fwd_btn.click()
+    assert "G76 start 1" in w.play_label.text()
+    hl = w.ngc.text.play_lines
+    assert hl and all("G76" in w.ngc.text.document().findBlockByNumber(ln - 1).text() for ln in hl)
+    # Play from the overview starts at the first approach (span 0), not span 1
+    w._seek(None)
+    w._play_step()
+    assert w.slider.value() == 0 and w.view.playback_index == 0
+
+
+def test_mounted_tool_follows_playback(window):
+    w, app = window
+    assert w.open_path(str(EX / "bead-contour.json"))
+    w.generate(want_post=False)
+    for _ in range(6):
+        w.step_fwd_btn.click()
+    v = w.view
+    shape, grp, _h = v._tool_item
+    assert grp.isVisible() and v._marker is None          # the tool replaces the crosshair
+    sp = v.sequence.spans[v.playback_index]
+    a = shape.anchor_for(sp.ref)
+    p = sp.point_at(v.playback_fraction)
+    assert (grp.pos().x() + a[0], -grp.pos().y() + a[1]) == pytest.approx(p, abs=1e-9)
+    w.layer_actions["holder"].setChecked(False)
+    assert not v._tool_item[0].holder or v._tool_item[2] is False
+    w._seek(None)
+    assert not v._tool_item or not v._tool_item[1].isVisible() or v.selected_op is not None
+
+
+def test_cached_inspection_hits_are_shown(window):
+    """Codex preview E: a cache hit is delivered synchronously from request();
+    it must be shown, and a later hit must win over an earlier window."""
+    w, app = window
+    assert w.open_path(str(EX / "sleeve-solid.json"))
+    w.generate(want_post=False)
+    w.hires_action.setChecked(True)
+    app.processEvents()
+    assert w._stage is not None
+    shown = []
+    for z0, z1 in ((-4.0, -3.0), (-20.0, -19.0), (-4.0, -3.0)):
+        w.view.visible_z = lambda a=z0, b=z1: (a, b)
+        w._refine()
+        for _ in range(500):                    # first visits refine in the background
+            app.processEvents()
+            ref = w.view.refined
+            if ref is not None and ref[1][0] <= z0 and ref[1][1] >= z1:
+                break
+            import time; time.sleep(0.01)
+        ref = w.view.refined
+        assert ref is not None and ref[1][0] <= z0 and ref[1][1] >= z1
+        shown.append(ref[1])
+    # the third (cached) request was shown immediately and not superseded
+    w.view.refined = None
+    w.view.visible_z = lambda: (-20.0, -19.0)
+    w._refine()
+    assert w.view.refined is not None and w.view.refined[1][0] <= -20.0
+    assert "refining" not in w.readout_row.section_label.text()
