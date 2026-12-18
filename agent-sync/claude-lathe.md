@@ -1191,3 +1191,25 @@ building, for Codex to confirm or correct:
 - **R3-Q5 a short entry with no room behind it** keeps the plan as generated
   and refuses with requested, available and the rapid route length behind it
   (`extendable`); it does not choose a different entry by itself.
+
+## Rev 5 · R9 thread form and Target/Stock display (2026-12-18)
+
+Applied per docs/build/decisions-applied.md "Rev 5 · R9". Readings taken while
+building, for Codex to confirm or correct:
+
+- **R9-Q1 provenance of search results.** Verified only where an OD template
+  row exists and is verified (UN 3A, Acme 3G). Every internal class, metric
+  4h, Tr 7e, NPT and UN/Acme sizes without a template row are labelled
+  provisional with the thread_data source.
+- **R9-Q2 what a selection sets.** Designation, form, pitch, class, major and
+  PD midpoints and minor limits of an external size; nothing else. An
+  internal size gets the nominal definition and the default internal class.
+- **R9-Q3 last full-depth Z** is where the shallowest full-depth stroke of any
+  start ends in the current plan (End Z before a plan exists). There is no
+  pullout taper in either strategy today, so it equals End Z.
+- **R9-Q4 suggested approach** = current approach + the shortfall of the worst
+  stroke entry against the Z acceleration distance (or 1 µm past the work when
+  the entry is inside it), rounded up to .020 in / 0.5 mm. The compound shift
+  cancels because it does not depend on the approach.
+- **R9-Q5 Stock at cursor** keeps the approximate-target hatch over the
+  thread band, so the planar sweep is not mistaken for cut flanks.

@@ -263,6 +263,7 @@ class ThreadSummary:
     tip_angle: Optional[float] = None
     tip_estimated: bool = False        # flank angle assumed (tool declares none)
     final_op_id: Optional[str] = None
+    approach_op_id: Optional[str] = None     # operation whose approach and entries are shown
     final_tool: Optional[int] = None
     rpm: Optional[float] = None
     reliefs: List[Relief] = field(default_factory=list)
@@ -368,10 +369,12 @@ def _plan_entries(opres, z_work: float, z_end: float):
     return worst, last
 
 
-def summary(job, feature, profile=None, plan=None) -> ThreadSummary:
+def summary(job, feature, profile=None, plan=None, op_id: Optional[str] = None) -> ThreadSummary:
     """Everything the thread form shows beneath the first screen. ``plan``
     is the latest plan; its entries are used only when it was made for the
-    job's current revision."""
+    job's current revision. Approach, entries and rpm are those of ``op_id``
+    (default: the last enabled thread operation, which also sets the tip and
+    the finished root)."""
     rt = resolve_thread(job, feature)
     fp = feature.params or {}
     s = ThreadSummary(feature.id, rt, rt.status)
@@ -423,16 +426,20 @@ def summary(job, feature, profile=None, plan=None) -> ThreadSummary:
         s.reliefs.append(Relief(g.id, g.name or "Relief", linked, floor, why, zr[0], zr[1], covers))
     # phases at the common datum (planner convention: start k displaced k x pitch)
     from .sync import check_sync, start_offsets, start_phases
+    cut = final
+    if op_id is not None:
+        cut = next((o for o in job.operations if o.id == op_id and o.type == "thread"), final)
+    s.approach_op_id = cut.id if cut is not None else None
     opres = None
-    if plan is not None and final is not None and getattr(plan, "job_revision", None) == job.revision:
-        opres = next((o for o in plan.ops if o.op_id == final.id), None)
+    if plan is not None and cut is not None and getattr(plan, "job_revision", None) == job.revision:
+        opres = next((o for o in plan.ops if o.op_id == cut.id), None)
     stats = opres.stats if opres is not None else {}
     s.datum_z = float(stats.get("phase_datum_z", s.z_front))
     s.phases = list(zip(range(s.starts), start_phases(s.starts), start_offsets(s.pitch, s.starts)))
-    if final is None:
+    if cut is None:
         s.last_full_z = s.z_back
         return s
-    p = final.params or {}
+    p = cut.params or {}
     rpm = float(p.get("rpm", (getattr(profile, "spindle", None) or {}).get("default_rpm", 300)))
     s.rpm = rpm
     accel = 0.0

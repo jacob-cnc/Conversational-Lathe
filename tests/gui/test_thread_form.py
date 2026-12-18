@@ -104,6 +104,10 @@ def test_two_start_phase_and_approach_fix(window):
     op.params.update(native=False, approach=0.75, infeed_angle=29.5, rpm=60)
     w.doc.new(job)
     w.generate(want_post=False)
+    # the thread operation's page shows the same check for its own approach
+    w.select("op", op.id, from_view=True)
+    body = w.form.widget()
+    assert not body.findChild(QPushButton, "thread_approach_fix").isHidden()
     feat, body = _feature_page(w)
     assert _value(body, "phase").startswith("0° · 180° at Z")
     assert "2 starts" in _value(body, "lead")

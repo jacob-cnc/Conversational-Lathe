@@ -630,18 +630,18 @@ class ContextForm(QScrollArea):
         self._last_merge = None        # (merge token, revision) of the last coalesced edit
         self.plan_source = None        # callable -> latest Plan (Quick Moves start), set by the window
         self.profile_source = None     # callable -> machine profile in use, set by the window
-        self._dynamic = []             # widgets with update_resolved(): refreshed after edits and plans
+        self._live = {}                # name -> widget with update_resolved(): refreshed after edits and plans
         doc.changed.connect(self.plan_updated)
 
     def plan_updated(self) -> None:
         """A live edit or a new plan: refresh the derived values the current
         page shows (thread form) without rebuilding it under the cursor."""
         from PyQt5 import sip
-        for w in list(self._dynamic):
+        for k, w in list(self._live.items()):
             if not sip.isdeleted(w):
                 w.update_resolved()
             else:
-                self._dynamic.remove(w)
+                del self._live[k]
 
     def live_edit(self, label: str, fn, merge=None, keep: bool = True) -> None:
         """One document edit from a live field or table.
@@ -688,7 +688,7 @@ class ContextForm(QScrollArea):
             old.deleteLater()     # may be inside one of its own signals
         if self.pin is not None:
             self.pin.clear()
-        self._dynamic = []
+        self._live = {}
         job = self.doc.job
         body = QWidget()
         lay = QVBoxLayout(body)
@@ -822,7 +822,7 @@ class ContextForm(QScrollArea):
             # rev 5.2 §3 E: search, short first screen, resolved values (gui/thread_form.py)
             from . import thread_form
             panel = thread_form.build(self, lay, f)
-            self._dynamic.append(panel)
+            self._live["thread"] = panel
             self._thread_conflict_bar(lay, fid, panel.advanced, panel.primary)
             schema = [F(k, k) for k in thread_form.KNOWN_KEYS]
         elif schema:
@@ -920,6 +920,12 @@ class ContextForm(QScrollArea):
         box = QGroupBox("Parameters")
         QVBoxLayout(box).addWidget(pf)
         lay.addWidget(box)
+        if op.type == "thread" and f0 is not None and f0.kind == "thread":
+            # R9: resolved thread values and this operation's approach with its fix
+            from . import thread_form
+            panel = thread_form.ThreadPanel(self, f0, op_id=op.id)
+            self._live["thread"] = panel
+            lay.addWidget(panel)
         self._approach(lay, job, op)
         ex = ExtraParams()
         ex.set({k: v for k, v in unknown_keys(schema, op.params).items() if k != "approach"})

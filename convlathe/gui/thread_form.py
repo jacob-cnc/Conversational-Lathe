@@ -79,9 +79,13 @@ class ThreadPanel(QWidget):
     """Search, first screen, resolved values and approach fix for one thread
     feature. ``update_resolved`` runs after every edit and every new plan."""
 
-    def __init__(self, form, f, parent=None):
+    def __init__(self, form, f, parent=None, op_id: Optional[str] = None):
+        """``op_id`` set: the compact panel on a thread operation's page
+        (resolved values and that operation's approach, no definition)."""
         super().__init__(parent)
         self.form, self.fid = form, f.id
+        self.op_id = op_id
+        compact = op_id is not None
         self.setObjectName("thread_form")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -180,12 +184,24 @@ class ThreadPanel(QWidget):
         self.adv.head.setToolTip("Form, class, PD target, minor limits, taper")
         self.adv.set_open(False)
         lay.addWidget(self.adv)
+        if compact:
+            for wdg in (lab, self.search, self.results, self.custom_btn, self.primary, self.adv):
+                wdg.hide()
+            if self.op_form is not None:
+                self.op_form.hide()
+            for wdg in getattr(self, "_add_row", ()):
+                wdg.hide()
         self.update_resolved()
 
     # -- operation (tool, rpm, approach) ------------------------------------------------------
     def _final_op(self):
         ops = [o for o in _thread_ops(self.form.doc.job, self.fid) if o.enabled]
         return ops[-1] if ops else None
+
+    def _approach_op(self):
+        if self.op_id is not None:
+            return self.form.doc.job.operation(self.op_id)
+        return self._final_op()
 
     def _op_rows(self, lay, units) -> None:
         from .forms import ParamForm
@@ -201,6 +217,7 @@ class ThreadPanel(QWidget):
             row.addWidget(note, 1)
             row.addWidget(b)
             lay.addLayout(row)
+            self._add_row = (note, b)
             self.op_form = None
             return
         tools = [t for t in sorted(job.tools, key=lambda t: t.number)]
@@ -239,7 +256,7 @@ class ThreadPanel(QWidget):
         self.form.doc.edit("Add thread operation", fn)
 
     def _build_approach(self) -> None:
-        op = self._final_op()
+        op = self._approach_op()
         self.approach_box.setVisible(op is not None)
         if op is None:
             return
@@ -254,7 +271,7 @@ class ThreadPanel(QWidget):
             self.approach_form, "Thread approach", lambda j: _set_param(j.operation(oid).params, k, v)))
 
     def _use_suggested(self) -> None:
-        op = self._final_op()
+        op = self._approach_op()
         if op is None or self._suggested is None:
             return
         oid, v = op.id, self._suggested
@@ -326,7 +343,7 @@ class ThreadPanel(QWidget):
             except Exception:
                 profile = None
         try:
-            s = summary(job, f, profile, plan)
+            s = summary(job, f, profile, plan, self.op_id)
         except Exception as exc:          # never take the form down with a display problem
             self.source.setText(f"Could not resolve the thread: {exc}")
             return
