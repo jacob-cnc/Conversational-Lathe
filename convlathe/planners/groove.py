@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 from typing import List
 
-from ..plan.moves import OpResult, Purpose
+from ..plan.moves import CHIP_BREAK, OpResult, Purpose
 from ._common import (Frame, MoveBuilder, clearances, defaults, finish_result, info, p, pf,
                       refuse, spindle_for, tool_for, warn)
 from ..validation.findings import Finding, Severity
@@ -99,7 +99,8 @@ def _plunge(mb, w, u_top, u_bot, feed, peck, mode, cb, clr):
                 mb.rapid(w, u_top + clr, Purpose.LINK)
                 mb.rapid(w, nxt + cb, Purpose.LINK)
             else:
-                mb.rapid(w, nxt + cb, Purpose.LINK)
+                # chip break: straight back along the cut, then continue it
+                mb.rapid(w, nxt + cb, Purpose.LINK, tag=CHIP_BREAK)
             cur = nxt
     mb.rapid(w, u_top + clr, Purpose.EXIT)
 
@@ -424,7 +425,7 @@ class Part(Planner):
                     nxt = max(target, cur - peck)
                     mb.feed(zc, nxt, f, Purpose.CUT)
                     if nxt > target + 1e-9:
-                        mb.rapid(zc, nxt + cb, Purpose.LINK)
+                        mb.rapid(zc, nxt + cb, Purpose.LINK, tag=CHIP_BREAK)
                     cur = nxt
             else:
                 mb.feed(zc, target, f, Purpose.CUT)

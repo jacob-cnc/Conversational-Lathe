@@ -1,6 +1,7 @@
-"""Quick-entry helpers (no Qt). The journal itself is created by the
-headless ``convlathe.api.quick_journal`` so CLI and desktop make the same
-records; this module only validates entry and picks defaults."""
+"""Quick-entry helpers (no Qt). Quick Turning records are created by the
+headless ``convlathe.api.quick_turning`` so CLI and desktop make the same
+records; this module only previews entry and holds the Add-menu presets.
+``check_journal`` / ``turning_tool_number`` are re-exported from the API."""
 
 from __future__ import annotations
 
@@ -8,32 +9,8 @@ import copy
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from ..api import check_journal, turning_tool_number  # noqa: F401  (one definition, shared with the CLI)
 from ..model.document import Job, Operation, new_id
-
-
-def check_journal(d: float, z_front: float, z_back: float, stock_d: Optional[float], side: str) -> str:
-    """Empty string when the entry is usable, otherwise what to fix."""
-    if d <= 0:
-        return "Ø must be positive."
-    if abs(z_front - z_back) < 1e-9:
-        return "Z front and Z back must differ."
-    if stock_d is not None:
-        if side == "od" and stock_d <= d:
-            return "Stock Ø must be larger than the journal Ø."
-        if side == "id" and stock_d >= d:
-            return "Existing bore Ø must be smaller than the finished bore Ø."
-    return ""
-
-
-def turning_tool_number(job: Job, side: str = "od") -> int:
-    """T number of the job's first turning (od) or boring (id) tool, else the
-    lowest free number (quick_journal then creates the tool)."""
-    kind = "turn_od" if side == "od" else "bore"
-    for t in sorted(job.tools, key=lambda t: t.number):
-        if t.kind == kind:
-            return t.number
-    used = {t.number for t in job.tools}
-    return next(i for i in range(1, 1000) if i not in used)
 
 
 def journal_preview(job: Job, d: Optional[float], z_front: Optional[float], z_back: Optional[float],

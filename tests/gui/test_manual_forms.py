@@ -23,7 +23,7 @@ def window(tmp_path, monkeypatch):
     from convlathe.gui.main_window import MainWindow
     w = MainWindow(settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat))
     yield w
-    w.doc.svc._saved_digest = w.doc.svc._digest()
+    w.doc.mark_clean()
     w.close()
 
 
@@ -106,13 +106,13 @@ def test_move_table_parse_inherit_and_paste(window):
     body = _select_op(w, "qm")
     from convlathe.gui.manual_forms import INHERIT_ROLE, MoveTable
     t = body.findChild(MoveTable, "qm_table")
-    n_undo = len(w.doc.svc._undo)
+    n_undo = w.doc.svc.undo_depth
     t.paste_text("0\tA\t2\t36\n1\tI\t-12\n4\t\t\t\t\t0.5\n2\tA\t-14\t44\t\tR3", row=0, col=0)
     moves = w.doc.job.operation("qm").params["moves"]
     assert moves == [{"kind": "rapid", "z": 2.0, "d": 36.0}, {"kind": "feed", "dz": -12.0},
                      {"kind": "dwell", "seconds": 0.5},
                      {"kind": "arc_cw", "z": -14.0, "d": 44.0, "radius": 3.0}]
-    assert len(w.doc.svc._undo) == n_undo + 1            # paste = one undo step
+    assert w.doc.svc.undo_depth == n_undo + 1            # paste = one undo step
     # inherited X on the incremental row, shown faint, typed cells not
     assert t.table.item(1, 3).data(INHERIT_ROLE) == "36"
     assert t.table.item(1, 2).data(INHERIT_ROLE) == ""

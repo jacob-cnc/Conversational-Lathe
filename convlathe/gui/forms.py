@@ -786,7 +786,6 @@ class ContextForm(QScrollArea):
         self.setMinimumWidth(280)          # rev 5 §2: narrower minimum (layout.INSPECTOR_MIN)
         self.pin = None                # workspace.PinnedSketch above the scroll area (rev 5 Q1)
         self._keep_once = False        # UX2: our own live edit, don't rebuild under the cursor
-        self._last_merge = None        # (merge token, revision) of the last coalesced edit
         self.plan_source = None        # callable -> latest Plan (Quick Moves start), set by the window
         self.prefs = None              # vertex_editor.VertexPrefs, set by the window
         self.x_down = False
@@ -816,20 +815,11 @@ class ContextForm(QScrollArea):
         still a single meaningful edit. ``keep``: the widget already shows the
         value, so the form is not rebuilt (focus, cursor and incomplete rows
         survive); undo/redo and other edits still rebuild it."""
-        svc = self.doc.svc
-        n = len(svc._undo)
-        coalesce = (merge is not None and self._last_merge is not None
-                    and self._last_merge == (merge, svc.job.revision)
-                    and n and svc._undo[-1][0] == label)
         self._keep_once = keep
         try:
-            self.doc.edit(label, fn)
+            self.doc.edit(label, fn, merge=merge)
         finally:
             self._keep_once = False
-        if coalesce and len(svc._undo) == n + 1:
-            svc._undo.pop()                  # keep the state from before the first commit
-            self.doc._sync_actions()
-        self._last_merge = (merge, svc.job.revision) if merge is not None else None
 
     def set_units(self, units: Units) -> None:
         self.units = units

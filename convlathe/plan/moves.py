@@ -29,6 +29,15 @@ class MoveKind(str, Enum):
     EVENT = "event"            # stop, tool change, spindle, coolant, comment, custom block
 
 
+# Move.tag: a same-tool groove/part chip-break rapid straight back along the
+# cut just made, immediately continuing that cut (R3-Q3). Only moves carrying
+# this tag *and* matching the geometry are exempt from the entry rules.
+CHIP_BREAK = "chip_break"
+# Move.tag: an intentional lead the operator sized (finish lead-in). Entry
+# placement never tightens it (R3-Q1); a short one may still be extended.
+LEAD = "lead"
+
+
 class Purpose(str, Enum):
     APPROACH = "approach"
     ENTRY = "entry"
@@ -59,6 +68,7 @@ class Move:
     event: Optional[Dict[str, Any]] = None  # {"type": "stop"|"tool_change"|"comment"|"spindle"|"coolant"|"custom"|"separation", ...}
     cycle: Optional[Dict[str, Any]] = None  # native cycle words for CYCLE moves
     expand: List["Move"] = field(default_factory=list)  # expected detailed motion of a CYCLE
+    tag: Optional[str] = None              # planner intent beyond purpose, e.g. CHIP_BREAK (R3-Q3)
 
     def is_motion(self) -> bool:
         return self.kind in (MoveKind.RAPID, MoveKind.FEED, MoveKind.ARC_CW,
