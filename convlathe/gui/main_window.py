@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QFileDialog, Q
 from ..model.document import Feature, ProjectTool, new_id
 from ..profiles import INDUSTRY_ZX, get_profile
 from ..units import Kind, Units, from_internal
-from ..api import quick_profile
+from ..api import quick_turning
 from . import api, quick, theme
 from . import inspect as inspect_tool
 from .document import Document
@@ -884,13 +884,10 @@ class MainWindow(QMainWindow):
             self.quick.report(problem, ok=False)
             return None
         o = {**self.quick.options(), **opts}
-        stages = o.get("stages") or "both"
-        rt = o.get("rough_tool") or quick.turning_tool_number(self.doc.job, side)
-        ft = o.get("finish_tool") or None
         label = "Quick turning: " + ("OD" if side == "od" else "ID") + " Profile"
-        ids = self.doc.edit(label, lambda j: quick_profile(
-            j, d, zf, zb, stock, side, rough_tool=rt, finish_tool=ft, rough=stages != "finish",
-            finish=stages != "rough", direction=o.get("direction") or "z", name_units=self.units))
+        ids = self.doc.edit(label, lambda j: quick_turning(
+            j, d, zf, zb, stock, side, stages=o.get("stages") or "both", rough_tool=o.get("rough_tool"),
+            finish_tool=o.get("finish_tool"), direction=o.get("direction") or "z", name_units=self.units))
         op = self.doc.job.operation(ids["op"])
         from ..model import profile_summary as ps
         s = ps.describe(self.doc.job, op, self.units)

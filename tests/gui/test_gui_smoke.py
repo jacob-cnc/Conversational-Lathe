@@ -29,7 +29,7 @@ def window(tmp_path, monkeypatch):
     from convlathe.gui.main_window import MainWindow
     w = MainWindow(settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat))
     yield w
-    w.doc.svc._saved_digest = w.doc.svc._digest()
+    w.doc.mark_clean()
     w.close()
 
 
@@ -88,7 +88,7 @@ def test_templates_picker_lists_examples_and_thread_templates(window):
     job = window.doc.job
     assert job.metadata["template"]["designation"] == "1/4-20 UNC"
     assert [o.type for o in job.operations] == ["face", "rough_turn", "finish", "groove", "thread"]
-    window.doc.svc._saved_digest = window.doc.svc._digest()
+    window.doc.mark_clean()
     window.open_templates(("example", str(examples[0])))
     assert "template" not in window.doc.job.metadata
 

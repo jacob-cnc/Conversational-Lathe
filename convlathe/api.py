@@ -19,10 +19,65 @@ def ensure_tool(job: Job, number: int, kind: str = "turn_od", **kw) -> ProjectTo
     return t
 
 
+def check_journal(d: float, z_front: float, z_back: float, stock_d: Optional[float], side: str) -> str:
+    """Quick Turning entry check shared by the desktop and the CLI: empty
+    string when the entry is usable, otherwise what to fix."""
+    if d <= 0:
+        return "Ø must be positive."
+    if abs(z_front - z_back) < 1e-9:
+        return "Z front and Z back must differ."
+    if stock_d is not None:
+        if side == "od" and stock_d <= d:
+            return "Stock Ø must be larger than the journal Ø."
+        if side == "id" and stock_d >= d:
+            return "Existing bore Ø must be smaller than the finished bore Ø."
+    return ""
+
+
+def turning_tool_number(job: Job, side: str = "od") -> int:
+    """T number of the job's first turning (od) or boring (id) tool, else the
+    lowest free number (quick_profile then adds it as an assumed template)."""
+    kind = "turn_od" if side == "od" else "bore"
+    for t in sorted(job.tools, key=lambda t: t.number):
+        if t.kind == kind:
+            return t.number
+    used = {t.number for t in job.tools}
+    return next(i for i in range(1, 1000) if i not in used)
+
+
+STAGES = ("both", "rough", "finish")
+
+
+def quick_turning(job: Job, d: float, z_front: float, z_back: float,
+                  stock_d: Optional[float] = None, side: str = "od", stages: str = "both",
+                  rough_tool: Optional[int] = None, finish_tool: Optional[int] = None,
+                  direction: str = "z", name_units=None) -> dict:
+    """The one Quick Turning creator (R6-Q1, rev 5 follow-up N5): the desktop
+    Quick Turning bar and ``convlathe journal`` both call this. Checks the
+    entry (ValueError with what to fix), picks the job's first turning or
+    boring tool when ``rough_tool`` is None, maps ``stages`` to the profile's
+    rough/finish switches and creates ONE OD or ID Profile via
+    :func:`quick_profile`. Values in mm."""
+    problem = check_journal(d, z_front, z_back, stock_d, side)
+    if problem:
+        raise ValueError(problem)
+    if stages not in STAGES:
+        raise ValueError(f"stages must be one of {', '.join(STAGES)}")
+    rt = rough_tool or turning_tool_number(job, side)
+    return quick_profile(job, d, z_front, z_back, stock_d, side, rough_tool=rt,
+                         finish_tool=finish_tool or None, rough=stages != "finish",
+                         finish=stages != "rough", direction=direction or "z", name_units=name_units)
+
+
 def quick_journal(job: Job, d: float, z_front: float, z_back: float,
                   stock_d: Optional[float] = None, rough_tool: int = 1,
                   finish_tool: Optional[int] = None, side: str = "od", name_units=None) -> dict:
-    """Q2 journal: finished Ø and two Z limits (mm). Adds a span feature, a
+    """LEGACY (pre rev 5): separate rough_turn + finish records. No client
+    creates these any more (desktop and CLI use :func:`quick_turning`); kept
+    so tests and example fixtures can build the saved-record shape that old
+    jobs still load with (R6-Q4).
+
+    Q2 journal: finished Ø and two Z limits (mm). Adds a span feature, a
     local stock declaration when ``stock_d`` is given, and Turn (rough +
     finish) on that span. Returns the created ids.
 

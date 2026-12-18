@@ -12,7 +12,7 @@ To install on the lathe PC or a Windows desktop, follow [docs/install.md](docs/i
 
 ```bash
 python -m pip install -e .[gui,test]
-python -m convlathe journal 28 0 -22 --stock 32 --finish-tool 2 -o journal.json
+python -m convlathe journal 28 0 -22 --stock 32 --finish-tool 2 -o journal.json   # one OD Profile, same as Quick Turning
 python -m convlathe plan journal.json        # findings and move counts
 python -m convlathe post journal.json        # readable NGC next to the job
 python -m convlathe.gui.app journal.json     # desktop workspace

@@ -49,5 +49,5 @@ def test_f12_overlay_paints(tmp_path, monkeypatch):
     assert [(m.kind, m.end) for m in res.plan.moves] == before
     w.debug_action.setChecked(False)
     assert not w.view.debug
-    w.doc.svc._saved_digest = w.doc.svc._digest()
+    w.doc.mark_clean()
     w.close()

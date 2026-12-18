@@ -14,7 +14,7 @@ import os
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Hashable, List, Optional, Tuple
 
 from . import io
 from .document import Job
@@ -35,18 +35,39 @@ class DocumentService:
         self.revisions_kept = revisions_kept
         self._undo: List[Tuple[str, dict]] = []
         self._redo: List[Tuple[str, dict]] = []
+        self._merge = None     # (token, label, revision) of the last mergeable transaction
         self._saved_digest: Optional[str] = None
         self._file_digest: Optional[str] = None
         self.listeners: List[Callable[[str], None]] = []
         self.untitled_id = hashlib.sha1(str(time.time()).encode()).hexdigest()[:8]
 
     # ---- state ------------------------------------------------------------
+    @staticmethod
+    def _content(d: dict) -> dict:
+        """Job dict without the revision counter: revisions only move forward
+        (caches key on them), so they are not content. Undoing back to the
+        saved state is therefore clean again."""
+        return {k: v for k, v in d.items() if k != "revision"}
+
     def _digest(self) -> str:
-        return hashlib.sha256(json.dumps(self.job.to_dict(), sort_keys=True).encode()).hexdigest()
+        return hashlib.sha256(json.dumps(self._content(self.job.to_dict()), sort_keys=True)
+                              .encode()).hexdigest()
 
     @property
     def dirty(self) -> bool:
         return self._digest() != self._saved_digest
+
+    def mark_clean(self) -> None:
+        """The current job is the reference for "unsaved changes" (a fresh
+        document, or a script that has just written the job elsewhere)."""
+        self._saved_digest = self._digest()
+
+    @classmethod
+    def new(cls, job: Optional[Job] = None) -> "DocumentService":
+        """A new, clean document (nothing to save until it is edited)."""
+        svc = cls(job)
+        svc.mark_clean()
+        return svc
 
     def _emit(self, what: str) -> None:
         for fn in list(self.listeners):
@@ -54,18 +75,37 @@ class DocumentService:
 
     # ---- transactions -----------------------------------------------------
     @contextmanager
-    def transaction(self, label: str):
+    def transaction(self, label: str, merge: Hashable = None):
+        """One undoable edit. ``merge`` (any hashable token from the editing
+        source, e.g. one live field's focus session): a transaction with the
+        same token and label as the immediately preceding one, with no other
+        edit, undo or redo in between, joins that undo step instead of adding
+        another, so typing "1.25" with pauses is one meaningful edit (UX2,
+        UXB-Q3). A joined step that ends where it started stays one step
+        (the edit happened; undo restores the same values)."""
         before = self.job.to_dict()
+        rev0 = self.job.revision
         try:
             yield self.job
         except Exception:
             self.job = Job.from_dict(before)
             raise
-        if self.job.to_dict() != before:
-            self.job.revision += 1
+        after = self.job.to_dict()
+        if after == before:
+            return
+        join = (merge is not None and self._merge is not None and self._undo
+                and self._merge == (merge, label, rev0) and self._undo[-1][0] == label)
+        self.job.revision += 1
+        if not join:
             self._undo.append((label, before))
-            self._redo.clear()
-            self._emit("changed")
+        self._redo.clear()
+        self._merge = (merge, label, self.job.revision) if merge is not None else None
+        self._emit("changed")
+
+    def edit(self, label: str, fn: Callable[[Job], object], merge: Hashable = None):
+        """Run ``fn(job)`` as one transaction and return its result."""
+        with self.transaction(label, merge) as job:
+            return fn(job)
 
     def can_undo(self) -> bool:
         return bool(self._undo)
@@ -76,9 +116,22 @@ class DocumentService:
     def undo_label(self) -> Optional[str]:
         return self._undo[-1][0] if self._undo else None
 
+    def redo_label(self) -> Optional[str]:
+        return self._redo[-1][0] if self._redo else None
+
+    @property
+    def undo_depth(self) -> int:
+        """Number of undo steps (tests and callers use this, never the stack)."""
+        return len(self._undo)
+
+    @property
+    def redo_depth(self) -> int:
+        return len(self._redo)
+
     def undo(self) -> bool:
         if not self._undo:
             return False
+        self._merge = None
         label, before = self._undo.pop()
         self._redo.append((label, self.job.to_dict()))
         rev = self.job.revision + 1
@@ -90,6 +143,7 @@ class DocumentService:
     def redo(self) -> bool:
         if not self._redo:
             return False
+        self._merge = None
         label, after = self._redo.pop()
         self._undo.append((label, self.job.to_dict()))
         rev = self.job.revision + 1
