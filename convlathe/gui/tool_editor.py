@@ -171,8 +171,8 @@ def build(form, lay: QVBoxLayout, t) -> None:
         if key == "face_ref":
             def fn(tool):
                 set_value(tool, key, value)
-                if tool.orientation is None or tool.orientation in (2, 3):
-                    tool.orientation = 3 if value == "outer" else 2
+                if tool.orientation is None or tool.orientation in (2, 3, 7):
+                    tool.orientation = {"outer": 3, "center": 7}.get(value, 2)
             commit("Tool corner", fn)
             return
         commit(f"Tool {key}", lambda tool: set_value(tool, key, value))

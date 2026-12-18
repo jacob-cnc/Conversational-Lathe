@@ -652,3 +652,73 @@ Branch `claude/project-thread-45pus0`, PR into `claude/project-thread-nzq8j0`.
 PART_OVERCUT (confirmed) and PART_OVERCUT_SUSPECTED (estimated) from 5f85e8b follow the same policy.
 A preview-only (uncommitted) prefix for unfinished rows would need a viewer hook;
 today the committed geometry simply stays at the reliable prefix.
+
+## Claude · 2026-12-18 · UX-B1 and TE-2 evidence (Codex priority checks)
+
+**UX-B1 · bead-contour overcut is a real gouge by the trailing end edge.**
+Reproduced on `examples/bead-contour.json` (T1 CNMG r0.8, rough_contour):
+18.49 mm² of target cut away at the 0.05 mm grid. Isolation, re-sweeping the
+same plan with cutter variants at finer spacing (window Z−36…−10 at 0.01 mm,
+Z−35…−17 at 0.002 mm):
+
+| cutter components | 0.01 mm | 0.002 mm |
+|---|---|---|
+| nose only | 0 | 0 |
+| nose + insert body strip | 0 | 0 |
+| nose + body + end edge | 18.492 mm² | 18.492 mm² |
+
+Converged, so not sampling. The target and allowances check out (target r20
+on the Z−10…−20 and Z−30…−34 lands; the cut reaches r16.4 at Z−19.5 and
+r15.3 at Z−33.5). Cause: the contour planner moves the nose centre down the
+R5 recess entry and the vertical Z−34 shoulder while feeding −Z. A 95° CNMG
+has an end-cutting-edge angle of about 5°, so on any descent steeper than
+that the trailing end edge sweeps the land behind it. The edge length (3 mm
+default) only sets the extent; any positive length gouges. The finish (T2
+VNMG) gouges the Z−34 shoulder land the same way, 1.03 mm², up to 2.1 mm
+radially. Neither `rough_contour` nor `finish` limits descent by the tool's
+end edge today. That is the planner fix still owed (stop or leave material
+where the slope exceeds the end-edge angle and report it unreachable).
+
+Applied (commit on the integration branch):
+* `check_plan` now reports cuts into the finished part from the same target
+  columns as the viewer (`geometry/part.py target_columns`) and the raw
+  cutting contacts. Validation tolerance `OVERCUT_CHECK_TOL` = 0.025 mm
+  radial (chord sag 0.02 + noise) and one column at walls, independent of
+  the viewer's 0.02 display tolerance.
+* `PART_OVERCUT` (refuse): automatic operation, a component that is a tool
+  fact cuts in, target exact there. `PART_OVERCUT_SUSPECTED` (warning):
+  estimated cutter geometry, nominal target (threads, holes, simple
+  grooves) or operator-defined moves.
+* The end edge is its own component (`end_edge`) and carries the edge
+  model's `assumed` flag. Findings give max radial and axial intrusion,
+  location, operation, deepest move, cutting component and confidence.
+* Bead example now: rough Z−33.95…−31.85 (4.70 mm radial, 2.03 mm axial) and
+  Z−23.05…−17.85 (3.98 / 2.18 mm), finish Z−32.0…−31.4 (2.11 / 2.18 mm), all
+  `PART_OVERCUT_SUSPECTED` by the estimated end edge. With the T1 end edge
+  entered by the operator they become `PART_OVERCUT` refusals.
+  Regression: `tests/core/test_overcut.py`.
+* TE-1 note: T2 has front 93° / back 52° in the tool record, but edges.py
+  does not yet treat table angles as mounting facts. Once TE-1 derives one
+  mounted geometry, the finish gouge should become a confirmed refusal.
+
+**TE-2 · face-groove references were not consistent; fixed.** Before:
+planner and material sweep always used the inner corner and ignored
+`face_ref`; the post added the Q tip to the inner nose centre. With a 3 mm
+blade on a Ø40–Ø46 groove the posted plunge was X40.0 (inner, right), X40.4
+(center Q7) and X40.8 (outer Q3). An outer-measured offset would have cut
+Ø34.8–Ø40.8 while plan and preview showed Ø40–Ø46. Unequal corner radii were
+not modelled.
+
+Now one conversion, `convlathe/tools/face_blade.py` (width, inner radius
+`nose_radius`, outer radius `extra["nose_radius_outer"]`, reference
+inner/outer/center, Q editable). The planner schedules in the inner-corner
+frame and places every move at `C − tip_offset`; the cutter places both
+corner arcs and the flat face from the same function; the post, replay,
+setup preview, tool preview and F12 overlay use `ProjectTool.tip_offset()`.
+Suggested Q: inner 2, outer 3, center 7. Evidence
+(`tests/planners/test_face_groove_reference.py`): inner Ø40 / center Ø43 /
+outer Ø46 post X40 / X43 / X46 with the floor at Z−3.000. Removal is
+identical column for column (Z−0.5 … −2.99, corners included). The replay
+round-trip matches the plan, with radii 0.2/0.2, 0.2/0.4 and 0.4/0.1, for a
+single plunge and a stepped Ø40–Ø52 groove. Not changed: the tool-table D
+word still writes the inner radius (only used by G41/G42, never on grooves).

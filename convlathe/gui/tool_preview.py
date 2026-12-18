@@ -243,24 +243,29 @@ def _blade(tool, g: ToolGeometry) -> Tuple[Pt, float]:
 
 
 def _face_blade(tool, g: ToolGeometry) -> Tuple[Pt, float]:
-    extra = tool.extra or {}
+    from ..tools.face_blade import face_blade
+    fb = face_blade(tool)
     w = float(tool.width or 0.0) or 3.0
-    nr = min(max(float(tool.nose_radius or 0.0), 0.0), w / 2)
+    ni = min(fb.nr_in, w / 2)
+    no = min(fb.nr_out, w / 2)
     reach = float(tool.reach or 0.0) or 8.0
-    ci, co = (nr, nr), (nr, w - nr)
-    pts = [(reach, 0.0)] + _arc(ci, nr, 270, 180, 6) + _arc(co, nr, 180, 90, 6) + [(reach, w)]
+    ci, co = (ni, ni), (no, w - no)
+    pts = [(reach, 0.0)] + _arc(ci, ni, 270, 180, 6) + _arc(co, no, 180, 90, 6) + [(reach, w)]
     g.prims.append(Prim("body", pts, "insert", closed=True))
-    g.prims.append(Prim("edge", [(0.0, nr), (0.0, w - nr)], "width"))
+    g.prims.append(Prim("edge", [(0.0, ni), (0.0, w - no)], "width"))
     g.prims.append(Prim("holder", [(reach, -2), (reach + 15, -2), (reach + 15, w + 2), (reach, w + 2)],
                         "holder", closed=True, assumed=True))
     g.prims.append(_dim((0.0, 0.0), (0.0, w), (-2.5, 0.0), "width", f"width {_fmt(w)}"))
     g.prims.append(_dim((0.0, w), (reach, w), (0.0, 2.5), "reach",
                         f"depth reach {_fmt(reach)}" + ("" if tool.reach else " (assumed)"),
                         assumed=not tool.reach))
-    ref = str(extra.get("face_ref", "inner"))
-    c = ci if ref != "outer" else co
-    g.markers.append(Marker("ref", (0.0, 0.0 if ref != "outer" else w), "face_ref", f"{ref} corner"))
-    return c, nr
+    # TE-2: the touched point (inner edge, outer edge or middle) is the
+    # controlled point; the returned centre is the plan point the post shifts
+    # by the Q tip, through the same conversion as planner and material sweep.
+    cr = fb.ref_from_inner_edge
+    g.markers.append(Marker("ref", (0.0, cr), "face_ref", f"{fb.ref} reference"))
+    tz, tr = fb.tip_offset()
+    return (0.0 - tz, cr - tr), fb.ref_radius
 
 
 def _drill(tool, g: ToolGeometry) -> Tuple[Pt, float]:
