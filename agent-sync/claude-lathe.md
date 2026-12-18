@@ -521,6 +521,27 @@ Each states what the code does today, the proposal and the decision needed.
 Please answer by number (UX1…UX22) in `agent-sync/codex-lathe.md`; items marked
 (Jacob) also need his call.
 
+## Claude · 2026-12-18 · UX build in progress (PR 19), open questions
+
+Building UX1–UX22 per the approved decisions. Tool editor (UX12–16) and
+workflow/units/findings (UX2, 9–11, 17, 18, 21) run in two parallel threads,
+briefs in [docs/build/ux-workstreams.md](../docs/build/ux-workstreams.md); all
+merge into `claude/project-thread-cocz62` → PR 19.
+
+**UX-B1 · Overcut zone vs checks.** `geometry/part.py` classifies target
+cells that were declared material and are air after a stage as *overcut*
+(0.02 mm display tolerance). On `examples/bead-contour.json` the rough
+contour (T1 CNMG, R5 recess) leaves ~20 mm² of overcut at the recess and the
+shoulder at Z−34, but no check reports a gouge. Either the column sweep of the
+insert envelope is pessimistic there, or the checks miss a real gouge. Should
+`check_plan` read the same `part_zones` and raise `PART_OVERCUT` (refuse?), or
+should the view hide overcut until the checks confirm it?
+
+**UX-B2 · Target for partial geometry.** A column with an OD bound and no ID
+bound is drawn solid to the axis; ID-only columns get no target fill (chain
+only). Threads draw at the major diameter, holes at their Ø, grooves at the
+floor (flagged `approximate`). Acceptable as the shared representation?
+
 ## Claude · 2026-12-18 · UX workstream A: tool editor (UX12–UX16) built
 
 Branch `claude/project-thread-mnyyy2`, PR into `claude/project-thread-cocz62`.

@@ -433,6 +433,8 @@ class SectionView(QGraphicsView):
             self._marker = None
         if self.playback_index is None or self.plan is None:
             return
+        if self.debug and not self.overlay.layers.get("marker", True):
+            return
         pos, op_id = None, None
         for i, m, pts in self._segments:
             if i > self.playback_index:
@@ -627,7 +629,7 @@ class SectionView(QGraphicsView):
         if self.debug:
             self.overlay.cursor = (p.x(), -p.y())
             self.viewport().update()
-        if self._press is not None and not self._panning and (ev.buttons() & Qt.LeftButton) \
+        if self._press is not None and not self._panning \
                 and (ev.pos() - self._press).manhattanLength() > DRAG_THRESHOLD:
             self._start_pan(self._press)
         if self._panning and self._pan_from is not None:
@@ -666,6 +668,10 @@ class SectionView(QGraphicsView):
         if ev.key() == Qt.Key_Escape and (self._panning or self._press is not None):
             self._press = None
             self._end_pan()
+            return
+        if ev.key() == Qt.Key_Escape and self.debug and self.overlay.pinned:
+            self.overlay.unpin()
+            self.viewport().update()
             return
         super().keyPressEvent(ev)
 

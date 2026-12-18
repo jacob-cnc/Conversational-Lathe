@@ -5,7 +5,8 @@
 .DESCRIPTION
   Creates %LOCALAPPDATA%\ConversationalLathe\venv on Python 3.13 (3.11 or 3.12
   accepted, reported as unqualified), installs the package with the GUI extra,
-  adds Start menu (and optionally desktop) shortcuts, and writes an install record.
+  adds Start menu and desktop shortcuts (app icon and AppUserModelID, so the
+  taskbar pins Conversational Lathe rather than Python), and writes an install record.
   No administrator rights are needed.
 
 .EXAMPLE
@@ -20,7 +21,8 @@ param(
     [string]$Wheelhouse = "",    # folder of wheels for an offline install (pip --no-index)
     [string]$Python = "",        # explicit python.exe; default = py launcher, 3.13 first
     [switch]$Editable,           # development install that tracks the checkout
-    [switch]$DesktopShortcut
+    [switch]$NoDesktopShortcut,  # UX22: desktop and Start menu shortcuts by default
+    [switch]$DesktopShortcut     # accepted for older instructions; desktop is now the default
 )
 $ErrorActionPreference = "Stop"
 
@@ -88,16 +90,75 @@ Invoke-Native $vpy $pipArgs
 if ($LASTEXITCODE -ne 0) { throw "pip install failed (offline? pass -Wheelhouse with PyQt5 wheels)." }
 
 # Shortcuts point at the gui-script launcher, which opens no console window.
+# UX22: the app sets AppUserModelID jacob-cnc.ConversationalLathe at start-up
+# (convlathe/gui/app.py); the shortcuts carry the same id and the app icon, so
+# Windows groups the running window with the shortcut and a pinned taskbar
+# button relaunches the app instead of pythonw.exe.
+$AppId = "jacob-cnc.ConversationalLathe"
 $gui = Join-Path $Venv "Scripts\convlathe-gui.exe"
+$icon = ""
+try { $icon = "$(& $vpy -c "import convlathe.gui, pathlib; print(pathlib.Path(convlathe.gui.__file__).parent / 'resources' / 'convlathe.ico')")".Trim() } catch { $icon = "" }
+$aumidCode = @"
+using System;
+using System.Runtime.InteropServices;
+public static class ConvLatheLnk {
+  [StructLayout(LayoutKind.Sequential, Pack = 4)]
+  public struct PROPERTYKEY { public Guid fmtid; public uint pid; }
+  [StructLayout(LayoutKind.Explicit)]
+  public struct PROPVARIANT { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr p; [FieldOffset(16)] public IntPtr p2; }
+  [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IPropertyStore {
+    void GetCount(out uint c);
+    void GetAt(uint i, out PROPERTYKEY k);
+    void GetValue(ref PROPERTYKEY k, out PROPVARIANT v);
+    void SetValue(ref PROPERTYKEY k, ref PROPVARIANT v);
+    void Commit();
+  }
+  [ComImport, Guid("0000010b-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IPersistFile {
+    void GetClassID(out Guid c);
+    [PreserveSig] int IsDirty();
+    void Load([MarshalAs(UnmanagedType.LPWStr)] string f, uint mode);
+    void Save([MarshalAs(UnmanagedType.LPWStr)] string f, bool remember);
+    void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string f);
+    void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string f);
+  }
+  [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink {}
+  public static void SetAppId(string lnk, string id) {
+    object link = new ShellLink();
+    IPersistFile pf = (IPersistFile)link;
+    pf.Load(lnk, 2);
+    IPropertyStore ps = (IPropertyStore)link;
+    PROPERTYKEY key = new PROPERTYKEY();
+    key.fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
+    key.pid = 5;
+    PROPVARIANT pv = new PROPVARIANT();
+    pv.vt = 31;
+    pv.p = Marshal.StringToCoTaskMemUni(id);
+    try { ps.SetValue(ref key, ref pv); ps.Commit(); pf.Save(lnk, true); }
+    finally { Marshal.FreeCoTaskMem(pv.p); }
+  }
+}
+"@
+$canSetId = $true
+try { Add-Type -TypeDefinition $aumidCode -Language CSharp -ErrorAction Stop } catch { $canSetId = $false }
 $shell = New-Object -ComObject WScript.Shell
 $targets = @([Environment]::GetFolderPath("Programs"))
-if ($DesktopShortcut) { $targets += [Environment]::GetFolderPath("Desktop") }
+if (-not $NoDesktopShortcut) { $targets += [Environment]::GetFolderPath("Desktop") }
 foreach ($dir in $targets) {
-    $lnk = $shell.CreateShortcut((Join-Path $dir "Conversational Lathe.lnk"))
+    $path = Join-Path $dir "Conversational Lathe.lnk"
+    $lnk = $shell.CreateShortcut($path)
     $lnk.TargetPath = $gui
     $lnk.WorkingDirectory = [Environment]::GetFolderPath("MyDocuments")
     $lnk.Description = "Two-axis conversational turning"
+    if (Test-Path $icon) { $lnk.IconLocation = "$icon,0" }
     $lnk.Save()
+    if ($canSetId) {
+        try { [ConvLatheLnk]::SetAppId($path, $AppId) }
+        catch { Write-Warning "Could not set the taskbar id on $path ($_). Pinning may group under Python." }
+    } else {
+        Write-Warning "Could not load the shortcut helper; pinning may group under Python."
+    }
 }
 
 $record = Join-Path $AppDir "install-record.json"
