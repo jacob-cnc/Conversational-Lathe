@@ -205,3 +205,30 @@ def test_ngc_view_edit_tab_colours(window):
     assert view.gutter_width() > 0
     view.show_lines([2])
     assert view.extraSelections() and view.play_lines == [2]
+
+
+def test_playback_walks_g76_children_and_marks_cycle_line(window, tmp_path):
+    from convlathe.model import io
+    w, app = window
+    job = io.load(str(EX / "two-start.json"))
+    [o for o in job.operations if o.type == "thread"][0].params["native"] = True
+    io.save(job, str(tmp_path / "g76.json"))
+    assert w.open_path(str(tmp_path / "g76.json"))
+    res = w.generate(want_post=True)
+    if res.post is None:
+        pytest.skip("post not available")
+    seq = w._seq
+    assert len(seq.cycle_parents) == 2 and w.slider.maximum() == len(seq.spans) - 1
+    parent = next(iter(seq.cycle_parents))
+    w._ngc_line([parent])
+    sp = seq.spans[w.slider.value()]
+    assert sp.parent_id == parent and sp.child == 0
+    for _ in range(4):
+        w.step_fwd_btn.click()
+    assert "G76 start 1" in w.play_label.text()
+    hl = w.ngc.text.play_lines
+    assert hl and all("G76" in w.ngc.text.document().findBlockByNumber(ln - 1).text() for ln in hl)
+    # Play from the overview starts at the first approach (span 0), not span 1
+    w._seek(None)
+    w._play_step()
+    assert w.slider.value() == 0 and w.view.playback_index == 0
