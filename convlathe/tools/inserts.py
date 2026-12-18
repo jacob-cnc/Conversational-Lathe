@@ -210,12 +210,26 @@ STYLES: List[ToolStyle] = [
     ToolStyle("S-SDUCR", "Boring bar SDUCR 93° · DCMT", ("bore",), "DCMT21.51", 93.0, 55.0, "right"),
     ToolStyle("ER-60", "External laydown 60° partial profile", ("thread_od",), "16ER AG60", 60.0, 60.0),
     ToolStyle("IR-60", "Internal laydown 60° partial profile", ("thread_id",), "16IR AG60", 60.0, 60.0),
-    ToolStyle("ER-55", "External laydown 55° Whitworth", ("thread_od",), "16ER AG55", 62.5, 55.0),
-    ToolStyle("ER-ACME", "External ACME 29°", ("thread_od",), "16ER ACME", 75.5, 29.0),
+    ToolStyle("ER-60-FULL", "External 60° full profile (pitch-specific)", ("thread_od",), "16ER 1.5ISO", 60.0, 60.0),
+    ToolStyle("IR-60-FULL", "Internal 60° full profile (pitch-specific)", ("thread_id",), "16IR 1.5ISO", 60.0, 60.0),
+    ToolStyle("ER-ACME", "External ACME 29°", ("thread_od",), "16ER 10ACME", 75.5, 29.0),
+    ToolStyle("IR-ACME", "Internal ACME 29°", ("thread_id",), "16IR 10ACME", 75.5, 29.0),
+    ToolStyle("ER-TR", "External metric trapezoidal 30°", ("thread_od",), "16ER 2.0TR", 75.0, 30.0),
+    ToolStyle("IR-TR", "Internal metric trapezoidal 30°", ("thread_id",), "16IR 2.0TR", 75.0, 30.0),
+    ToolStyle("ER-NPT", "External NPT 60° (taper)", ("thread_od",), "16ER 14NPT", 60.0, 60.0),
+    ToolStyle("IR-NPT", "Internal NPT 60° (taper)", ("thread_id",), "16IR 14NPT", 60.0, 60.0),
+    ToolStyle("ER-55", "External 55° Whitworth (geometry only)", ("thread_od",), "16ER AG55", 62.5, 55.0),
+    ToolStyle("GROOVE-1/16", 'Groove insert 1/16" (1.59 mm)', ("groove_od", "groove_id", "groove_face"), "GROOVE 1/16", width=1.5875),
+    ToolStyle("GROOVE-3/32", 'Groove insert 3/32" (2.38 mm)', ("groove_od", "groove_id", "groove_face"), "GROOVE 3/32", width=2.38125),
+    ToolStyle("GROOVE-1/8", 'Groove insert 1/8" (3.18 mm)', ("groove_od", "groove_id", "groove_face", "form"), "GROOVE 1/8", width=3.175),
+    ToolStyle("GROOVE-4", "Groove insert 4 mm", ("groove_od", "groove_id", "groove_face"), "GROOVE 4.0", width=4.0),
     ToolStyle("GROOVE-2", "Groove insert 2 mm", ("groove_od", "groove_id", "groove_face"), "GROOVE 2.0", width=2.0),
     ToolStyle("GROOVE-3", "Groove insert 3 mm", ("groove_od", "groove_id", "groove_face", "form"), "GROOVE 3.0", width=3.0),
     ToolStyle("BLADE-2", "Part-off blade 2.2 mm", ("part",), "PART 2.2", width=2.2),
     ToolStyle("BLADE-3", "Part-off blade 3.1 mm", ("part",), "PART 3.1", width=3.1),
+    ToolStyle("BLADE-1/16", 'Part-off blade 1/16"', ("part",), "PART 1/16", width=1.5875),
+    ToolStyle("BLADE-3/32", 'Part-off blade 3/32"', ("part",), "PART 3/32", width=2.38125),
+    ToolStyle("BLADE-1/8", 'Part-off blade 1/8"', ("part",), "PART 1/8", width=3.175),
     ToolStyle("DRILL-118", "Twist drill 118°", ("drill",), "", point_angle=118.0),
     ToolStyle("DRILL-135", "Split-point drill 135°", ("drill",), "", point_angle=135.0),
     ToolStyle("DRILL-140", "Carbide drill 140°", ("drill",), "", point_angle=140.0),
@@ -238,8 +252,10 @@ CATALOG_KEYS = ("insert", "nose_radius", "front_angle", "back_angle", "width", "
                 "kappa", "hand")
 
 
-def catalog_values(code: Optional[str], insert: Optional[str] = None) -> Dict[str, object]:
-    """What the catalog sets for a style and (optionally edited) insert.
+def catalog_values(code: Optional[str], insert: Optional[str] = None,
+                   pose: Optional[Tuple[bool, bool]] = None) -> Dict[str, object]:
+    """What the catalog sets for a style and (optionally edited) insert,
+    with front/back mounted for ``pose`` = (left, internal) when given.
     Keys from ``CATALOG_KEYS``; ``kappa`` lives in ``tool.extra``. A custom or
     unknown style sets nothing except what the insert code itself proves."""
     out: Dict[str, object] = {}
@@ -268,6 +284,10 @@ def catalog_values(code: Optional[str], insert: Optional[str] = None) -> Dict[st
             out["nose_radius"] = round(spec.nose_radius, 4)
         if spec.included is not None and "kappa" in out:
             out["back_angle"] = float(out["kappa"]) + spec.included   # the insert's own shape wins
+    if pose is not None and "front_angle" in out and "back_angle" in out:
+        # catalog angles are the RH OD pose; store the mounted LinuxCNC values (TE-1)
+        from .mounting import mount
+        out["front_angle"], out["back_angle"] = mount(out["front_angle"], out["back_angle"], *pose)
     return out
 
 
@@ -328,7 +348,8 @@ def mark_override(tool, key: str) -> None:
 
 def reset_field(tool, key: str) -> bool:
     """Per-field reset to catalog. False if the catalog has no value for it."""
-    vals = catalog_values((tool.extra or {}).get("style"), tool.insert or None)
+    from .mounting import pose
+    vals = catalog_values((tool.extra or {}).get("style"), tool.insert or None, pose(tool))
     if key not in vals:
         return False
     apply_values(tool, {key: vals[key]}, replace_edited=True)

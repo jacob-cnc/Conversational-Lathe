@@ -25,7 +25,6 @@ Rules from the approved UX review (agent-sync/codex-lathe.md):
 from __future__ import annotations
 
 import copy
-import os
 from typing import Callable, List, Optional
 
 from PyQt5.QtCore import QEvent, QObject, Qt
@@ -90,7 +89,13 @@ def change_kind(tool, kind: str) -> None:
 
 def catalog_for(tool, style_code: Optional[str], insert: Optional[str]) -> dict:
     """Catalog values for a style/insert choice, limited to what this kind uses."""
+    from ..tools.mounting import pose
     vals = inserts.catalog_values(style_code, insert)
+    if "hand" in vals and tool.kind in TOOL_HANDED:
+        tool_pose = (vals["hand"] == "left", tool.internal)
+    else:
+        tool_pose = pose(tool)
+    vals = inserts.catalog_values(style_code, insert, tool_pose)
     if tool.kind not in TOOL_HANDED:
         vals.pop("hand", None)
     return vals
@@ -171,8 +176,8 @@ def build(form, lay: QVBoxLayout, t) -> None:
         if key == "face_ref":
             def fn(tool):
                 set_value(tool, key, value)
-                if tool.orientation is None or tool.orientation in (2, 3):
-                    tool.orientation = 3 if value == "outer" else 2
+                if tool.orientation is None or tool.orientation in (2, 3, 7):
+                    tool.orientation = {"outer": 3, "center": 7}.get(value, 2)
             commit("Tool corner", fn)
             return
         commit(f"Tool {key}", lambda tool: set_value(tool, key, value))
@@ -275,6 +280,15 @@ def build(form, lay: QVBoxLayout, t) -> None:
         info.setObjectName("insert_info")
         info.setProperty("role", "muted")
         side.addRow("", info)
+
+    from ..tools import kinds, mounting
+    for msg in filter(None, [mounting.check(t),
+                             ("Kept but not used for this type: " + ", ".join(kinds.stale_fields(t)))
+                             if kinds.stale_fields(t) else None]):
+        lab = QLabel(msg)
+        lab.setWordWrap(True)
+        lab.setProperty("role", "warn" if msg.startswith("I") else "muted")
+        side.addRow("", lab)
 
     # ---- Q picker -----------------------------------------------------------
     blade_ref = t.blade_ref() if t.kind in BLADE_KINDS else (t.extra or {}).get("face_ref")
@@ -381,47 +395,53 @@ def _show(key: str, v, units) -> str:
 # Add tool menu (tree hook)
 # ---------------------------------------------------------------------------
 
-def machine_tool_table() -> Optional[str]:
-    """The machine library: ``CONVLATHE_TOOL_TABLE`` or the Industry config's tool.tbl."""
-    for p in (os.environ.get("CONVLATHE_TOOL_TABLE"),
-              os.path.expanduser("~/linuxcnc/configs/industry-cam/tool.tbl")):
-        if p and os.path.isfile(p):
-            return p
-    return None
+SNAPSHOT_KEY = "tools/machine_snapshot"
 
 
-def machine_library(path: Optional[str] = None) -> List[dict]:
-    """Tool data from the controller table, geometry only (never offsets)."""
-    from ..tools import tooltable
-    path = path or machine_tool_table()
-    if not path:
-        return []
-    out = []
-    for e in tooltable.read(path).entries:
-        d = tooltable.to_project_tool(e).to_dict()
-        d.pop("id", None)
-        d["source"] = "library"
-        out.append(d)
-    return out
+def machine_library(settings=None, profile_id: str = "industry-zx"):
+    """The preferred machine library source (tools.library order), or None."""
+    from ..tools import library
+    sel = settings.value(SNAPSHOT_KEY, "", type=str) if settings is not None else ""
+    return library.resolve(profile_id, sel or None)
 
 
-def add_tool_menu(menu: QMenu, emit: Callable[[str, object], None], job=None) -> None:
-    """Fill ``menu`` with Templates / Machine library / Project tools / Custom."""
-    tm = menu.addMenu("From templates")
-    for tpl in inserts.load_templates():
-        a = tm.addAction(f"{TOOL_KIND_LABELS.get(tpl['kind'], tpl['kind'])} · {tpl['description']}")
-        a.triggered.connect(lambda _=False, d=inserts.tool_data_from_template(tpl): emit("add_tool", d))
+def add_tool_menu(menu: QMenu, emit: Callable[[str, object], None], job=None, settings=None) -> None:
+    """Fill ``menu`` with Templates / Machine library / Project tools / New by type."""
+    from ..tools import library
+    profile_id = getattr(job, "machine", "industry-zx") if job is not None else "industry-zx"
+    used = {t.number for t in job.tools} if job is not None else set()
     lm = menu.addMenu("Machine library")
     try:
-        lib = machine_library()
-    except OSError:
-        lib = []
-    if not lib:
-        a = lm.addAction("No machine tool table found (set CONVLATHE_TOOL_TABLE)")
-        a.setEnabled(False)
-    for d in lib:
-        a = lm.addAction(f"T{d['number']}  {d.get('description') or TOOL_KIND_LABELS.get(d['kind'], d['kind'])}")
-        a.triggered.connect(lambda _=False, d=d: emit("add_tool", dict(d)))
+        src = machine_library(settings, profile_id)
+    except Exception:
+        src = None
+    if src is None or not src.tools:
+        lm.addAction("No machine library found").setEnabled(False)
+    else:
+        lm.addAction(f"From {src.label}").setEnabled(False)
+        for d in src.tools:
+            clash = library.number_conflict(d, used)
+            label = f"T{d['number']}  {d.get('description') or TOOL_KIND_LABELS.get(d['kind'], d['kind'])}"
+            a = lm.addAction(label + (f"  ({clash}: choose a number after adding)" if clash else ""))
+            a.triggered.connect(lambda _=False, d=d: emit("add_tool", dict(d)))
+    lm.addSeparator()
+    if settings is not None:
+        def choose():
+            from PyQt5.QtWidgets import QFileDialog
+            path, _ = QFileDialog.getOpenFileName(menu, "Machine tool snapshot",
+                                                  str(library.machine_dir(profile_id)),
+                                                  "Tool library (*.json);;LinuxCNC tool table (*.tbl)")
+            if path:
+                settings.setValue(SNAPSHOT_KEY, path)
+        lm.addAction("Choose machine snapshot…").triggered.connect(choose)
+    if src is not None and src.kind in ("override", "controller") and src.tools:
+        def save():
+            from ..model.document import ProjectTool
+            tools = [ProjectTool.from_dict({**d, "id": f"s{d['number']}"}) for d in src.tools]
+            path = library.default_snapshot(profile_id)
+            library.save_snapshot(tools, path, profile_id, source=src.path)
+            QMessageBox.information(menu, "Machine snapshot", f"Saved {len(tools)} tools to\n{path}")
+        lm.addAction("Save snapshot from controller table").triggered.connect(save)
     pm = menu.addMenu("Project tools (copy)")
     tools = sorted(job.tools, key=lambda x: x.number) if job is not None else []
     if not tools:
@@ -429,6 +449,14 @@ def add_tool_menu(menu: QMenu, emit: Callable[[str, object], None], job=None) ->
     for x in tools:
         a = pm.addAction(f"T{x.number}  {x.description or TOOL_KIND_LABELS.get(x.kind, x.kind)}")
         a.triggered.connect(lambda _=False, i=x.id: emit("duplicate", ("tool", i)))
+    tm = menu.addMenu("From templates")
+    subs = {}
+    for tpl in inserts.load_templates():
+        k = tpl["kind"]
+        if k not in subs:
+            subs[k] = tm.addMenu(TOOL_KIND_LABELS.get(k, k))
+        a = subs[k].addAction(tpl["description"])
+        a.triggered.connect(lambda _=False, d=inserts.tool_data_from_template(tpl): emit("add_tool", d))
     cm = menu.addMenu("New by type")
     for k in TOOL_KINDS:
         a = cm.addAction(TOOL_KIND_LABELS.get(k, k))
@@ -451,6 +479,10 @@ def new_tool_from_payload(payload, tid: str, used: set):
     else:
         data = dict(payload)
     n = data.get("number")
+    if isinstance(n, int) and n in used:
+        # never overwrite: take a free number and keep the library number visible
+        data["library_number"] = n
+        data["description"] = (data.get("description") or "") + f" (library T{n} in use)"
     data["number"] = n if isinstance(n, int) and n not in used else free
     data["id"] = tid
     return ProjectTool.from_dict(data)

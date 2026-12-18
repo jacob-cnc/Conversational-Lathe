@@ -131,15 +131,20 @@ def _turning(tool, g: ToolGeometry) -> Tuple[Pt, float]:
     extra = tool.extra or {}
     nr = max(float(tool.nose_radius or 0.0), 0.0)
     spec = _inserts.parse(tool.insert or "")
-    front = tool.front_angle if tool.front_angle is not None else extra.get("kappa")
-    back = tool.back_angle
+    from ..tools.mounting import mount, pose
+    left, internal = pose(tool)
+    hs = -1.0 if internal else 1.0            # holder side in r (away from the work)
+    fs = 1.0 if left else -1.0                # feed direction in z
+    front, back = tool.front_angle, tool.back_angle
     assumed_angles = False
-    if front is None:
-        front, assumed_angles = (60.0 if tool.kind.startswith("thread") else 95.0), True
-    if back is None:
+    if front is None or back is None:         # catalog default in the RH OD pose, mounted once
+        f0 = float(extra.get("kappa") or (60.0 if tool.kind.startswith("thread") else 95.0))
         inc = spec.included if spec and spec.included else (60.0 if tool.kind.startswith("thread") else 80.0)
-        back, assumed_angles = float(front) + inc, True
-    front, back = float(front), float(back)
+        mf, mb = mount(f0, f0 + inc, left, internal)
+        front = mf if front is None else front
+        back = mb if back is None else back
+        assumed_angles = True
+    front, back = float(front), float(back)   # mounted LinuxCNC angles, drawn as they are (TE-1)
     if assumed_angles:
         g.notes.append("edge angles assumed")
     u1, u2 = _dir(180.0 - front), _dir(180.0 - back)
@@ -153,7 +158,7 @@ def _turning(tool, g: ToolGeometry) -> Tuple[Pt, float]:
     p1, p2 = _add(s, u1, L), _add(s, u2, L)
     if shape == "R" and spec:
         rr = spec.ic / 2.0
-        c = (0.0, rr)
+        c = (0.0, rr * hs)
         body = _arc(c, rr, 0, 360, 48)
         corner = [s]
         nr = rr
@@ -174,35 +179,46 @@ def _turning(tool, g: ToolGeometry) -> Tuple[Pt, float]:
                             + (" (assumed)" if em.assumed else ""),
                             label_at=_add(t2, u2, min(em.usable, L) / 2)))
     # angle arcs measured from the feed direction (-Z)
+    # angle arcs: LinuxCNC measures clockwise from a line parallel to Z+
     ra = min(L * 0.55, 7.0)
-    g.prims.append(Prim("arc", _arc(s, ra, 180.0 - front, 180.0), "front_angle",
-                        label=f"front {_fmt(front)}°", label_at=_add(s, _dir(180 - front / 2), ra * 1.15),
-                        assumed=assumed_angles))
-    g.prims.append(Prim("arc", _arc(s, ra * 0.7, 180.0 - back, 180.0), "back_angle",
-                        label=f"back {_fmt(back)}°", label_at=_add(s, _dir(180 - back / 2), ra * 0.8),
-                        assumed=assumed_angles))
-    g.prims.append(Prim("arc", _arc(s, ra * 1.3, 180.0 - front, 180.0), "kappa",
-                        label=f"κ {_fmt(front)}°", label_at=_add(s, _dir(180 - front / 2), ra * 1.5)))
+    for key, ang, rr_, lab in (("front_angle", front, ra, "front"), ("back_angle", back, ra * 0.7, "back")):
+        a0 = 180.0 - ang                       # edge direction (CCW from +Z)
+        a1 = 180.0 if fs < 0 else 0.0          # the feed direction
+        d = (a1 - a0 + 180) % 360 - 180
+        g.prims.append(Prim("arc", _arc(s, rr_, a0, a0 + d), key, label=f"{lab} {_fmt(ang)}°",
+                            label_at=_add(s, _dir(a0 + d / 2), rr_ * 1.2), assumed=assumed_angles))
+    kap = extra.get("kappa")
+    if kap is not None:
+        a0 = 180.0 - front
+        a1 = 180.0 if fs < 0 else 0.0
+        d = (a1 - a0 + 180) % 360 - 180
+        g.prims.append(Prim("arc", _arc(s, ra * 1.3, a0, a0 + d), "kappa",
+                            label=f"κ {_fmt(float(kap))}°", label_at=_add(s, _dir(a0 + d / 2), ra * 1.5)))
     # minimal holder (always an assumption)
-    top = max(p[1] for p in body)
+    # minimal holder on the side away from the work (always an assumption)
+    top = max(p[1] * hs for p in body)                 # body extent toward the holder side
     zs = [p[0] for p in body]
+    bz = -fs                                           # holder trails behind the cut
     if tool.kind in ("bore", "thread_id"):
         reach = tool.reach
         bar_d = min(max((tool.min_bore or 16.0) * 0.6, 6.0), 25.0)
-        z0 = max(zs)
+        z0 = min(zs) if bz < 0 else max(zs)
         zr = (reach if reach else 40.0)
-        g.prims.append(Prim("holder", [(z0 - 2, top), (zr, top), (zr, top + bar_d), (z0 - 2, top + bar_d)],
+        R = lambda v: v * hs                           # noqa: E731
+        g.prims.append(Prim("holder", [(z0 - 2 * bz, R(top)), (bz * zr, R(top)), (bz * zr, R(top + bar_d)),
+                                       (z0 - 2 * bz, R(top + bar_d))], "holder", closed=True, assumed=True))
+        g.prims.append(Prim("holder", [(bz * zr, R(top - 2)), (bz * (zr + 15), R(top - 2)),
+                                       (bz * (zr + 15), R(top + bar_d + 6)), (bz * zr, R(top + bar_d + 6))],
                             "holder", closed=True, assumed=True))
-        g.prims.append(Prim("holder", [(zr, top - 2), (zr + 15, top - 2), (zr + 15, top + bar_d + 6),
-                                       (zr, top + bar_d + 6)], "holder", closed=True, assumed=True))
-        g.prims.append(_dim((0.0, 0.0), (zr, 0.0), (0.0, -3.5), "reach",
+        g.prims.append(_dim((0.0, 0.0), (bz * zr, 0.0), (0.0, -3.5 * hs), "reach",
                             f"reach {_fmt(zr)}" + ("" if reach else " (assumed)"), assumed=not reach))
         if tool.min_bore:
-            g.prims.append(_dim((zr * 0.6, 0.0), (zr * 0.6, top + bar_d), (0.0, 0.0), "min_bore",
+            g.prims.append(_dim((bz * zr * 0.6, 0.0), (bz * zr * 0.6, R(top + bar_d)), (0.0, 0.0), "min_bore",
                                 f"fits Ø ≥ {_fmt(tool.min_bore)}"))
     else:
         zc = (min(zs) + max(zs)) / 2
-        g.prims.append(Prim("holder", [(zc - 4, top - 3), (zc + 9, top - 3), (zc + 9, top + 10), (zc - 4, top + 10)],
+        g.prims.append(Prim("holder", [(zc - 4 * bz, hs * (top - 3)), (zc + 9 * bz, hs * (top - 3)),
+                                       (zc + 9 * bz, hs * (top + 10)), (zc - 4 * bz, hs * (top + 10))],
                             "holder", closed=True, assumed=True))
     g.prims.append(Prim("dim", [], "nose_radius", label=f"r {_fmt(nr)}", label_at=_add(c, (0, -1), nr + 1.2)))
     return c, nr
@@ -243,24 +259,28 @@ def _blade(tool, g: ToolGeometry) -> Tuple[Pt, float]:
 
 
 def _face_blade(tool, g: ToolGeometry) -> Tuple[Pt, float]:
-    extra = tool.extra or {}
-    w = float(tool.width or 0.0) or 3.0
-    nr = min(max(float(tool.nose_radius or 0.0), 0.0), w / 2)
+    """Face-grooving blade drawn through the one reference conversion
+    (tools.face_blade, TE-2): the plan point is the origin."""
+    from ..tools.face_blade import FaceBlade
+    fb = FaceBlade.of(tool)
+    if fb.width <= 0:
+        fb.width = 3.0
+        g.notes.append("blade width assumed")
+    w = fb.width
     reach = float(tool.reach or 0.0) or 8.0
-    ci, co = (nr, nr), (nr, w - nr)
-    pts = [(reach, 0.0)] + _arc(ci, nr, 270, 180, 6) + _arc(co, nr, 180, 90, 6) + [(reach, w)]
-    g.prims.append(Prim("body", pts, "insert", closed=True))
-    g.prims.append(Prim("edge", [(0.0, nr), (0.0, w - nr)], "width"))
-    g.prims.append(Prim("holder", [(reach, -2), (reach + 15, -2), (reach + 15, w + 2), (reach, w + 2)],
-                        "holder", closed=True, assumed=True))
-    g.prims.append(_dim((0.0, 0.0), (0.0, w), (-2.5, 0.0), "width", f"width {_fmt(w)}"))
-    g.prims.append(_dim((0.0, w), (reach, w), (0.0, 2.5), "reach",
+    z0, r0 = fb.blade_at((0.0, 0.0))
+    g.prims.append(Prim("body", fb.outline(z0, r0, reach), "insert", closed=True))
+    g.prims.append(Prim("edge", [(z0, r0 + fb.r_inner), (z0, r0 + w - fb.r_outer)], "width"))
+    g.prims.append(Prim("holder", [(z0 + reach, r0 - 2), (z0 + reach + 15, r0 - 2), (z0 + reach + 15, r0 + w + 2),
+                                   (z0 + reach, r0 + w + 2)], "holder", closed=True, assumed=True))
+    g.prims.append(_dim((z0, r0), (z0, r0 + w), (-2.5, 0.0), "width", f"width {_fmt(w)}"))
+    g.prims.append(_dim((z0, r0 + w), (z0 + reach, r0 + w), (0.0, 2.5), "reach",
                         f"depth reach {_fmt(reach)}" + ("" if tool.reach else " (assumed)"),
                         assumed=not tool.reach))
-    ref = str(extra.get("face_ref", "inner"))
-    c = ci if ref != "outer" else co
-    g.markers.append(Marker("ref", (0.0, 0.0 if ref != "outer" else w), "face_ref", f"{ref} corner"))
-    return c, nr
+    g.prims.append(Prim("dim", [], "corner_radii",
+                        label=f"r {_fmt(fb.r_inner)} / {_fmt(fb.r_outer)}", label_at=(z0 - 1.5, r0 + w / 2)))
+    g.markers.append(Marker("ref", (z0, r0 + fb.ref_offset()), "face_ref", f"{fb.ref} reference"))
+    return (0.0, 0.0), fb.nr
 
 
 def _drill(tool, g: ToolGeometry) -> Tuple[Pt, float]:
@@ -286,6 +306,8 @@ def _drill(tool, g: ToolGeometry) -> Tuple[Pt, float]:
 
 def tool_geometry(tool) -> ToolGeometry:
     """Physical (z, r) drawing of ``tool`` as mounted (see module doc)."""
+    from ..tools.kinds import effective
+    tool = effective(tool)                # TE-4: draw only what applies to this kind
     g = ToolGeometry(q=int(tool.q()))
     kind = tool.kind
     if kind in ("groove_od", "groove_id", "part", "form"):
@@ -301,8 +323,8 @@ def tool_geometry(tool) -> ToolGeometry:
         c, nr = _blade(tool, g)
         mz, mr = False, False
     else:
-        c, nr = _turning(tool, g)
-        mz, mr = tool.hand == "left", tool.internal
+        c, nr = _turning(tool, g)           # mounted angles: no reflection (TE-1)
+        mz, mr = False, False
     _mirror(g, mz, mr)
     c = (c[0] * (-1 if mz else 1), c[1] * (-1 if mr else 1))
     _tip_marker(g, g.q, c, nr)

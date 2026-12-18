@@ -67,6 +67,8 @@ class MainWindow(QMainWindow):
         self._motion_idx = []          # plan.moves indices of motion moves (slider positions)
 
         self.tree = JobTree()
+
+        self.tree.settings = self.settings          # tool library snapshot choice (TE-5)
         self.tree.setMinimumWidth(260)
         self.tree.set_op_types(self.services.planner_types())
         self.view = SectionView()
