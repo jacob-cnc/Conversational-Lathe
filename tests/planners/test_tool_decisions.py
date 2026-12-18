@@ -73,18 +73,72 @@ def test_effective_tool_drops_other_kinds_fields():
                                                           cutter_for(ProjectTool("u", 2, nose_radius=0.8)).components]
 
 
-def test_mounted_angles_rh_lh_od_id():
-    """TE-1: LinuxCNC clockwise-from-Z+ angles for each pose."""
-    assert mounting.mount(95, 175, False, False) == (95.0, 175.0)
-    assert mounting.mount(95, 175, True, False) == (85.0, 5.0)
-    assert mounting.mount(95, 175, False, True) == (265.0, 185.0)
-    assert mounting.mount(95, 175, True, True) == (275.0, 355.0)
-    for pose in ((False, False), (True, False), (False, True), (True, True)):
-        assert mounting.unmount(*mounting.mount(93, 148, *pose), *pose) == (93.0, 148.0)
-    imported = ProjectTool("b", 1, kind="bore", front_angle=95, back_angle=175)   # Industry-style RH pose
-    assert "I265/J185" in mounting.check(imported)
-    assert mounting.check(ProjectTool("b", 1, kind="bore", front_angle=265, back_angle=185)) is None
-    assert mounting.check(ProjectTool("l", 1, hand="left", front_angle=85, back_angle=5)) is None
+# LinuxCNC 2.9.10 / 2.9.6 configs/sim/lathe.tbl Q1-4: one 60 deg wedge (local I95 J155)
+SIM_LATHE_TBL = """T1 P1 D0.100000 Z+0.100000 I+95.000000 J+155.000000 Q1 ;
+T2 P2 D0.100000 I+85.000000 J+25.000000 Q2 ;
+T3 P3 D0.100000 I+275.000000 J+335.000000 Q3 ;
+T4 P4 D0.100000 I+265.000000 J+205.000000 Q4 ;
+"""
+# Industry-CAM-Engine tool.tbl (b8b5381): local I95 J175 for both poses
+INDUSTRY_TBL = """T1 P1 X+0.000500 Z+0.000000 D0.031400 I95.0 J175.0 Q3 ;ice=2|type=boring_bar|insert=CCMT|desc=
+T4 P4 X+0.000000 Z+0.000000 D0.032000 I95.0 J175.0 Q2 ;ice=2|type=turning_rh|insert=CNMG|desc=
+"""
+
+
+def _trails_and_rises(t, f, b):
+    """Both edges run away from the controlled tip: opposite Z and X signs."""
+    tz, tr = t.tip_dir()
+    for a in (f, b):
+        dz, dr = mounting.edge_direction(a)
+        assert dz * tz < 0 and dr * tr < 0, (t.q(), a)
+
+
+def test_axis_fixtures_q1_to_q4():
+    """TE-1 regression: stock LinuxCNC Q1-4 tools, read as AXIS values."""
+    from convlathe.tools import tooltable
+    for e in tooltable.parse(SIM_LATHE_TBL).entries:
+        t = tooltable.to_project_tool(e, angle_convention="axis")
+        f, b, known = mounting.axis_angles(t)
+        assert known and (f, b) == (t.front_angle, t.back_angle)       # raw values kept
+        _trails_and_rises(t, f, b)
+        assert mounting.unmount(f, b, *mounting.pose(t)) == (95.0, 155.0)
+        assert mounting.check(t) is None
+
+
+def test_industry_local_to_axis_and_back():
+    """Codex table: Industry Q3 I95 J175 = AXIS I275 J355; Q2 = AXIS I85 J5."""
+    from convlathe.tools import tooltable
+    from convlathe.profiles import INDUSTRY_ZX
+    tab = tooltable.parse(INDUSTRY_TBL)
+    got = {}
+    for e in tab.entries:
+        t = tooltable.to_project_tool(e)
+        assert t.extra["angle_convention"] == "industry-local" and (t.front_angle, t.back_angle) == (95.0, 175.0)
+        f, b, known = mounting.axis_angles(t)
+        got[t.q()] = (f, b)
+        _trails_and_rises(t, f, b)
+        # writing back to an Industry table returns the raw local values
+        w = tooltable.entry_from_project_tool(t, INDUSTRY_ZX).words
+        assert (w["I"], w["J"]) == (95.0, 175.0)
+    assert got == {3: (275.0, 355.0), 2: (85.0, 5.0)}
+    for q, axis in {1: (95.0, 175.0), 2: (85.0, 5.0), 3: (275.0, 355.0), 4: (265.0, 185.0)}.items():
+        assert tuple(mounting.local_to_axis(a, q) for a in (95, 175)) == axis
+        assert tuple(mounting.axis_to_local(a, q) for a in axis) == (95.0, 175.0)
+    # an editor/catalog tool (AXIS) written to the Industry table converts to local
+    bar = ProjectTool("b", 1, kind="bore", front_angle=275, back_angle=355, extra={"angle_convention": "axis"})
+    w = tooltable.entry_from_project_tool(bar, INDUSTRY_ZX).words
+    assert (w["I"], w["J"]) == (95.0, 175.0)
+
+
+def test_unknown_convention_stays_provisional():
+    t = ProjectTool("b", 1, kind="bore", front_angle=95, back_angle=175)      # e.g. an older saved job
+    f, b, known = mounting.axis_angles(t)
+    assert not known and (f, b) == (95.0, 175.0)
+    assert "unknown" in mounting.check(t)
+    from convlathe.tools.edges import end_edge
+    assert "I/J" not in str(vars(end_edge(t)))
+    wrong = ProjectTool("b", 1, kind="bore", front_angle=85, back_angle=5, extra={"angle_convention": "axis"})
+    assert "RH OD" in mounting.check(wrong) and "I275/J355" in mounting.check(wrong)
 
 
 def test_library_precedence(tmp_path, monkeypatch):

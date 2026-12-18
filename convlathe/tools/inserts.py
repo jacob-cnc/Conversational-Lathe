@@ -288,12 +288,13 @@ def catalog_values(code: Optional[str], insert: Optional[str] = None,
         # catalog angles are the RH OD pose; store the mounted LinuxCNC values (TE-1)
         from .mounting import mount
         out["front_angle"], out["back_angle"] = mount(out["front_angle"], out["back_angle"], *pose)
+        out["angle_convention"] = "axis"
     return out
 
 
 def current_value(tool, key: str):
-    if key == "kappa":
-        return (tool.extra or {}).get("kappa")
+    if key in ("kappa", "angle_convention"):
+        return (tool.extra or {}).get(key)
     return getattr(tool, key, None)
 
 
@@ -324,8 +325,8 @@ def apply_values(tool, values: Dict[str, object], replace_edited: bool) -> List[
     for k, v in values.items():
         if k in keep:
             continue
-        if k == "kappa":
-            tool.extra["kappa"] = v
+        if k in ("kappa", "angle_convention"):
+            tool.extra[k] = v
         else:
             setattr(tool, k, v)
         written.append(k)

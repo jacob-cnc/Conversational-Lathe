@@ -217,8 +217,14 @@ def write(table: ToolTable, path: str) -> None:
         raise
 
 
-def to_project_tool(e: ToolEntry, machine_units: Units = Units.INCH) -> ProjectTool:
-    """Cutting geometry only; offsets (X/Z) and wear are never copied."""
+def to_project_tool(e: ToolEntry, machine_units: Units = Units.INCH,
+                    angle_convention: Optional[str] = None) -> ProjectTool:
+    """Cutting geometry only; offsets (X/Z) and wear are never copied.
+
+    I/J are kept exactly as in the table and tagged with their convention
+    (TE-1, ``tools.mounting``): Industry ``ice`` lines are Industry local; a
+    plain line takes ``angle_convention`` when the caller knows the source
+    (e.g. "axis" for a stock LinuxCNC table), else stays unknown."""
     kind, hand = INDUSTRY_TYPES.get(e.meta.get("type", ""), ("custom", "right"))
     k = machine_units.to_mm
     blade = float(e.meta.get("blade", 0) or 0)
@@ -228,15 +234,21 @@ def to_project_tool(e: ToolEntry, machine_units: Units = Units.INCH) -> ProjectT
         nose_radius=e.nose_radius * k, orientation=e.orientation,
         insert=e.insert, front_angle=e.words.get("I"), back_angle=e.words.get("J"),
         width=(blade * k) or None, source="controller",
+        extra=({"angle_convention": conv} if (conv := ("industry-local" if e.is_ice else angle_convention))
+               and ("I" in e.words or "J" in e.words) else {}),
     )
 
 
 def entry_from_project_tool(t: ProjectTool, profile, machine_units: Units = Units.INCH) -> ToolEntry:
-    """A new table line for a project tool: geometry only, zero offsets, ice metadata."""
+    """A new table line for a project tool: geometry only, zero offsets, ice
+    metadata. ``ice`` lines carry Industry local I/J (TE-1): angles in another
+    known convention are converted for a diagonal Q, otherwise written raw."""
     from ..post.linuxcnc import _tool_q
+    from .mounting import INDUSTRY, table_angles
     k = machine_units.to_mm
+    ti, tj = table_angles(t, INDUSTRY)
     words = {"P": float(t.number), "X": 0.0, "Z": 0.0, "D": 2 * t.nose_radius / k,
-             "I": float(t.front_angle or 0.0), "J": float(t.back_angle or 0.0),
+             "I": ti, "J": tj,
              "Q": float(_tool_q(t, profile))}
     meta = {"ice": "2", "offset": "unset", "xwear": "0.000000000", "zwear": "0.000000000",
             "type": _KIND_TO_INDUSTRY.get((t.kind, t.hand), "custom"),

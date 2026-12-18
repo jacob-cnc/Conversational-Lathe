@@ -119,8 +119,8 @@ def _mounted_direction(tool, shape: str) -> Optional[Tuple[float, float]]:
     away from the work. No global ``180 - J`` rule: the shared mounting
     helper gives the direction for every pose."""
     from . import mounting
-    f, b = getattr(tool, "front_angle", None), getattr(tool, "back_angle", None)
-    if f is None or b is None:
+    f, b, known = mounting.axis_angles(tool)          # TE-1: by the tool's angle convention
+    if f is None or b is None or not known:
         return None
     if mounting.check(tool) is not None:
         return None

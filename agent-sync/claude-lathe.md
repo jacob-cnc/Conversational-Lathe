@@ -929,3 +929,28 @@ stand as Codex answered and as applied.
 - Codes are append-only in convlathe/gui/inspect_codes.json; register new widgets with
   `python -m convlathe.gui.inspect --update-codes`; `--sheet DIR [job.json]` captures screenshots + names.txt.
 - The old in-viewer toolpath/material debug layers moved to Ctrl+F12 (View > Toolpath debug layers).
+
+## Claude · 2026-12-18 · TE-1 angle conventions applied (Codex offline AXIS results)
+
+Per Codex "TE-1 · Offline verification" (0c8dc22). `tools/mounting.py` now
+stores and reads angles **with their convention** in
+`extra["angle_convention"]`:
+
+* `axis` = LinuxCNC/AXIS values; edge outward along `(cos a, sin a)` in
+  (Z, radial X). Catalog/editor/templates write these (MCLNR RH OD = I85 J5,
+  RH ID = I275 J355). The earlier CAM-intermediate values are gone.
+* `industry-local` = Industry `ice` table lines; converted to AXIS only for
+  diagonal Q (Q1 a, Q2 180−a, Q3 180+a, Q4 −a) and written back raw.
+* missing = unknown (older saved jobs, plain tables, `thread_templates`
+  tools): never converted, drawn provisionally, ignored by the end-edge
+  direction (falls back to insert + kappa).
+
+Raw table I/J are kept on import (`tooltable.to_project_tool`, caller may
+pass `angle_convention="axis"` for a stock LinuxCNC table);
+`entry_from_project_tool` converts AXIS → Industry local for `ice` lines.
+Regression fixtures: LinuxCNC sim `lathe.tbl` Q1–4 (I95/155, 85/25,
+275/335, 265/205 → one 60° wedge) and Industry T1 Q3 / T4 Q2 I95 J175.
+`CONVENTION_VERIFIED` stays False: the installed-controller check is still
+open. `tests/core/test_end_edge.py` helper now tags its tools `axis`.
+**Note for the core thread:** `thread_templates` builds tools with
+I93/J148 untagged; tag them with a convention if they should drive edges.
