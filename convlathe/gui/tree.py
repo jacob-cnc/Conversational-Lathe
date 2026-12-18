@@ -1,4 +1,11 @@
-"""Operation tree: Job/setup, features, tools and operations in execution order."""
+"""Operation tree: Job/setup, features, tools and operations in execution order.
+
+Rev 5 T1: repopulating keeps group expansion, scroll position and the
+selection by ID. Narrower than ``layout.COMPACT_TREE`` the tree shows one
+column of one-line rows (number, short name, T and a status glyph); the kind
+and supplementary values move to the tooltip. State is text as well as
+colour: ``✖`` refused, ``▲`` warning, ``○`` not planned, ``⊘ off`` disabled.
+"""
 
 from __future__ import annotations
 
@@ -9,9 +16,11 @@ from PyQt5.QtGui import QBrush, QColor
 from PyQt5.QtWidgets import QAbstractItemView, QMenu, QTreeWidget, QTreeWidgetItem
 
 from . import quick, theme
+from .layout import COMPACT_TREE
 from .schema import OP_LABELS, OP_SCHEMAS, TOOL_KINDS, feature_label
 
 ROLE = Qt.UserRole
+STATE_GLYPH = {"refuse": "✖", "warning": "▲", "missing": "○"}
 
 # Feature entries for the Add menu: (label, stored kind). Side is set in the
 # feature form; a span then reads "Straight OD" or "Straight bore".
@@ -78,6 +87,34 @@ class JobTree(QTreeWidget):
         self.op_types = list(OP_SCHEMAS)
         self.registered = None    # registered planner types (None = unknown, assume all)
         self.op_state = {}     # op_id -> "ok" | "warning" | "refuse" | "missing"
+        self.compact = False
+        self._collapsed: set = set()      # group ids the operator folded
+
+    def set_compact(self, on: bool) -> None:
+        on = bool(on)
+        if on == self.compact:
+            return
+        self.compact = on
+        self.setColumnHidden(1, on)
+        self.setHeaderHidden(on)
+        if getattr(self, "job", None) is not None:
+            self.populate(self.job, keep=self.current())
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        self.set_compact(self.width() < COMPACT_TREE)
+        if not self.compact:
+            self.setColumnWidth(0, max(120, min(210, self.width() - 90)))
+
+    def _row(self, parent, name: str, info: str, compact_text: str = None):
+        """One row; compact mode folds ``info`` into the tooltip."""
+        if self.compact:
+            it = QTreeWidgetItem(parent, [compact_text or name, ""])
+            it.setToolTip(0, f"{name}\n{info}" if info else name)
+        else:
+            it = QTreeWidgetItem(parent, [name, info])
+            it.setToolTip(0, name)
+        return it
 
     def set_op_types(self, types) -> None:
         self.registered = set(types) if types else None
@@ -87,39 +124,53 @@ class JobTree(QTreeWidget):
     def populate(self, job, keep: Optional[tuple] = None) -> None:
         self.job = job
         self._suspend = True
+        # T1: remember what the operator folded and where they had scrolled
+        for i in range(self.topLevelItemCount()):
+            top = self.topLevelItem(i)
+            gid = top.data(0, ROLE)
+            if gid and gid[0] == "group":
+                (self._collapsed.discard if top.isExpanded() else self._collapsed.add)(gid[1])
+        scroll = self.verticalScrollBar().value()
         self.clear()
-        root_job = QTreeWidgetItem(self, [job.name or "Untitled", f"{job.units.value} · {job.machine}"])
+        root_job = self._row(self, job.name or "Untitled", f"{job.units.value} · {job.machine}")
         root_job.setData(0, ROLE, ("job", None))
-        g_feat = QTreeWidgetItem(self, ["Part features", str(len(job.features))])
+        g_feat = self._row(self, "Part features", str(len(job.features)), f"Part features ({len(job.features)})")
         g_feat.setData(0, ROLE, ("group", "features"))
         for f in job.features:
             lab = feature_label(f.kind, f.side)
-            it = QTreeWidgetItem(g_feat, [f.name or lab, f"{lab} · {f.side.upper()}"])
+            it = self._row(g_feat, f.name or lab, f"{lab} · {f.side.upper()}")
             it.setData(0, ROLE, ("feature", f.id))
         self._add_row(g_feat, "Add feature…", "features")
-        g_tool = QTreeWidgetItem(self, ["Tools", str(len(job.tools))])
+        g_tool = self._row(self, "Tools", str(len(job.tools)), f"Tools ({len(job.tools)})")
         g_tool.setData(0, ROLE, ("group", "tools"))
         for t in sorted(job.tools, key=lambda t: t.number):
-            it = QTreeWidgetItem(g_tool, [f"T{t.number}  {t.description or t.kind}",
-                                          f"{t.kind} · r{t.nose_radius:g}"])
+            it = self._row(g_tool, f"T{t.number}  {t.description or t.kind}", f"{t.kind} · r{t.nose_radius:g}")
             it.setData(0, ROLE, ("tool", t.id))
         self._add_row(g_tool, "Add tool…", "tools")
-        g_ops = QTreeWidgetItem(self, ["Operations", str(len(job.operations))])
+        g_ops = self._row(self, "Operations", str(len(job.operations)), f"Operations ({len(job.operations)})")
         g_ops.setData(0, ROLE, ("group", "ops"))
         for n, o in enumerate(job.operations, 1):
             t = job.tool(o.tool_id)
-            info = quick.op_label(o) + " · " + (f"T{t.number}" if t else "no tool") + ("" if o.enabled else " · off")
-            it = QTreeWidgetItem(g_ops, [f"{n}. {o.name or quick.op_label(o)}", info])
-            it.setData(0, ROLE, ("op", o.id))
             st = self.op_state.get(o.id)
+            glyph = "⊘ off" if not o.enabled else STATE_GLYPH.get(st, "")
+            tno = f"T{t.number}" if t else "no T"
+            info = quick.op_label(o) + " · " + (f"T{t.number}" if t else "no tool") + ("" if o.enabled else " · off")
+            name = f"{n}. {o.name or quick.op_label(o)}"
+            it = self._row(g_ops, name, info + (f" · {glyph}" if glyph and o.enabled else ""),
+                           f"{name}  {tno}" + (f"  {glyph}" if glyph else ""))
+            it.setData(0, ROLE, ("op", o.id))
             t_ = theme.current()
             col = (t_.faint if not o.enabled else t_.error if st == "refuse" else
                    t_.warn if st == "warning" else t_.muted if st == "missing" else None)
             if col:
                 it.setForeground(0, QBrush(QColor(col)))
         self._add_row(g_ops, "Add operation…", "ops")
-        self.expandAll()
+        for i in range(self.topLevelItemCount()):
+            top = self.topLevelItem(i)
+            gid = top.data(0, ROLE)
+            top.setExpanded(not (gid and gid[0] == "group" and gid[1] in self._collapsed))
         self._suspend = False
+        self.verticalScrollBar().setValue(scroll)
         if keep:
             self.select_item(*keep)
 

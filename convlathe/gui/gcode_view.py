@@ -105,7 +105,7 @@ class GCodeView(QPlainTextEdit):
         super().__init__(parent)
         self.setReadOnly(True)
         self.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.setFont(theme.mono_font(9.5))
+        self.setFont(theme.mono_font())
         self.highlighter = GCodeHighlighter(self.document())
         self.gutter = _Gutter(self)
         self.play_lines: List[int] = []           # 1-based lines of the current move
