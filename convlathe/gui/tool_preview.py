@@ -173,11 +173,13 @@ def _turning(tool, g: ToolGeometry) -> Tuple[Pt, float]:
     # usable end edge from the shared edge model
     em = _edges.end_edge(tool)
     if shape != "R":
-        t2 = corner[-1]
-        g.prims.append(Prim("usable", [t2, _add(t2, u2, min(em.usable, L))], "usable_edge",
+        # the same physical segment the material model sweeps (UX-B3):
+        # from the nose tangent point along the resolved edge direction
+        a, b = _add(c, em.tangent), _add(c, em.end)
+        g.prims.append(Prim("usable", [a, b], "usable_edge",
                             assumed=em.assumed, label=f"usable {_fmt(em.usable)}"
                             + (" (assumed)" if em.assumed else ""),
-                            label_at=_add(t2, u2, min(em.usable, L) / 2)))
+                            label_at=((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)))
     # angle arcs measured from the feed direction (-Z)
     # angle arcs: LinuxCNC measures clockwise from a line parallel to Z+
     ra = min(L * 0.55, 7.0)

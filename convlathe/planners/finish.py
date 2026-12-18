@@ -427,7 +427,32 @@ def _drop_short(pts, min_len, sg):
                 del pts[k]
                 continue
         k += 1
+    # a short segment between two longer ones at a convex corner: extend the
+    # neighbours to their intersection, which lies on the air side
+    k = 1
+    while k + 2 < len(pts):
+        a, b, c, d = pts[k - 1], pts[k], pts[k + 1], pts[k + 2]
+        if math.hypot(c[0] - b[0], c[1] - b[1]) < min_len:
+            x = _line_x(a, b, c, d)
+            if x is not None and math.hypot(x[0] - b[0], x[1] - b[1]) < min_len:
+                dz = c[0] - b[0]
+                mid = b[1] + (x[0] - b[0]) / dz * (c[1] - b[1]) if abs(dz) > 1e-9 else None
+                if mid is not None and sg * (x[1] - mid) >= -1e-9:
+                    pts[k:k + 2] = [x]
+                    continue
+        k += 1
     return pts
+
+
+def _line_x(a, b, c, d):
+    """Intersection of line a-b with line c-d, or None when parallel."""
+    r = (b[0] - a[0], b[1] - a[1])
+    q = (d[0] - c[0], d[1] - c[1])
+    den = r[0] * q[1] - r[1] * q[0]
+    if abs(den) < 1e-12:
+        return None
+    t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den
+    return (a[0] + t * r[0], a[1] + t * r[1])
 
 
 def _merge_runs(runs):

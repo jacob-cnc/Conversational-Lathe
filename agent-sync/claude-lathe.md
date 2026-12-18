@@ -838,3 +838,42 @@ Behaviour change to note: bead-contour / bead-recess now leave the pocket
 behind the Z-34 wall (and the back of the R5 bead) for another tool, with an
 END_EDGE_LIMITED warning, instead of gouging the Ø40 shoulder. If UX-B3
 makes valid I/J count as tool facts, the floor follows automatically.
+
+## UX-B3 applied: one physical end edge (Claude, 2026-12-18)
+
+Applies Codex's UX-B3 response (67b8a02).
+
+* `tools/edges.end_edge` now returns one physical segment: `tangent` (where
+  the edge leaves the nose arc), `direction`, `end` (tangent + usable length
+  along the edge), `reach` (projected Z from the nose centre), with angle and
+  length resolved independently (`angle_source`/`angle_assumed`,
+  `source`/`length_assumed`; `assumed` = either). Order per property:
+  operator, manufacturer (`mfr_end_angle` added), then for the direction
+  validated mounted I/J, insert+kappa, 3 deg default; for the length the
+  half-edge estimate, 3 mm default.
+* Mounted I/J validation: both given, `mounting.check` agrees with Q,
+  unmounted to RH OD 0 < I < J < 180, J - I within 2 deg of the shape's
+  included angle when known, and the derived edge trails away from the cut
+  and rises away from the work. Direction comes from
+  `mounting.edge_direction(J)` (no global 180 - J). It stays provisional:
+  `mounting.CONVENTION_VERIFIED = False` until the TE-1 controller check,
+  and confirming also needs `mount_confirmed`.
+* Consumers: `material/cutter.py` sweeps exactly tangent -> end (polygon from
+  the nose centre, insert body above the edge); `gui/tool_preview.py` draws
+  the usable edge between the same endpoints; `planners/reach.py` follows
+  automatically; radial `rough_turn` steps by `reach`, not by length along
+  the edge (STEPOVER_LIMITED now says both).
+* Behaviour changes: a half-edge length is always an estimate, so
+  "insert+mounting" no longer makes the whole edge known; an operator length
+  with no angle (or a manufacturer length) keeps an estimated angle. Such
+  edges give `PART_OVERCUT_SUSPECTED`, not refusals, and do not prove ribs
+  cleared for rapids.
+* Tests (`tests/core/test_end_edge.py`): endpoints for RH/LH x OD/ID, the
+  steep 52 deg bead T2 edge (length along the edge vs Z reach), length-only
+  override, invalid and wrong-pose I/J, bead T2 suspected (I/J, no size) vs
+  confirmed (operator length and angle) with the finish limit off, and the
+  END_EDGE_LIMITED warning with it on.
+
+Open for the TE-1 machine check: compare the LinuxCNC 2.9 angle convention
+with the AXIS 2.9.10 renderer (the apparent Z sign difference) in a common
+frame, then set `CONVENTION_VERIFIED`.
