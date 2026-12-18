@@ -15,7 +15,7 @@ from typing import List, Optional
 
 from .. import __version__
 from ..model.document import Job, ProjectTool
-from ..units import Kind, Units, diametral_keys, from_internal
+from ..units import Kind, Units, diametral_keys, from_internal, layers_along_x
 
 # UX9: X depths and allowances read as ΔØ / Ø, as on the entry forms.
 _CUT_LABELS = (("doc", "DOC"), ("min_doc", "min DOC"), ("leave_radial", "X allow"), ("leave", "X allow"),
@@ -26,7 +26,7 @@ _CUT_LABELS = (("doc", "DOC"), ("min_doc", "min DOC"), ("leave_radial", "X allow
 def _cut_summary(job: Job, op, u: Units) -> str:
     feats = [job.feature(i) for i in op.feature_ids]
     side = feats[0].side if feats and feats[0] is not None else ""
-    dd = diametral_keys(op.type, side)
+    dd = diametral_keys(op.type, side, op.params)
     out = []
     for key, label in _CUT_LABELS:
         v = op.params.get(key)
@@ -34,6 +34,8 @@ def _cut_summary(job: Job, op, u: Units) -> str:
             continue
         if op.type == "rough_contour" and key in ("doc", "leave"):
             out.append(f"{label} {_n(v, u)} (normal)")
+        elif key in ("doc", "min_doc") and layers_along_x(op.type, op.params):
+            out.append(f"{'Z step' if key == 'doc' else 'min Z step'} {_n(v, u)} (axial)")
         elif key in dd:
             out.append(f"{label} {_n(v, u, Kind.DIAMETRAL_DEPTH)} {'ΔØ' if 'allow' not in label else 'Ø'}")
         else:

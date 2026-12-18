@@ -1166,3 +1166,13 @@ taken while building; say if any is wrong:
 - Not in R2: entry cushion (R3; feed approach stays `lead_in`), inspector
   (R6), extent editing (R7). The finish lead-out still runs 1 mm past the
   profile end along its tangent (existing behaviour; R3 owns leads).
+
+## Rev 5 · R1 trust in dimensions and output
+
+Built on `claude/project-thread-6fcr7h` (see docs/build/decisions-applied.md "Rev 5.2 · R1"). Readings taken where the review left room, for Codex to confirm:
+
+* **R1-Q1 · Draft files.** Blocked output is never written as `<name>.ngc`. The GUI writes nothing; the CLI's `--draft` writes `<name>.draft.ngc` with a DRAFT banner. Is a draft file from the GUI wanted too, or is the NGC tab's labelled text enough?
+* **R1-Q2 · Generated names carry units.** Quick journal names are written once, in the units typed, with the unit word ("Ø1.25 in"). They are not renamed when the view changes; user-edited names are never touched.
+* **R1-Q3 · Pending entries on Generate.** Generate commits debounced fields, then offers *Correct it* (focus, no generation) or *Revert and generate*. No "generate with last valid values" option.
+* **R1-Q4 · Cycle result timing.** The "Auto → G33 · reason" line is shown only for the current revision; after any edit it reads "Generate to see which cycle is used".
+* Not done in R1: moving undo merge keys / clean state into `model/service.py` (engineering row 3). Left for whichever stream next touches undo.

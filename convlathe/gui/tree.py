@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import QAbstractItemView, QMenu, QTreeWidget, QTreeWidgetIt
 
 from . import quick, theme
 from .layout import COMPACT_TREE
+from ..units import Kind, Units, display
 from .schema import OP_LABELS, OP_SCHEMAS, TOOL_KINDS, feature_label
 
 ROLE = Qt.UserRole
@@ -121,6 +122,11 @@ class JobTree(QTreeWidget):
         self.op_types = sorted(set(OP_SCHEMAS) | set(types), key=lambda t: list(OP_SCHEMAS).index(t)
                                if t in OP_SCHEMAS else 99)
 
+    units = Units.MM          # view units (R1: shared formatter for details)
+
+    def set_units(self, units: Units) -> None:
+        self.units = units        # the window repopulates with its selection
+
     def populate(self, job, keep: Optional[tuple] = None) -> None:
         self.job = job
         self._suspend = True
@@ -132,7 +138,7 @@ class JobTree(QTreeWidget):
                 (self._collapsed.discard if top.isExpanded() else self._collapsed.add)(gid[1])
         scroll = self.verticalScrollBar().value()
         self.clear()
-        root_job = self._row(self, job.name or "Untitled", f"{job.units.value} · {job.machine}")
+        root_job = self._row(self, job.name or "Untitled", f"Program {job.units.value} · {job.machine}")
         root_job.setData(0, ROLE, ("job", None))
         g_feat = self._row(self, "Part features", str(len(job.features)), f"Part features ({len(job.features)})")
         g_feat.setData(0, ROLE, ("group", "features"))
@@ -144,7 +150,7 @@ class JobTree(QTreeWidget):
         g_tool = self._row(self, "Tools", str(len(job.tools)), f"Tools ({len(job.tools)})")
         g_tool.setData(0, ROLE, ("group", "tools"))
         for t in sorted(job.tools, key=lambda t: t.number):
-            it = self._row(g_tool, f"T{t.number}  {t.description or t.kind}", f"{t.kind} · r{t.nose_radius:g}")
+            it = self._row(g_tool, f"T{t.number}  {t.description or t.kind}", f"{t.kind} · r {display(t.nose_radius, Kind.RADIUS, self.units)}")
             it.setData(0, ROLE, ("tool", t.id))
         self._add_row(g_tool, "Add tool…", "tools")
         g_ops = self._row(self, "Operations", str(len(job.operations)), f"Operations ({len(job.operations)})")
