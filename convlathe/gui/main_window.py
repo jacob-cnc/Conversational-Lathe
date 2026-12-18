@@ -94,6 +94,7 @@ class MainWindow(QMainWindow):
         self.view = SectionView()
         self.form = ContextForm(self.doc)
         self.form.plan_source = lambda: self.result.plan if getattr(self, "result", None) else None
+        self.form.profile_source = self._profile
         self.quick = QuickEntry()
         self.findings = FindingsPanel()
         self.touch = TouchTracker()          # UX21: quiet until edited or generated
@@ -314,6 +315,20 @@ class MainWindow(QMainWindow):
             a.toggled.connect(lambda v, k=key: self.view.set_layer(k, v))
             lm.addAction(a)
             self.layer_actions[key] = a
+        # rev 5.2 §F 4: Target / Stock at cursor / Overlay for thread sections
+        from .thread_layer import MODE_LABELS, MODES
+        tm = vm.addMenu("&Thread display")
+        tg = QActionGroup(self)
+        self.thread_mode_actions = {}
+        for m in MODES:
+            a = QAction(MODE_LABELS[m], self, checkable=True)
+            tg.addAction(a)
+            tm.addAction(a)
+            a.triggered.connect(lambda _on=False, m=m: self.view.set_thread_mode(m))
+            self.thread_mode_actions[m] = a
+        self.view.thread_mode_changed.connect(self._thread_mode_changed)
+        self.view.set_thread_mode(str(self.settings.value("thread_display", "target")))
+        self.thread_mode_actions[self.view.threads.mode].setChecked(True)
         lay_m = vm.addMenu("La&yout")
         self.reset_layout_action = self._act("&Reset layout", self.reset_layout, None, lay_m)
         self.reset_layout_action.setToolTip("Fit the panels to this screen (rev 5 space budget)")
@@ -1047,6 +1062,7 @@ class MainWindow(QMainWindow):
         self.result, self.result_rev = res, job.revision
         self.form.set_cycle_results({o.op_id: o.stats["cycle_result"] for o in getattr(res.plan, "ops", [])
                                      if "cycle_result" in (getattr(o, "stats", None) or {})})
+        self.form.plan_updated()                  # R9: thread form entry check follows the plan
         self.view.set_data(job, res.plan, None)
         self._show_section_for(self.sel[1] if self.sel[0] == "op" else None)
         self._show_findings(res)
@@ -1367,6 +1383,12 @@ class MainWindow(QMainWindow):
         self.readout_row.section_label.setText(f"section {dz:g} mm")
         self.view.update_stock(refined=(zones, win, dz, (key[3], key[4], key[5])),
                                refine_note=f"section {dz:g} mm")
+
+    def _thread_mode_changed(self, mode: str) -> None:
+        a = self.thread_mode_actions.get(mode)
+        if a is not None:
+            a.setChecked(True)
+        self.settings.setValue("thread_display", mode)
 
     def _set_play_speed(self, percent: int) -> None:
         if getattr(self, "_player", None) is not None:

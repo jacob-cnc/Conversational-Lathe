@@ -28,7 +28,8 @@ from ..threads.g76 import g76_motion
 from ..threads.pd_target import tip_diameter, tool_flank_angle
 from ..threads.resolve import resolve_thread, thread_dims
 from ..threads import thread_data as td
-from ..threads.sync import check_starts, check_sync, path_k, start_offsets, start_phases
+from ..threads.sync import (check_starts, check_sync, default_approach, path_k, start_offsets,
+                             start_phases)
 from ..units import MM_PER_IN
 from ..validation.findings import Finding, Severity
 from .base import PlanContext, Planner, register
@@ -97,10 +98,11 @@ class ThreadPlanner(Planner):
         clear = float(p.get("clear_radial", prof.defaults.get("clear_radial_mm", 1.0)))
 
         sync = check_sync(lead, rpm, prof, dr_dz)
-        approach = float(p.get("approach", max(3 * lead, 1.5 * sync.accel_distance, 2.0)))
+        approach = float(p["approach"]) if p.get("approach") is not None else default_approach(lead, sync.accel_distance)
         res.spindle = {"rpm": rpm, "dir": "cw", "css": None}
         res.stats.update(lead=lead, pitch=t["pitch"], starts=t["starts"], depth=t["depth"],
                          source=t["source"], max_rpm=sync.max_rpm, approach=approach,
+                         accel_distance=sync.accel_distance,
                          phases=start_phases(t["starts"]))
         if sync.limiting_axis:
             axis = sync.limiting_axis.upper()
