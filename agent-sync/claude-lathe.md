@@ -954,3 +954,9 @@ Regression fixtures: LinuxCNC sim `lathe.tbl` Q1–4 (I95/155, 85/25,
 open. `tests/core/test_end_edge.py` helper now tags its tools `axis`.
 **Note for the core thread:** `thread_templates` builds tools with
 I93/J148 untagged; tag them with a convention if they should drive edges.
+
+## 2026-12-18 Single-step preview playback (Jacob request)
+- Readout row: ⏮ / ⏭ buttons either side of Play step one motion move and pause playback;
+  the first step forward from the full-path view shows move 1. No bare-key shortcuts (they
+  would steal typing in number fields). F12 codes appended (P9 step_back, P10 step_fwd); existing codes unchanged.
+- Read Codex notes 0c8dc22 / 3b0c38e: PR 29/31 accepted; feed-proportional playback noted as a future option.

@@ -157,6 +157,8 @@ class MainWindow(QMainWindow):
         self.readout_row = ReadoutRow()
         self.play_btn = self.readout_row.play_btn
         self.slider = self.readout_row.slider
+        self.step_back_btn = self.readout_row.step_back
+        self.step_fwd_btn = self.readout_row.step_fwd
         self.play_label = self.readout_row.play_label
         self.speed_slider = self.readout_row.speed
         try:
@@ -323,6 +325,8 @@ class MainWindow(QMainWindow):
         self.ngc.line_moves.connect(self._ngc_line)
         self.slider.valueChanged.connect(self._slider)
         self.play_btn.toggled.connect(lambda on: self._play_timer.start() if on else self._play_timer.stop())
+        self.step_back_btn.clicked.connect(lambda: self.step_move(-1))
+        self.step_fwd_btn.clicked.connect(lambda: self.step_move(1))
 
     # ---- selection ----------------------------------------------------------
     def select(self, kind: str, ident, from_view: bool = False) -> None:
@@ -841,6 +845,8 @@ class MainWindow(QMainWindow):
         self._motion_idx = [i for i, m in enumerate(moves) if m.is_motion()]
         self.slider.blockSignals(True)
         self.slider.setEnabled(bool(self._motion_idx))
+        self.step_back_btn.setEnabled(bool(self._motion_idx))
+        self.step_fwd_btn.setEnabled(bool(self._motion_idx))
         self.slider.setRange(0, max(0, len(self._motion_idx) - 1))
         self.slider.setValue(0)
         self.slider.blockSignals(False)
@@ -874,6 +880,18 @@ class MainWindow(QMainWindow):
             self.play_btn.setChecked(False)
             return
         self.slider.setValue(self.slider.value() + 1)
+
+    def step_move(self, delta: int) -> None:
+        """Single step: pause playback and move one motion move back or forward.
+        The first step forward from the full-path view shows move 1."""
+        if not self._motion_idx:
+            return
+        self.play_btn.setChecked(False)
+        if self.view.playback_index is None:
+            self._slider(self.slider.value())      # start at the current position
+            return
+        pos = min(max(self.slider.value() + delta, 0), self.slider.maximum())
+        self.slider.setValue(pos)
 
     def _ngc_line(self, move_ids) -> None:
         if not self.result or not self._motion_idx:
