@@ -116,7 +116,7 @@ def test_step_note_names_meaning_and_edge_limit():
 
 def _rough_selected(w):
     w.quick_turn(28.0, 0.0, -40.0, 32.0, "od")
-    rough = next(o for o in w.doc.job.operations if o.type == "rough_turn")
+    rough = next(o for o in w.doc.job.operations if o.type == "profile")     # R6: one OD Profile
     w.select("op", rough.id)
     return rough
 
@@ -139,7 +139,7 @@ def test_pending_entry_visible_and_generate_resolves(window, monkeypatch):
     monkeypatch.setattr(w, "_ask_pending", lambda items: "revert")
     res = w.generate(want_post=True)
     assert res is not None and w.form.pending_items() == []
-    assert rough.params["doc"] == w.doc.job.operation(rough.id).params["doc"]
+    assert rough.params["rough"]["doc"] == w.doc.job.operation(rough.id).params["rough"]["doc"]
 
 
 def test_committed_edit_marks_review_and_ngc_previous(window):

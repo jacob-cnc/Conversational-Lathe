@@ -36,7 +36,7 @@ def window(tmp_path, monkeypatch):
 def test_window_edit_undo_save_open(window, tmp_path):
     w = window
     w.quick_turn(28.0, 0.0, -40.0, 32.0, "od")
-    assert len(w.doc.job.operations) == 2 and w.doc.dirty
+    assert [o.type for o in w.doc.job.operations] == ["profile"] and w.doc.dirty   # rev 5 §3 A: one toolpath
     w.generate(want_post=True)          # must not raise whatever services exist
     w.doc.undo()
     assert not w.doc.job.operations
@@ -44,7 +44,7 @@ def test_window_edit_undo_save_open(window, tmp_path):
     p = tmp_path / "job.json"
     w.doc.save(p)
     assert not w.doc.dirty
-    assert w.open_path(p) and len(w.doc.job.operations) == 2
+    assert w.open_path(p) and len(w.doc.job.operations) == 1
     for kind, ident in (("op", w.doc.job.operations[0].id), ("tool", w.doc.job.tools[0].id),
                         ("feature", w.doc.job.features[0].id), ("job", None)):
         w.select(kind, ident, from_view=True)
@@ -61,7 +61,7 @@ def test_form_edit_converts_display_units(window):
     field = w.form.widget().findChild(QLineEdit, "f:doc")
     field.setText("0.05")                 # inches of DOC as ΔØ (UX9) = 0.025 in radial
     field.editingFinished.emit()
-    assert abs(w.doc.job.operation(op.id).params["doc"] - 0.635) < 1e-9
+    assert abs(w.doc.job.operation(op.id).params["rough"]["doc"] - 0.635) < 1e-9
 
 
 def test_generate_posts_and_syncs_lines(window):

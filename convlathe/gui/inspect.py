@@ -454,8 +454,9 @@ def capture_sheet(win, outdir: str, settle=None) -> list:
 _EXAMPLES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                              "examples")
 EXAMPLE = os.path.join(_EXAMPLES_DIR, "bead-contour.json")
-# R9: the thread form and thread display only appear for a thread job
-EXAMPLES = (EXAMPLE, os.path.join(_EXAMPLES_DIR, "two-start.json"))
+# R9: the thread form and thread display only appear for a thread job;
+# R6: the OD Profile example names the profile inspector's controls
+EXAMPLES = (EXAMPLE, os.path.join(_EXAMPLES_DIR, "two-start.json"), os.path.join(_EXAMPLES_DIR, "profile-od.json"))
 
 
 def _window(settings_path: str):
