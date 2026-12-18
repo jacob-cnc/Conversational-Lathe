@@ -24,7 +24,7 @@ COMMON = frozenset({"id", "number", "kind", "description", "nose_radius", "orien
 OPTIONAL_ATTRS = frozenset({"front_angle", "back_angle", "width", "diameter", "point_angle", "reach",
                             "min_bore", "lateral", "profile"})
 OPTIONAL_EXTRA = frozenset({"kappa", "usable_edge", "end_edge", "mfr_usable_edge", "end_angle",
-                            "mount_confirmed", "ref_corner", "groove_depth", "face_ref", "corner_radii",
+                            "mount_confirmed", "ref_corner", "groove_depth", "face_ref", "nose_radius_outer",
                             "face_d_min", "face_d_max", "first_cut_d"})
 
 _TURN = {"front_angle", "back_angle", "kappa", "usable_edge", "end_edge", "mfr_usable_edge",
@@ -37,7 +37,7 @@ APPLICABLE: Dict[str, FrozenSet[str]] = {
     "bore": frozenset(_TURN | _INTERNAL),
     "groove_od": frozenset(_BLADE),
     "groove_id": frozenset(_BLADE | _INTERNAL),
-    "groove_face": frozenset({"width", "reach", "lateral", "face_ref", "corner_radii", "face_d_min",
+    "groove_face": frozenset({"width", "reach", "lateral", "face_ref", "nose_radius_outer", "face_d_min",
                               "face_d_max", "first_cut_d"}),
     "part": frozenset(_BLADE),
     "drill": frozenset({"diameter", "point_angle", "reach"}),

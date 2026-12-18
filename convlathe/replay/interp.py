@@ -72,8 +72,8 @@ def _nose(prog, tool, comp, seg_dir):
         q = getattr(tool, "orientation", None)
         if q in (0, 9):
             return prog
-        dz, dr = tool.tip_dir()
-        return (prog[0] - dz * nr, prog[1] - dr * nr)
+        dz, dr = tool.tip_offset() if hasattr(tool, "tip_offset") else (0.0, 0.0)
+        return (prog[0] - dz, prog[1] - dr)
     if seg_dir is None:
         return None
     tz, tr = seg_dir

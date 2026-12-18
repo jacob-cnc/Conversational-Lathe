@@ -48,9 +48,9 @@ def suggest_q(kind: str, hand: Optional[str] = None, blade_ref: Optional[str] = 
         ext, inn = _BLADE_Q.get(blade_ref or "back", _BLADE_Q["back"])
         return inn if internal else ext
     if kind == "groove_face":
-        # touched-off reference of a face-grooving blade (TE-2): inner (-X,
-        # default) Q2, outer (+X) Q3, center (position reference) Q7
-        return {"outer": 3, "center": 7}.get(blade_ref or "", 2)
+        # face-grooving reference (TE-2): inner edge Q2 (default), outer edge
+        # Q3, middle of the width Q7; only suggestions, Q stays editable
+        return {"outer": 3, "center": 7}.get(blade_ref or "inner", 2)
     if kind == "drill":
         return 7
     if kind in ("custom",):
@@ -97,7 +97,7 @@ def q_choices(kind: str, hand: Optional[str] = None,
     Common choices come first in the picker; advanced holds every other
     supported orientation. RH/LH OD suggest Q2/Q1, boring Q3/Q4; blade
     references back/front/center suggest Q2/Q1/Q6 externally and Q3/Q4/Q8
-    internally; drills Q7; face grooving by touched-off reference (inner Q2,
+    internally; drills Q7; face grooving by reference (inner Q2,
     outer Q3, center Q7). The suggestion is always first in ``common``.
     """
     sug = suggest_q(kind, hand, blade_ref)
