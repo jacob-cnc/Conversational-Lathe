@@ -129,3 +129,18 @@ def test_window_theme_switch(window):
     assert theme.current().name == "light"
     w.set_theme("dark")
     assert theme.current().name == "dark"
+
+
+def test_playback_speed_default_quarter_and_range(window, tmp_path):
+    from convlathe.gui.workspace import PLAY_BASE_MS, play_interval_ms
+    w, _ = window
+    # default 25 % of the original rate (one move per PLAY_BASE_MS)
+    assert w.speed_slider.value() == 25
+    assert w._play_timer.interval() == 4 * PLAY_BASE_MS
+    assert (w.speed_slider.minimum(), w.speed_slider.maximum()) == (1, 200)
+    w.speed_slider.setValue(200)
+    assert w._play_timer.interval() == PLAY_BASE_MS // 2
+    w.speed_slider.setValue(1)
+    assert w._play_timer.interval() == 100 * PLAY_BASE_MS
+    assert w.settings.value("playback_speed") in (1, "1")
+    assert play_interval_ms(100) == PLAY_BASE_MS

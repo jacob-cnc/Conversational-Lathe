@@ -20,7 +20,8 @@ from ..api import quick_journal
 from . import api, quick, theme
 from .document import Document
 from .refine import INSPECT_DZ, INSPECT_MAX_WINDOW, SETUP, Refiner, auto_spacing, snap_window
-from .workspace import EmptyCard, ReadoutRow, StepStrip, Toast, attach_overlay, is_empty, step_status
+from .workspace import (PLAY_SPEED_DEFAULT, PLAY_SPEED_MAX, PLAY_SPEED_MIN, EmptyCard, ReadoutRow, StepStrip,
+                        Toast, attach_overlay, is_empty, play_interval_ms, step_status)
 from .forms import ContextForm
 from .panels import FindingsPanel, NgcPanel, QuickEntry, TouchTracker
 from .review_panel import ReviewPanel
@@ -103,7 +104,7 @@ class MainWindow(QMainWindow):
         self._recovery_timer.timeout.connect(self.doc.write_recovery)
         self._recovery_timer.start()
         self._play_timer = QTimer(self)
-        self._play_timer.setInterval(60)
+        self._play_timer.setInterval(play_interval_ms(self.speed_slider.value()))
         self._play_timer.timeout.connect(self._play_step)
 
         # UX7: finer sections of the visible window are computed off the GUI thread
@@ -155,6 +156,13 @@ class MainWindow(QMainWindow):
         self.play_btn = self.readout_row.play_btn
         self.slider = self.readout_row.slider
         self.play_label = self.readout_row.play_label
+        self.speed_slider = self.readout_row.speed
+        try:
+            sp = int(self.settings.value("playback_speed", PLAY_SPEED_DEFAULT))
+        except (TypeError, ValueError):
+            sp = PLAY_SPEED_DEFAULT
+        self.speed_slider.setValue(min(max(sp, PLAY_SPEED_MIN), PLAY_SPEED_MAX))
+        self.speed_slider.valueChanged.connect(self._set_play_speed)
         cl.addWidget(self.readout_row)
 
         self.vsplit = QSplitter(Qt.Vertical)
@@ -852,6 +860,11 @@ class MainWindow(QMainWindow):
                                 f"{m.kind.value}/{m.purpose.value}  {loc}")
         if m.op_id:
             self._show_section_for(m.op_id)
+
+    def _set_play_speed(self, percent: int) -> None:
+        if hasattr(self, "_play_timer"):
+            self._play_timer.setInterval(play_interval_ms(percent))
+        self.settings.setValue("playback_speed", int(percent))
 
     def _play_step(self) -> None:
         if self.slider.value() >= self.slider.maximum():

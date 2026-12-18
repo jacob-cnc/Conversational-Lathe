@@ -199,6 +199,18 @@ class Toast(QFrame):
         self._timer.start(ms)
 
 
+# Playback speed (Jacob 2026-12-18): 100 % is the original rate of one move
+# per PLAY_BASE_MS; the default is 25 % of it, adjustable from 1 % to 200 %.
+PLAY_BASE_MS = 60
+PLAY_SPEED_MIN, PLAY_SPEED_MAX, PLAY_SPEED_DEFAULT = 1, 200, 25
+
+
+def play_interval_ms(percent: int) -> int:
+    """Timer interval per move for a playback speed in percent."""
+    p = min(max(int(percent), PLAY_SPEED_MIN), PLAY_SPEED_MAX)
+    return max(1, int(round(PLAY_BASE_MS * 100.0 / p)))
+
+
 class ReadoutRow(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -221,7 +233,19 @@ class ReadoutRow(QWidget):
         self.readout.setFont(theme.mono_font(9.5))
         self.readout.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.readout.setMinimumWidth(self.readout.fontMetrics().horizontalAdvance("Z -0000.0000   Ø 0000.0000 mm") + 8)
+        # playback speed, percent of the base rate (PLAY_BASE_MS per move)
+        self.speed = QSlider(Qt.Horizontal)
+        self.speed.setRange(PLAY_SPEED_MIN, PLAY_SPEED_MAX)
+        self.speed.setValue(PLAY_SPEED_DEFAULT)
+        self.speed.setFixedWidth(90)
+        self.speed.setToolTip("Playback speed (1–200 %)")
+        self.speed_label = QLabel(f"{PLAY_SPEED_DEFAULT} %")
+        self.speed_label.setProperty("role", "muted")
+        self.speed_label.setMinimumWidth(self.speed_label.fontMetrics().horizontalAdvance("200 %") + 6)
+        self.speed.valueChanged.connect(lambda v: self.speed_label.setText(f"{v} %"))
         lay.addWidget(self.play_btn)
+        lay.addWidget(self.speed)
+        lay.addWidget(self.speed_label)
         lay.addWidget(self.slider, 3)
         lay.addWidget(self.play_label, 2)
         lay.addWidget(self.section_label)
