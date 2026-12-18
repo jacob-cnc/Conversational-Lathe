@@ -163,7 +163,7 @@ class MainWindow(QMainWindow):
         self.hsplit.addWidget(self.tree)
         self.hsplit.addWidget(self.vsplit)
         self.hsplit.addWidget(right)
-        self.hsplit.setSizes([300, 1060, 460])
+        self.hsplit.setSizes([340, 1000, 460])
         self.hsplit.setStretchFactor(1, 1)
         self.steps = StepStrip()
         self.steps.step.connect(self.go_step)
