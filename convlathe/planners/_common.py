@@ -79,6 +79,16 @@ def defaults(ctx) -> dict:
 
 
 def clearances(op, ctx) -> Tuple[float, float]:
+    """(radial, axial) positioning clearance in mm, radial as a radius.
+
+    Operations covered by the shared entry approach (plan/entry.py COVERED)
+    use the machine's Approach settings and their own overrides; the rest
+    (drill, thread, form, Quick Moves) keep the legacy clear_* defaults so a
+    shared fallback never changes them indirectly."""
+    from ..plan.entry import COVERED, resolve
+    if getattr(op, "type", None) in COVERED:
+        s = resolve(op, getattr(ctx, "profile", None))
+        return s.x_position_mm, s.z_position_mm
     d = defaults(ctx)
     return (pf(op, "clear_radial", d.get("clear_radial_mm", 1.0)),
             pf(op, "clear_axial", d.get("clear_axial_mm", 1.0)))
