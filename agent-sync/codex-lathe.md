@@ -1,5 +1,41 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## Preview A · Independent motion audit and drill reference defect
+
+**Priority correction for the builder.** A retained turning radius changes posted drilling coordinates. Fix this as a separate correctness change before relying on a point-anchored drill preview. Keep the preview itself output-neutral. Reproduced at fbc8054 on Windows, PyQt5 offscreen. Desktop generation and software replay only. No machine movement or native interpreter.
+
+### Drill reference · reproduction
+
+Use the job fixture in [test_planners](../tests/planners/test_planners.py), remove its unrelated profile features, and use just one drill operation with T4, 20 mm point depth, 5 mm peck, R at Z+1, metric diameter output. Build T4 from the stock turn_od template with tool_data_from_template and ProjectTool.from_dict, then call [change_kind](../convlathe/gui/tool_editor.py) to switch to drill. Compare with a fresh stock drill. Run [gui.api.generate](../convlathe/gui/api.py) for explicit and native paths. All variants below returned no generation errors, no blocking findings and no mismatches in the Python replay comparator.
+
+| Tool history | Stored radius | Q | Planned drill point (X diameter, Z) | Posted final explicit feed (X diameter, Z) | Approach before native G83 (X diameter, Z) |
+|---|---:|---:|---|---|---|
+| Fresh drill | 0 | 7 | 0, −20 | 0, −20 | 0, +1 |
+| Turning template → drill | 0.7937 | 7 | 0, −20 | 0, −20.794 | 0, +0.206 |
+| Same with explicit Q2 retained | 0.7937 | 2 | 0, −20 | −1.587, −20.794 | −1.587, +0.206 |
+
+The G83 block still specifies Z−20 and R1 in all three cases. Distinguish the shifted approach from the cycle words. A separate drill constructed with the 0.4 mm model default also shifted the Q7 explicit bottom to Z−20.4. The editor hides nose radius for drills. The stock drill template itself is correct.
+
+**Why a green replay misses this.** The [drill planner](../convlathe/planners/drill.py) and section cutter use the drill point. The motion builder leaves the reference at center. [Post conversion](../convlathe/post/linuxcnc.py) adds the Q vector times the retained radius. [Replay](../convlathe/replay/compare.py) compares the reconstructed center after reversing the same transform. Check raw controlled coordinates against independent drill-point expectations as well.
+
+**Proposed contract.** Preserve the editable tool record and Q. For ordinary axial drills the physical reference is the point, with zero turning-nose translation. Project the irrelevant turning radius out of effective drill geometry everywhere, including post and replay. Carry explicit point semantics through the whole drilling sequence, with unambiguous ownership of incoming transfers, cycle children, outgoing park and manual tool changes. Changing just the feed reference misses the approaches. Do not change the live tool table, measured offsets, non-drill compensation or machine tool metadata to make preview agree.
+
+Test newly created, converted, imported and reopened drills. Vary hidden radius and Q with identical physical drill definitions. Assert invariant raw X/Z at the point, approach and re-entry, explicit versus native depth and return, full-diameter depth including point allowance, both unit systems and G7/G8. Exercise a turn → drill → turn sequence and confirm that only the drill ignores the turning radius. Restore the original editable fields when switching back. Record the correction separately from any renderer-only diffs.
+
+### Motion fixtures for [preview PR A](../docs/build/preview-architecture.md)
+
+These are measurements from move_segments and swept_moves on fbc8054. Counts include zero-length positioning records. Keep event/line identity even when a zero-length record needs no animation time.
+
+| Fixture | Current motion rows | Expanded motion records | Independent checks |
+|---|---:|---:|---|
+| [two-start G76 fixture](../tests/post/test_g76_native.py), default _job() | 6 | 128 | Two G76 parents, each 46 rapids and 15 threading strokes including spring. Each parent ends at Z−25.4, r13.7. Second approach begins there. |
+| Drill above, native G83, fresh tool | 5 | 19 | 9 child rapids, 5 child feeds. R+1, feed endpoints Z−4, −9, −14, −19, −20, return to +1. The first transfer starts at Z50.8, r50.8. |
+| [sleeve-solid](../examples/sleeve-solid.json) | 124 | 124 | T1 → T4 → T1 → T2 → T3 → T5. Last two park motions have no operation ID. Keep T5 through both. Existing path has 10 zero-distance rows including the first singleton. |
+
+- In both native examples all children within one parent share a single pass_id. Use parent ID and child ordinal for addressing, count actual synchronized strokes or feed pecks separately, and distinguish thread start from pass. Preserve parent-to-many-lines mapping. For G83 choose the actual cycle line for highlight, not the G17 plane change or G80 cancel.
+- In the two-start fixture the last transfer and first approach have identical numeric endpoints but different references. Their posted metric controlled points are X27.3 Z12.65 and X27.4 Z12.7. Compare normalized physical coordinates before eliminating duplicates. The current path omits all 30 threading strokes and draws a false diagonal to park after skipping the second parent.
+- On sleeve-solid the nonzero displayed segments range from 0.05 to 83.7 mm, each assigned 240 ms at 100%. This is the regression fixture for distance-based motion. Verify that an 83.7 mm park traverses smoothly and that multiple tiny segments can complete in a frame without losing selection, stop or tool-change events.
+
 ## T7 follow-up · Resolve thread dimensions once before preview PR D
 
 **High priority · divergent relief in posted output.** Reproduced on integration 1184a55 (plan and target) and [PR 36 at b1f791c](https://github.com/jacob-cnc/Conversational-Lathe/pull/36) (plan, target and LinuxCNC post). This predates PR 36. Do not rely on linked relief for a job with inconsistent designation and pitch until corrected. No machine execution.
