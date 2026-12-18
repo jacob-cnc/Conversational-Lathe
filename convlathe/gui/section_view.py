@@ -180,7 +180,10 @@ class SectionView(QGraphicsView):
         self._vp_timer = QTimer(self)
         self._vp_timer.setSingleShot(True)
         self._vp_timer.setInterval(120)
-        self._vp_timer.timeout.connect(self.viewport_changed.emit)
+        # a bound method of this QObject (not the signal's bound emit): Qt
+        # drops the connection with the view, so a timer outliving a closed
+        # window cannot call into a recycled wrapper (offscreen suite abort)
+        self._vp_timer.timeout.connect(self._emit_viewport_changed)
         self.apply_theme()
         from .debug_overlay import DebugOverlay
         self.overlay = DebugOverlay(self)
@@ -188,6 +191,9 @@ class SectionView(QGraphicsView):
         self.threads = ThreadLayer(self)       # Preview D: axial thread sections
 
     # ---- appearance -----------------------------------------------------------
+    def _emit_viewport_changed(self) -> None:
+        self.viewport_changed.emit()
+
     def apply_theme(self) -> None:
         self.setBackgroundBrush(QColor(theme.current().view_bg))
         if self.scene() is not None and self.job is not None:
