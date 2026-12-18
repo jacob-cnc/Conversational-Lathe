@@ -217,14 +217,27 @@ outlines. (b) Should the preview be oriented as mounted on the Industry ZX
 
 ## E. Spindle encoder default
 
-**UX17 · "Spindle encoder feedback should be on by default".** *Today:* the
-lathe GUI has no encoder toggle. The Industry ZX profile has
-`spindle.encoder = True`, feed mode defaults to per-rev (G95), and the post
-emits M3 to enable the encoder. Claude could not find the control Jacob
-means. Candidates: the "Spindle (advisory)" RPM field on each op, the Event
-op's `spindle` choice, or a control in the Industry-CAM-Engine machine GUI.
-*Decision:* **(Jacob)** which screen? If it is a per-op feed mode, propose G95
-by default everywhere with G94 shown only on profiles without an encoder.
+**UX17 · "Spindle encoder feedback should be on by default".** Jacob saw this
+in the **Findings** panel. *Today:* there is no encoder toggle. Every job that
+posts G95 (feed per rev, the Industry ZX default `feed_mode: per_rev`) gets
+`POST_CAPABILITY_UNQUALIFIED` (info) from `post/linuxcnc.py`: "Output uses
+FEED_PER_REV (available only); not qualified for machine-ready use." The
+profile marks `feed_per_rev` as `available`, not `verified`, and
+`qualification.py` lists it in `HARDWARE_DEPENDENT`, so only machine evidence
+can promote it. To the operator this reads as "encoder feedback is off". The
+encoder itself is wired and working on the machine (Industry-CAM-Engine
+CLAUDE.md commissioning state). *Proposal:* (1) treat feed per rev with a
+working encoder as the normal state: mark `feed_per_rev` `verified` on the
+Industry ZX profile now (the encoder is commissioned), keep `qualified` for
+the trace-kit evidence, and stop raising an info row for verified-but-not-qualified
+capabilities in the Findings panel; show qualification status once per
+program in the Review step (UX19) instead. (2) Reword any remaining message in
+operator terms ("Feed per revolution uses the spindle encoder; trace evidence
+not yet recorded"). *Decisions:* (a) may the profile mark `feed_per_rev`
+verified without a trace record, given Jacob's rule that nothing is qualified
+without evidence (verified ≠ qualified)? (b) should verified-only capability
+notices leave the Findings list entirely, or stay as a collapsed
+"qualification" group? **(Jacob)** confirm this was the message you meant.
 
 ## F. Operations naming and workflow
 
