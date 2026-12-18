@@ -985,3 +985,14 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
 - Measured: two-start fixture 128 spans / 30 strokes; G83 fixture 14 children (9 rapids, 5 pecks, bottom
   Z-20); sleeve-solid 124 spans, tools 1→4→1→2→3→5, last two park spans keep T5. Plan/NGC unchanged.
 - Next: PR C (distance-based continuous timing), then PR B (mounted tool). Preview D runs in its own thread.
+
+## 2026-12-18 Preview PR C · continuous distance-based playback
+- convlathe/preview/timing.py Player (Qt-free, injectable clock): at 100 % a feed moves 20.83 mm/s
+  (5 mm in 240 ms, the PR 37 pace), rapids 2x; slider 1–200 % scales preview time and rebases without
+  moving the tool; zero-length spans take no time; exact Line/Arc point_at (both senses, full circle);
+  stall capped at 0.1 s; binary-search seek; stops exactly at tool change / first tool / programmed
+  stop (paused at the end of the outgoing tool's park), then Play resumes. GUI timer = 16 ms frames.
+- Zone loops cached per zones object + radial cap (operation-boundary stall).
+- Offscreen desktop numbers (not the lathe PC): sleeve-solid frame median 2.2 ms, p95 7.5 ms, first
+  op-boundary max ~52 ms (24 ms once cached); synthetic 10,000-span path median 9.7 ms, p95 11.7–16.4 ms.
+- Not done (optional per doc): equal-time-per-move mode, feed-proportional mode, path chunking.

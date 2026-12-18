@@ -29,6 +29,7 @@ never move the view.
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from typing import Dict, List, Optional
 
 from PyQt5.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
@@ -332,10 +333,23 @@ class SectionView(QGraphicsView):
             self.fit()
 
     def _zone_loops(self, zones, r_cap):
+        """Traced zone loops, cached per zones object and radial cap: playback
+        crossing an operation boundary reuses them instead of retracing
+        (Codex preview C: ~93 % of the boundary stall)."""
+        cache = self.__dict__.setdefault("_loop_cache", OrderedDict())
+        key = (id(zones), round(float(r_cap), 6))
+        hit = cache.get(key)
+        if hit is not None and hit[0] is zones:
+            cache.move_to_end(key)
+            return hit[1]
         try:
-            return zones.loops(r_cap)
+            loops = zones.loops(r_cap)
         except Exception:
             return {}
+        cache[key] = (zones, loops)          # keep zones alive so the id stays unique
+        while len(cache) > 24:
+            cache.popitem(last=False)
+        return loops
 
     def _draw_zones(self, r_cap: float) -> None:
         sc = self.scene()
