@@ -44,6 +44,8 @@ class TargetColumns:
     outer: List[Optional[float]] = field(default_factory=list)   # OD bound (radius) or None
     inner: List[Optional[float]] = field(default_factory=list)   # ID bound (radius) or None
     approximate: List[str] = field(default_factory=list)         # features drawn nominally
+    approx_outer: List[bool] = field(default_factory=list)       # binding OD bound is nominal
+    approx_inner: List[bool] = field(default_factory=list)       # binding ID bound is nominal
 
     def z(self, i: int) -> float:
         return self.z_min + (i + 0.5) * self.dz
@@ -91,10 +93,11 @@ def _feature_bounds(f) -> List[Tuple[str, List[Tuple[float, float]]]]:
 
 
 def target_columns(job, z_min: float, dz: float, n: int) -> TargetColumns:
-    tc = TargetColumns(z_min, dz, n, [None] * n, [None] * n)
+    tc = TargetColumns(z_min, dz, n, [None] * n, [None] * n, [], [False] * n, [False] * n)
     for f in job.features:
         for side, pts in _feature_bounds(f):
-            if f.kind in ("thread", "hole") or (f.kind == "groove" and not (f.params or {}).get("profile")):
+            approx = f.kind in ("thread", "hole") or (f.kind == "groove" and not (f.params or {}).get("profile"))
+            if approx:
                 tc.approximate.append(f.id)
             for (za, ra), (zb, rb) in zip(pts, pts[1:]):
                 lo, hi = min(za, zb), max(za, zb)
@@ -108,10 +111,12 @@ def target_columns(job, z_min: float, dz: float, n: int) -> TargetColumns:
                     r = ra + t * (rb - ra)
                     if side == "od":
                         cur = tc.outer[i]
-                        tc.outer[i] = r if cur is None else min(cur, r)
+                        if cur is None or r < cur:
+                            tc.outer[i], tc.approx_outer[i] = r, approx
                     else:
                         cur = tc.inner[i]
-                        tc.inner[i] = r if cur is None else max(cur, r)
+                        if cur is None or r > cur:
+                            tc.inner[i], tc.approx_inner[i] = r, approx
     return tc
 
 
@@ -240,18 +245,37 @@ def part_zones(job, grid, before=None, after=None, allowance: Tuple[float, float
     return PartZones(z_min, dz, n, zones, tc)
 
 
-def op_allowance(op) -> Tuple[float, float]:
-    """(radial X, axial Z) finish allowance an operation leaves, physical mm."""
+def contour_allowance_mode(params: dict) -> str:
+    """``xz`` or ``normal``. Jobs written before UXB-Q1 carry only ``leave``."""
+    m = str((params or {}).get("allowance") or "").lower()
+    if m in ("xz", "normal"):
+        return m
+    p = params or {}
+    if "leave" in p and "leave_radial" not in p and "leave_axial" not in p:
+        return "normal"
+    return "xz"
+
+
+def op_allowance(op, side: str = "") -> Tuple[float, float]:
+    """(radial X, axial Z) finish allowance an operation leaves, physical mm.
+    ``side`` = the cut feature's side; a face groove's floor is axial and its
+    walls radial (UXB-Q2), the reverse of an OD/ID groove."""
     if op is None:
         return (0.0, 0.0)
     p = op.params or {}
     if op.type == "rough_turn":
         return (float(p.get("leave_radial", 0.2) or 0.0), float(p.get("leave_axial", 0.1) or 0.0))
-    if op.type in ("rough_contour", "finish"):
-        v = float(p.get("leave", 0.2 if op.type == "rough_contour" else 0.0) or 0.0)
+    if op.type == "rough_contour":
+        if contour_allowance_mode(p) == "xz":
+            return (float(p.get("leave_radial", 0.2) or 0.0), float(p.get("leave_axial", 0.1) or 0.0))
+        v = float(p.get("leave", 0.2) or 0.0)
+        return (v, v)
+    if op.type == "finish":
+        v = float(p.get("leave", 0.0) or 0.0)
         return (v, v)
     if op.type == "groove":
-        return (float(p.get("leave_floor", 0.0) or 0.0), float(p.get("leave_wall", 0.0) or 0.0))
+        floor, wall = float(p.get("leave_floor", 0.0) or 0.0), float(p.get("leave_wall", 0.0) or 0.0)
+        return (wall, floor) if side == "face" else (floor, wall)
     if op.type == "face":
         return (0.0, float(p.get("finish_leave", 0.0) or 0.0))
     return (0.0, 0.0)

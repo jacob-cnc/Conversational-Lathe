@@ -322,7 +322,9 @@ class MainWindow(QMainWindow):
         if op_id is not None and op_id in order:
             i = order.index(op_id)
             after = order[i + 1] if i + 1 < len(order) else None
-            return (op_id, after, op_allowance(self.doc.job.operation(op_id)), op_id)
+            o = self.doc.job.operation(op_id)
+            f0 = self.doc.job.feature(o.feature_ids[0]) if o is not None and o.feature_ids else None
+            return (op_id, after, op_allowance(o, f0.side if f0 is not None else ""), op_id)
         return (SETUP, None if plan is not None else SETUP, (0.0, 0.0), None)
 
     def _stage_section(self, stage):

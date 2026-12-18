@@ -93,14 +93,16 @@ PRESETS: Tuple[Preset, ...] = (
     Preset("od_finish", "OD turning", "Finish OD", "finish",
            {**DEFAULT_PARAMS["finish"], "side": "od"}, "turn_od", "od"),
     Preset("od_contour", "OD turning", "Contour rough OD", "rough_contour",
-           {"doc": 0.5, "leave": 0.2, "feed": 0.2, "rpm": 800}, "turn_od", "od",
+           {"doc": 0.5, "allowance": "xz", "leave_radial": 0.2, "leave_axial": 0.1, "feed": 0.2, "rpm": 800},
+           "turn_od", "od",
            "Passes parallel to the profile, for castings and pre-formed stock"),
     Preset("id_rough", "ID turning", "Rough bore", "rough_turn",
            {**DEFAULT_PARAMS["rough_turn"], "side": "id", "doc": 0.5}, "bore", "id"),
     Preset("id_finish", "ID turning", "Finish bore", "finish",
            {**DEFAULT_PARAMS["finish"], "side": "id"}, "bore", "id"),
     Preset("id_contour", "ID turning", "Contour bore", "rough_contour",
-           {"doc": 0.3, "leave": 0.15, "feed": 0.15, "rpm": 800}, "bore", "id"),
+           {"doc": 0.3, "allowance": "xz", "leave_radial": 0.15, "leave_axial": 0.1, "feed": 0.15, "rpm": 800},
+           "bore", "id"),
     Preset("thread_od", "Threading", "OD thread", "thread",
            {"passes": 8, "infeed_angle": 29.5, "spring_passes": 1, "native": "auto", "rpm": 300},
            "thread_od", "od", "Native G76 when available, explicit G33 passes otherwise (see Native cycle)"),
@@ -199,27 +201,85 @@ SIDE_SWAP = {"od_rough": "id_rough", "id_rough": "od_rough", "od_finish": "id_fi
              "od_rough_x": "id_rough"}
 
 
-def tool_mismatch(job: Job, op) -> str:
-    """Empty when the operation's tool fits its preset/side, else a sentence
-    for the operator (UX18: reassess dependent tooling after a side change)."""
+def wanted_tool_kind(op) -> Optional[str]:
     p = preset_of(op)
     want = p.tool_kind if p else None
     side = (op.params or {}).get("side")
     if op.type in ("rough_turn", "finish", "rough_contour") and side in ("od", "id"):
         want = "turn_od" if side == "od" else "bore"
+    return want
+
+
+def _fits(t, want: str) -> bool:
+    return t.kind == want or t.kind == "custom" or (want == "turn_od" and t.kind == "form")
+
+
+def tool_problems(job: Job, op, tool=None) -> List[str]:
+    """Sentences for the operator, empty when the tool fits (UX18, UXB-Q6):
+    kind against the preset/side, then reach and minimum bore for ID work."""
+    want = wanted_tool_kind(op)
     if want is None:
-        return ""
-    t = job.tool(op.tool_id)
+        return []
+    t = tool if tool is not None else job.tool(op.tool_id)
     if t is None:
-        return f"No tool selected. This operation expects a {want.replace('_', ' ')} tool."
-    if t.kind != want and not (t.kind == "custom" or (want == "turn_od" and t.kind in ("form",))):
-        return (f"T{t.number} is a {t.kind.replace('_', ' ')} tool; this operation expects "
-                f"a {want.replace('_', ' ')} tool.")
-    return ""
+        return [f"No tool selected. This operation expects a {want.replace('_', ' ')} tool."]
+    out = []
+    if not _fits(t, want):
+        out.append(f"T{t.number} is a {t.kind.replace('_', ' ')} tool; this operation expects "
+                   f"a {want.replace('_', ' ')} tool.")
+    feats = [f for f in (job.feature(i) for i in op.feature_ids) if f is not None]
+    if (op.params or {}).get("side") == "id" or want in ("bore", "groove_id", "thread_id"):
+        bores = [_feature_min_d(f) for f in feats]
+        bores = [d for d in bores if d]
+        if t.min_bore and bores and min(bores) < t.min_bore - 1e-9:
+            out.append(f"T{t.number} needs a bore of at least Ø{t.min_bore:g} mm; "
+                       f"the smallest here is Ø{min(bores):g} mm.")
+        depths = [_feature_depth(f) for f in feats]
+        depths = [d for d in depths if d]
+        if t.reach and depths and max(depths) > t.reach + 1e-9:
+            out.append(f"T{t.number} reaches {t.reach:g} mm; the cut goes {max(depths):g} mm deep.")
+    return out
 
 
-def convert_side(job: Job, op_id: str, side: str) -> None:
-    """Explicit OD/ID conversion: side, preset and a matching tool together."""
+def tool_mismatch(job: Job, op) -> str:
+    """First tool problem, or empty (kept for callers that want one line)."""
+    p = tool_problems(job, op)
+    return p[0] if p else ""
+
+
+def _feature_min_d(f) -> Optional[float]:
+    p = f.params or {}
+    ds = [p.get(k) for k in ("d", "d_floor", "d_major", "d_inner")] + \
+        [v.get("d") for v in p.get("vertices", []) or []]
+    ds = [float(d) for d in ds if isinstance(d, (int, float)) and d > 0]
+    return min(ds) if ds else None
+
+
+def _feature_depth(f) -> Optional[float]:
+    p = f.params or {}
+    zs = [p.get(k) for k in ("z_front", "z_back", "z_ref")] + [v.get("z") for v in p.get("vertices", []) or []]
+    zs = [float(z) for z in zs if isinstance(z, (int, float))]
+    if p.get("depth") is not None and p.get("z_front") is not None:
+        zs.append(float(p["z_front"]) - float(p["depth"]))
+    return (max(zs) - min(zs)) if len(zs) >= 2 else None
+
+
+def conversion_tool(job: Job, op, side: str):
+    """The job's first tool that fits ``op`` converted to ``side``, or None."""
+    want = "turn_od" if side == "od" else "bore"
+    probe = Operation(id=op.id, type=op.type, feature_ids=list(op.feature_ids),
+                      params={**(op.params or {}), "side": side})
+    for t in sorted(job.tools, key=lambda t: t.number):
+        if t.kind == want and not tool_problems(job, probe, t):
+            return t
+    return next((t for t in sorted(job.tools, key=lambda t: t.number) if t.kind == want), None)
+
+
+def convert_side(job: Job, op_id: str, side: str, tool_id: Optional[str] = None) -> None:
+    """Explicit OD/ID conversion (UXB-Q6) as one edit: side, preset label and
+    cutting values the operator left at the old preset's defaults. The tool
+    is kept unless ``tool_id`` is given (the operator accepted a
+    replacement, e.g. "Convert to ID and use T2")."""
     op = job.operation(op_id)
     op.params["side"] = side
     pid = (op.extra or {}).get("preset")
@@ -230,9 +290,8 @@ def convert_side(job: Job, op_id: str, side: str) -> None:
             op.extra["preset"] = new.id
             if op.name in ("", cur.label):
                 op.name = new.label
-    want = "turn_od" if side == "od" else "bore"
-    t = job.tool(op.tool_id)
-    if t is None or t.kind != want:
-        tid = _pick_tool(job, want)
-        if tid is not None:
-            op.tool_id = tid
+            for k, v in new.params.items():          # untouched defaults follow the preset
+                if k != "side" and op.params.get(k) == cur.params.get(k):
+                    op.params[k] = v
+    if tool_id is not None:
+        op.tool_id = tool_id

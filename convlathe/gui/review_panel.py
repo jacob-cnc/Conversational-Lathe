@@ -68,6 +68,10 @@ def capability_rows(result, profile, review_findings=None) -> List[CapRow]:
             if cap not in caps:
                 caps.append(cap)
     rows = []
+    for f in list(review_findings or []):
+        if f.code in ("THREAD_TARGET_UNQUALIFIED", "MULTISTART_UNQUALIFIED"):
+            title = "Thread target" if f.code == "THREAD_TARGET_UNQUALIFIED" else "Multi-start threading"
+            rows.append(CapRow(f.code.lower(), title, "available", f.message))
     for cap in caps:
         title, pending = CAPABILITY_TEXT.get(cap, (cap.upper(), "evidence pending"))
         c = (profile.capabilities.get(cap) if profile is not None else None) or {}
@@ -89,7 +93,8 @@ def review_summary(result, job, profile, review_findings=None) -> dict:
             tools.append(t.number)
     counts = {}
     for f in getattr(result, "findings", []) or []:
-        if f.code == "POST_CAPABILITY_UNQUALIFIED":
+        if f.code in ("POST_CAPABILITY_UNQUALIFIED", "THREAD_TARGET_UNQUALIFIED", "MULTISTART_UNQUALIFIED") \
+                and f.severity.value == "info":
             continue
         counts[f.severity.value] = counts.get(f.severity.value, 0) + 1
     post = getattr(result, "post", None)

@@ -35,15 +35,22 @@ NO_STOCK               info      coverage: no stock declared, nothing is checked
 
 from __future__ import annotations
 
+import math
 from typing import Dict, List, Optional, Tuple
 
 from ..tools.kinds import effective
+from ..geometry.part import target_columns
 from ..material.cutter import cutter_for
 from ..material.section import CellState, Section, contact_regions
 from ..plan.moves import MoveKind
 from .findings import Finding, Severity
 
 TOL = 1e-6
+# UX-B1: validation tolerance for cuts into the finished part. Independent of
+# the viewer's display tolerance (geometry/part.py OVERCUT_TOL). It covers the
+# target's chord sag (0.02 mm polyline) plus numerical noise.
+OVERCUT_CHECK_TOL = 0.025
+MANUAL_OPS = ("quick_moves", "event")
 RESIDUAL_TOL = 0.02   # mm above leave before a residual is reported
 
 
@@ -129,6 +136,7 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
                             actions=["Add a separation pause", "Leave a web (d_stop)"])
         sec.separate_detached()
 
+    overcut = _OvercutCheck(job, sec)
     base = cache.base_key(job, profile, z_face) if cache is not None else None
     for seg_op, s0, s1 in _segments(plan.moves):
         # W1-Q2 cache: an operation whose incoming check state and own inputs
@@ -246,6 +254,8 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
                 pos = m.end
                 continue
             contacts = sec.apply(sweep_moves, tool, start=pos)
+            if m.kind is not MoveKind.RAPID:
+                overcut.collect(contacts, m)
             for reg in contact_regions(contacts, sec.dz):
                 mid = reg.move_id or m.move_id
                 rapid = reg.kind == MoveKind.RAPID.value
@@ -275,12 +285,150 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
                             op_id=m.op_id, move_id=mid, loc=reg.location,
                             actions=["Declare stock", "Declare a blank"])
             pos = m.end
+        overcut.report(op, col)
         finish_op(cur_op)
         if cache is not None:
             cache.put(key, sec, pos, cur_tool, seen_tools, col.log)
             col.log = None
     _control_comp(plan, job, profile, col)
     return col.list()
+
+
+class _OvercutCheck:
+    """UX-B1: cuts into the finished part. Reads the same target as the viewer
+    (geometry/part.py target_columns) and the raw material contacts of the
+    cutting components, so the evidence is the removal the viewer draws.
+
+    A contact interval that overlaps the target (shrunk by
+    OVERCUT_CHECK_TOL radially, and by one column at walls) is a cut into the
+    part. Per connected region: ``PART_OVERCUT`` (refuse) when the operation
+    is automatic, every contributing component is a tool fact and the target
+    there is exact; otherwise ``PART_OVERCUT_SUSPECTED`` (warning)."""
+
+    def __init__(self, job, sec):
+        self.tc = target_columns(job, sec.z_min, sec.dz, sec.n)
+        self.on = self.tc.known()
+        self.z_min, self.dz, self.n = sec.z_min, sec.dz, sec.n
+        self.hits: List[tuple] = []
+
+    def _core(self, i):
+        """Conservative target core of column i: (lo, hi, approximate) or None."""
+        tc = self.tc
+        js = [j for j in (i - 1, i, i + 1) if 0 <= j < self.n]
+        if any(tc.outer[j] is None for j in js):
+            return None
+        hi = min(tc.outer[j] for j in js) - OVERCUT_CHECK_TOL
+        inner = [tc.inner[j] for j in js]
+        if any(v is not None for v in inner):
+            if any(v is None for v in inner):
+                return None                     # ID wall changes here: skip the column
+            lo = max(inner) + OVERCUT_CHECK_TOL
+        else:
+            lo = 0.0
+        approx = any(tc.approx_outer[j] or tc.approx_inner[j] for j in js)
+        return (lo, hi, approx) if hi > lo else None
+
+    def _axial(self, i: int, r: float, reach: int = 400) -> float:
+        """Axial distance from column i to the nearest column whose target does
+        not contain radius r (the part boundary at that height)."""
+        tc = self.tc
+        for d in range(1, reach):
+            for j in (i - d, i + d):
+                if 0 <= j < self.n and (tc.outer[j] is None or tc.outer[j] <= r
+                                        or (tc.inner[j] is not None and tc.inner[j] >= r)):
+                    return (d - 0.5) * self.dz
+        return reach * self.dz
+
+    def collect(self, contacts, m) -> None:
+        if not self.on:
+            return
+        for c in contacts:
+            if c.state != CellState.MATERIAL.value or c.component == "holder":
+                continue
+            i = int(math.floor((c.z - self.z_min) / self.dz))
+            if not 0 <= i < self.n:
+                continue
+            core = self._core(i)
+            if core is None:
+                continue
+            lo, hi = max(c.r0, core[0]), min(c.r1, core[1])
+            if hi > lo:
+                self.hits.append((i, lo, hi, c.component, bool(c.assumed), core[2],
+                                  c.move_id or m.move_id))
+
+    def report(self, op, col) -> None:
+        hits, self.hits = self.hits, []
+        if not hits or op is None:
+            return
+        hits.sort(key=lambda h: h[0])
+        regions, cur = [], [hits[0]]
+        for h in hits[1:]:
+            if h[0] - cur[-1][0] <= 2:
+                cur.append(h)
+            else:
+                regions.append(cur)
+                cur = [h]
+        regions.append(cur)
+        auto = op.type not in MANUAL_OPS
+        for k, reg in enumerate(regions):
+            z0 = self.z_min + reg[0][0] * self.dz
+            z1 = self.z_min + (reg[-1][0] + 1) * self.dz
+            comps = sorted({h[3] for h in reg})
+            estimated = sorted({h[3] for h in reg if h[4]})
+            approx = any(h[5] for h in reg)
+            # confirmed only if a component that is a tool fact cuts in by itself
+            factual = [h for h in reg if not h[4]]
+            confirmed = auto and not approx and bool(factual)
+            basis = factual or reg
+            # per column: the deepest point cut into the part (radial
+            # intrusion from the target surface) and its axial distance to the
+            # nearest target boundary at that height (axial intrusion)
+            deepest = {}
+            for h in basis:
+                if h[0] not in deepest or h[1] < deepest[h[0]][1]:
+                    deepest[h[0]] = h
+            best_r = max(deepest.values(), key=lambda h: self.tc.outer[h[0]] - h[1])
+            rad = self.tc.outer[best_r[0]] - best_r[1]
+            ax, best_a = 0.0, best_r
+            for i, h in deepest.items():
+                d = self._axial(i, h[1])
+                if d > ax:
+                    ax, best_a = d, h
+            area = sum(h[2] - h[1] for h in reg) * self.dz
+            deep = best_r
+            zc = self.z_min + (deep[0] + 0.5) * self.dz
+            why = []
+            if estimated and not factual:
+                why.append("estimated " + ", ".join(c.replace("_", " ") for c in estimated))
+            if approx:
+                why.append("nominal target")
+            if not auto:
+                why.append("operator-defined moves")
+            inputs = {"max_radial_mm": round(rad, 4),
+                      "max_axial_mm": round(ax, 4),
+                      "axial_at": [round(self.z_min + (best_a[0] + 0.5) * self.dz, 4), round(best_a[1], 4)],
+                      "axial_span_mm": round(z1 - z0, 4),
+                      "z_range": [round(z0, 4), round(z1, 4)],
+                      "area_mm2": round(area, 3),
+                      "components": comps,
+                      "estimated_components": estimated,
+                      "confidence": "confirmed" if confirmed else "suspected"}
+            where = (f"Z{z0:.3f} to Z{z1:.3f}, up to {rad:.3f} mm radially and {ax:.3f} mm axially, "
+                     f"by the {deep[3].replace('_', ' ')}")
+            if confirmed:
+                col.add("PART_OVERCUT", Severity.REFUSE,
+                        f"The tool cuts into the finished part at {where}",
+                        op_id=op.id, move_id=deep[6], loc=(zc, deep[2]), inputs=inputs,
+                        key=f"{op.id}:overcut:{k}",
+                        actions=["Use a tool that can reach this shape", "Split the region",
+                                 "Edit the profile"])
+            else:
+                col.add("PART_OVERCUT_SUSPECTED", Severity.WARNING,
+                        f"The tool may cut into the finished part at {where} ({'; '.join(why)})",
+                        op_id=op.id, move_id=deep[6], loc=(zc, deep[2]), inputs=inputs,
+                        key=f"{op.id}:overcut:{k}",
+                        actions=["Enter the tool's end edge and mounting", "Use a tool that can reach this shape",
+                                 "Edit the profile"])
 
 
 def _segments(moves):

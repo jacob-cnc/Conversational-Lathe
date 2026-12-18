@@ -246,10 +246,12 @@ class LiveTable(QGroupBox):
 
     * Fully blank rows are ignored anywhere; a trailing blank row is always
       present for the next entry.
-    * A partly filled or unparsable row stays local: its bad cells are
-      highlighted and nothing is committed while any row is incomplete, so a
-      chain is never connected across a row the operator has not finished.
-      The viewer keeps showing the last valid geometry.
+    * UXB-Q3: complete rows commit independently. A partly filled or
+      unparsable row stays local with its bad cells highlighted; an existing
+      row keeps its last valid value meanwhile, a new row is left out.
+      ``GAP_HOLDS`` (profiles): new rows after an unfinished new row wait too,
+      so a chain is never connected across a row the operator has not
+      finished (the committed chain is the reliable prefix).
     * Valid edits commit after a short pause (debounced). One commit = one
       undo step; a multirow paste is one commit.
     * Ctrl+V pastes tab/comma/space separated rows; Delete clears cells;
@@ -264,6 +266,8 @@ class LiveTable(QGroupBox):
     COLUMNS: tuple = ()
     REQUIRED: tuple = ()          # column indexes that must be filled
     DEBOUNCE_MS = 350
+    GAP_HOLDS = False
+    LAST = Qt.UserRole + 1        # column-0 role: last committed value of the row
 
     def __init__(self, title: str, parent=None):
         super().__init__(title, parent)
@@ -305,10 +309,12 @@ class LiveTable(QGroupBox):
         self.table.setRowCount(0)
         for v in values:
             self._put_row(self.table.rowCount(), self.row_texts(v), self.row_extra(v))
+        for r, v in enumerate(values):
+            self.table.item(r, 0).setData(self.LAST, v)
         self._ensure_trailing()
         self.table.blockSignals(False)
-        self._last = self._values_or_none()
-        self._show_status(self._last is not None)
+        self._last = list(values)
+        self._show_status(True)
 
     def row_extra(self, value) -> dict:
         return {}
@@ -340,26 +346,42 @@ class LiveTable(QGroupBox):
 
     # ---- parse / commit -------------------------------------------------------
     def _parse(self):
-        """(values, {row: bad columns})"""
-        values, bad = [], {}
+        """(values, {row: bad columns}, {row: parsed value}, held rows)"""
+        values, bad, parsed, held = [], {}, {}, []
+        gap = False
         for r in range(self.table.rowCount()):
             texts = self._texts(r)
             if not any(texts):
                 continue                         # UX10: blank rows are ignored anywhere
+            it0 = self.table.item(r, 0)
+            last = it0.data(self.LAST) if it0 is not None else None
             missing = [c for c in self.REQUIRED if not texts[c]]
             try:
                 if missing:
                     raise CellError(missing)
-                values.append(self.parse_row(texts, self._extra(r)))
+                v = self.parse_row(texts, self._extra(r))
             except CellError as exc:
                 bad[r] = list(exc.args[0]) if exc.args else list(range(len(texts)))
+                v = None
             except (ValueError, IndexError):
                 bad[r] = list(range(len(texts)))
-        return values, bad
+                v = None
+            if v is None:
+                if last is not None:
+                    values.append(last)          # existing row: keep its last valid value
+                else:
+                    gap = True                   # new unfinished row
+                continue
+            if gap and self.GAP_HOLDS and last is None:
+                held.append(r)                   # never bridge an unfinished new row
+                continue
+            parsed[r] = v
+            values.append(v)
+        return values, bad, parsed, held
 
     def _values_or_none(self):
-        values, bad = self._parse()
-        return None if bad else values
+        values, bad, _p, held = self._parse()
+        return None if bad or held else values
 
     def _changed(self, _item=None) -> None:
         self.table.blockSignals(True)
@@ -368,14 +390,15 @@ class LiveTable(QGroupBox):
         self._timer.start()
 
     def commit(self) -> None:
-        """Parse now; emit when complete and different from the last commit."""
+        """Parse now; emit the complete rows when they differ from the last commit."""
         self._timer.stop()
-        values, bad = self._parse()
+        values, bad, parsed, held = self._parse()
         self._mark(bad)
-        if bad:
-            self._show_status(False, bad)
-            return
-        self._show_status(True)
+        self._show_status(not bad and not held, bad, held)
+        self.table.blockSignals(True)
+        for r, v in parsed.items():
+            self.table.item(r, 0).setData(self.LAST, v)
+        self.table.blockSignals(False)
         if values != self._last:
             self._last = values
             self.edited.emit(values)
@@ -397,12 +420,18 @@ class LiveTable(QGroupBox):
                     it.setToolTip("")
         self.table.blockSignals(False)
 
-    def _show_status(self, ok: bool, bad: Optional[dict] = None) -> None:
+    def _show_status(self, ok: bool, bad: Optional[dict] = None, held=()) -> None:
         if ok:
             self.status.setText("")
-        else:
-            rows = ", ".join(str(r + 1) for r in sorted(bad or {}))
-            self.status.setText(f"Row {rows} incomplete: the view shows the last complete entry.")
+            return
+        msg = []
+        if bad:
+            rows = ", ".join(str(r + 1) for r in sorted(bad))
+            msg.append(f"Row {rows} incomplete: kept here; the view shows the last valid values.")
+        if held:
+            rows = ", ".join(str(r + 1) for r in held)
+            msg.append(f"Row {rows} waits for the unfinished row above, so the chain is not joined across it.")
+        self.status.setText(" ".join(msg))
 
     # ---- row actions ------------------------------------------------------------
     def insert_row(self) -> None:
@@ -485,6 +514,7 @@ class VertexTable(LiveTable):
 
     COLUMNS = ("Z ({u})", "Ø ({u})", "Corner")
     REQUIRED = (0, 1)
+    GAP_HOLDS = True
     new_chain = pyqtSignal(int)          # index (in committed vertices) where the new chain starts
 
     def __init__(self, parent=None):
@@ -560,20 +590,16 @@ class StockTable(LiveTable):
         return s
 
     def _parse(self):
-        values, bad = super()._parse()
         # a new row gets its id once and keeps it, so re-parsing is stable
+        self.table.blockSignals(True)
         for r in range(self.table.rowCount()):
-            if r in bad or not any(self._texts(r)):
-                continue
-            ex = self._extra(r)
-            if "id" not in ex:
+            if any(self._texts(r)) and "id" not in self._extra(r):
                 from ..model.document import new_id
+                ex = self._extra(r)
                 ex["id"] = new_id("stock")
-                self.table.blockSignals(True)
                 self.table.item(r, 0).setData(Qt.UserRole, ex)
-                self.table.blockSignals(False)
-        values, bad = super()._parse()
-        return values, bad
+        self.table.blockSignals(False)
+        return super()._parse()
 
 
 class ContextForm(QScrollArea):
@@ -762,6 +788,7 @@ class ContextForm(QScrollArea):
                 "Edit vertices", lambda j: j.feature(fid).params.__setitem__("vertices", verts)))
             vt.new_chain.connect(lambda n: self._split_profile(fid, n))
             lay.addWidget(vt)
+            self._split_note(lay, self.doc.job, f)
         elif schema:
             pf = ParamForm()
             pf.build(schema, f.params, self.units)
@@ -845,7 +872,7 @@ class ContextForm(QScrollArea):
 
         def param_edit(k, v):
             if k == "side" and op.type in ("rough_turn", "finish", "rough_contour") and v in ("od", "id"):
-                self.doc.edit(f"{op.type} side", lambda j: quick.convert_side(j, oid, v))
+                self.doc.edit(f"Convert to {v.upper()}", lambda j: quick.convert_side(j, oid, v))
                 return
             self._param_edit(pf, f"{op.type} {k}", lambda j: _set_param(j.operation(oid).params, k, v))
         pf.edited.connect(param_edit)
@@ -863,36 +890,51 @@ class ContextForm(QScrollArea):
 
 
     def _tool_check(self, lay, job, op) -> None:
-        """UX18: after a side or preset change, say when the tool no longer
-        fits and offer the explicit conversion instead of switching silently."""
+        """UX18 / UXB-Q6: list tool problems (kind, reach, minimum bore) and
+        offer explicit, single-undo fixes; the selected tool is never
+        replaced without the operator accepting it."""
         from . import quick
-        msg = quick.tool_mismatch(job, op)
-        if not msg:
-            return
-        box = QWidget()
-        row = QHBoxLayout(box)
-        row.setContentsMargins(0, 0, 0, 0)
-        lab = QLabel(msg)
-        lab.setWordWrap(True)
-        lab.setProperty("role", "hint")
-        row.addWidget(lab, 1)
+        oid = op.id
+        probs = quick.tool_problems(job, op)
+        if probs:
+            box = QWidget()
+            row = QHBoxLayout(box)
+            row.setContentsMargins(0, 0, 0, 0)
+            lab = QLabel("\n".join(probs))
+            lab.setWordWrap(True)
+            lab.setProperty("role", "hint")
+            lab.setObjectName("tool_problems")
+            row.addWidget(lab, 1)
+            want = quick.wanted_tool_kind(op)
+            cand = next((t for t in sorted(job.tools, key=lambda t: t.number)
+                         if t.id != op.tool_id and t.kind == want and not quick.tool_problems(job, op, t)), None)
+            if cand is not None:
+                b = QPushButton(f"Use T{cand.number}")
+                b.setObjectName("use_tool")
+                tid = cand.id
+                b.clicked.connect(lambda: self.doc.edit(f"Use T{cand.number}",
+                                                        lambda j: setattr(j.operation(oid), "tool_id", tid)))
+                row.addWidget(b)
+            lay.addWidget(box)
         side = (op.params or {}).get("side")
-        want = "bore" if side == "id" else "turn_od"
-        pre = quick.preset_of(op)
-        if pre is not None and op.type not in ("rough_turn", "finish", "rough_contour"):
-            want = pre.tool_kind
-        cand = next((t for t in sorted(job.tools, key=lambda t: t.number) if t.kind == want), None)
-        if cand is not None:
-            b = QPushButton(f"Use T{cand.number}")
-            b.setObjectName("use_tool")
-            oid, tid = op.id, cand.id
-            b.clicked.connect(lambda: self.doc.edit("Operation tool", lambda j: setattr(j.operation(oid), "tool_id", tid)))
-            row.addWidget(b)
-        lay.addWidget(box)
+        if op.type in ("rough_turn", "finish", "rough_contour") and side in ("od", "id"):
+            other = "id" if side == "od" else "od"
+            t = quick.conversion_tool(job, op, other)
+            cur = job.tool(op.tool_id)
+            use = t if t is not None and (cur is None or cur.id != t.id) else None
+            text = f"Convert to {other.upper()}" + (f" and use T{use.number}" if use else "")
+            b = QPushButton(text)
+            b.setObjectName("convert_side")
+            b.setToolTip("One undoable step: side, preset and default cutting values"
+                         + (", and the tool" if use else "; the tool stays as selected"))
+            tid = use.id if use else None
+            b.clicked.connect(lambda: self.doc.edit(text, lambda j: quick.convert_side(j, oid, other, tid)))
+            lay.addWidget(b)
 
     def _split_profile(self, fid: str, n: int) -> None:
-        """Explicit new-chain action: vertices from index ``n`` move to a new
-        profile feature (a gap is never implied by a blank row)."""
+        """UXB-Q4: one chain per profile. Rows from index ``n`` move to a new
+        named profile in one undoable step; operations keep cutting the
+        original and the new profile lists them for reassignment."""
         from ..model.document import new_id
         nid = new_id("feat")
 
@@ -901,11 +943,47 @@ class ContextForm(QScrollArea):
             verts = list(f.params.get("vertices", []))
             if not 0 < n < len(verts):
                 return
+            base = f.name or "Profile"
+            names = {x.name for x in j.features}
+            k = 2
+            while f"{base} {k}" in names:
+                k += 1
             f.params["vertices"] = verts[:n]
-            c = type(f).from_dict({**f.to_dict(), "id": nid, "name": (f.name or "Profile") + " (2)",
-                                   "params": {**f.params, "vertices": verts[n:]}})
+            c = type(f).from_dict({**f.to_dict(), "id": nid, "name": f"{base} {k}",
+                                   "params": {**f.params, "vertices": verts[n:]},
+                                   "provenance": f"split from {fid}"})
             j.features.insert(j.features.index(f) + 1, c)
         self.doc.edit("Start new chain", fn)
+
+    def _split_note(self, lay, job, f) -> None:
+        """Operations that cut the profile this one was split from (UXB-Q4)."""
+        prov = str(getattr(f, "provenance", "") or "")
+        if not prov.startswith("split from "):
+            return
+        src = prov[len("split from "):]
+        ops = [o for o in job.operations if src in o.feature_ids and f.id not in o.feature_ids]
+        if not ops:
+            return
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        lab = QLabel("Split from another profile. " + ", ".join(o.name or o.type for o in ops)
+                     + (" cuts" if len(ops) == 1 else " cut") + " only the original; add this chain if needed.")
+        lab.setWordWrap(True)
+        lab.setProperty("role", "hint")
+        row.addWidget(lab, 1)
+        b = QPushButton("Add to " + ("operation" if len(ops) == 1 else f"{len(ops)} operations"))
+        b.setObjectName("split_assign")
+        ids, fid = [o.id for o in ops], f.id
+
+        def assign(j):
+            for oid in ids:
+                o = j.operation(oid)
+                if o is not None and fid not in o.feature_ids:
+                    o.feature_ids.append(fid)
+        b.clicked.connect(lambda: self.doc.edit("Assign split profile", assign))
+        row.addWidget(b)
+        lay.addWidget(box)
 
 
 def _set_param(params: dict, key: str, value) -> None:

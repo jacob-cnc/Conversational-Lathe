@@ -8,8 +8,17 @@ material. Air gaps are crossed by rapids at a safe radius. Whatever the
 nose cannot reach is left for the residual check. ID contour roughing is reported as unsupported rather than
 returning an empty success (T07 acceptance).
 
-Params: ``doc`` (radial, per offset), ``leave`` (uniform), ``feed``,
-``rpm``, ``max_passes`` (default 30).
+Params: ``doc`` (normal distance between offsets), ``feed``, ``rpm``,
+``max_passes`` (default 40) and the finish allowance (UXB-Q1):
+
+* ``allowance`` ``xz`` (default for new operations): independent
+  ``leave_radial`` (X, physical radius; the GUI shows it as Ø) and
+  ``leave_axial`` (Z). The allowance envelope is built first, as the profile
+  dilated by an axis-aligned box (±Z allowance, then +X allowance), so a
+  cylinder keeps the X value and a face keeps the Z value; the
+  contour-parallel passes are disk offsets of that envelope.
+* ``allowance`` ``normal``: one uniform normal ``leave``. A job that only has
+  ``leave`` (written before this change) plans exactly as before.
 """
 
 from __future__ import annotations
@@ -18,6 +27,7 @@ from typing import List, Tuple
 
 from ..geometry.entities import Chain
 from ..geometry.features import feature_chain
+from ..geometry.part import contour_allowance_mode
 from ..plan.moves import OpResult, Purpose
 from ._common import (NEG, Frame, HeightField, MoveBuilder, clearances, finish_result, info, pf,
                       profile_u, refuse, simplify, spindle_for, stock_u_fn, tool_for, warn)
@@ -50,7 +60,11 @@ class RoughContour(Planner):
             chain = chain.reversed()                 # front first, travel toward -Z
         nr = float(tool.nose_radius or 0.0)
         doc = pf(op, "doc", 1.0)
-        leave = pf(op, "leave", 0.2)
+        mode = contour_allowance_mode(op.params)
+        if mode == "normal":
+            leave, lx, lz = pf(op, "leave", 0.2), 0.0, 0.0
+        else:
+            leave, lx, lz = 0.0, pf(op, "leave_radial", 0.2), pf(op, "leave_axial", 0.1)
         feed = pf(op, "feed", 0.2)
         clr_r, clr_a = clearances(op, ctx)
         fr = Frame(1, 1)
@@ -61,10 +75,15 @@ class RoughContour(Planner):
         res.stats["stock_source"] = src
         zs = [q[0] for q in chain.polyline(0.1)]
         z_lo, z_hi = min(zs), max(zs)
-        margin = leave + nr + doc * 2 + clr_a
+        margin = leave + lz + nr + doc * 2 + clr_a
         hf = HeightField(z_lo - margin, z_hi + margin, 0.05)
         surf = profile_u(hf, fr, [chain.polyline(0.01)])
         tops = [top(w) for w in hf.ws]
+        if lx > 0 or lz > 0:
+            # allowance envelope first (UXB-Q1): ±Z box, then +X
+            grown = hf.dilate_box([NEG if v is None else v for v in surf], lz) if lz > 0 else \
+                [NEG if v is None else v for v in surf]
+            surf = [None if g <= NEG / 2 else g + lx for g in grown]
         floor = []
         for w, sv, tv in zip(hf.ws, surf, tops):
             if sv is not None:
@@ -120,7 +139,8 @@ class RoughContour(Planner):
         mb.pass_id = None
         mb.rapid(z_out, r_safe, Purpose.EXIT)
         dropped = 0
-        res.stats.update({"offsets": offs, "side": side, "dropped": dropped})
+        res.stats.update({"offsets": offs, "side": side, "dropped": dropped, "allowance": mode,
+                          "leave_xz": (lx, lz) if mode == "xz" else (leave, leave)})
         if not any(m.kind.value == "feed" for m in mb.moves):
             res.findings.append(info(op, "NOTHING_TO_CUT", "No offset meets the incoming material."))
         return finish_result(res, mb)

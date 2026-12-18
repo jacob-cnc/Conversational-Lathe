@@ -76,11 +76,21 @@ def test_presets_round_trip_and_side_conversion():
     assert op.type == "rough_turn" and op.params["side"] == "od" and op.tool_id == "t1"
     again = Operation.from_dict(op.to_dict())
     assert quick.op_label(again) == "Rough OD"
-    quick.convert_side(job, op.id, "id")
-    assert op.extra["preset"] == "id_rough" and op.tool_id == "t3" and op.name == "Rough bore"
-    assert not quick.tool_mismatch(job, op)
-    op.tool_id = "t1"
+    quick.convert_side(job, op.id, "id")              # UXB-Q6: tool kept until accepted
+    assert op.extra["preset"] == "id_rough" and op.tool_id == "t1" and op.name == "Rough bore"
+    assert op.params["doc"] == 0.5                      # untouched default follows the preset
     assert "bore" in quick.tool_mismatch(job, op)
+    assert quick.conversion_tool(job, op, "id").id == "t3"
+    quick.convert_side(job, op.id, "od")
+    quick.convert_side(job, op.id, "id", "t3")          # "Convert to ID and use T3"
+    assert op.tool_id == "t3" and not quick.tool_mismatch(job, op)
+    job.tools[1].min_bore = 30.0
+    from convlathe.model.document import Feature
+    job.features.append(Feature(id="f1", kind="span", side="id", params={"d": 20.0, "z_front": 0, "z_back": -50}))
+    op.feature_ids = ["f1"]
+    job.tools[1].reach = 40.0
+    probs = quick.tool_problems(job, op)
+    assert any("bore of at least" in p for p in probs) and any("reaches" in p for p in probs)
     fams = dict(quick.family_presets({"face", "rough_turn"}))
     assert all(not ok for p, ok in fams["Drilling"])
     assert [f for f, _ in quick.family_presets()][:3] == ["Facing", "OD turning", "ID turning"]
@@ -96,17 +106,22 @@ def test_finding_timing_and_review_split():
     job = Job()
     job.operations.append(Operation(id="o1", type="face", tool_id="t1"))
     fs = [_f("NO_STOCK", "info"), _f("POST_CAPABILITY_UNQUALIFIED", "info"),
+          _f("THREAD_TARGET_UNQUALIFIED", "info"),
           _f("DEPTH_SCHEDULE", op_id="o1"), _f("RAPID_INTO_MATERIAL", "refuse", op_id="o2"),
-          _f("DEPTH_SCHEDULE", op_id="o2")]
+          _f("DEPTH_SCHEDULE", op_id="o2"), _f("HOLDER_CONTACT", "warning", op_id="o2")]
     rows, hints, review, hidden = visible_findings(fs, job)
-    assert [f.code for f in rows] == ["RAPID_INTO_MATERIAL"] and hidden == 2
-    assert [f.code for f in hints] == ["NO_STOCK"] and [f.code for f in review] == ["POST_CAPABILITY_UNQUALIFIED"]
+    assert [f.code for f in rows] == ["RAPID_INTO_MATERIAL"] and hidden == 3   # estimated contact waits
+    assert [f.code for f in hints] == ["NO_STOCK"]
+    assert {f.code for f in review} == {"POST_CAPABILITY_UNQUALIFIED", "THREAD_TARGET_UNQUALIFIED"}
     rows, *_ = visible_findings(fs, job, touched={"t1"})       # the tool of o1 was edited
     assert {f.op_id for f in rows} == {"o1", "o2"}
     rows, _, _, hidden = visible_findings(fs, job, generated=True)
-    assert len(rows) == 3 and hidden == 0
+    assert len(rows) == 4 and hidden == 0
+    from convlathe.gui.panels import certainty
+    assert [certainty(f) for f in rows if f.code in ("RAPID_INTO_MATERIAL", "HOLDER_CONTACT")] == \
+        ["confirmed", "estimated"]
     groups = group_by_cause(rows)
-    assert groups[0][0] == "RAPID_INTO_MATERIAL" and len(groups[1][2]) == 2
+    assert groups[0][0] == "RAPID_INTO_MATERIAL" and [len(g[2]) for g in groups if g[0] == "DEPTH_SCHEDULE"] == [2]
 
 
 @pytest.fixture
@@ -185,3 +200,70 @@ def test_param_field_live_merges_one_undo(window):
     field.editingFinished.emit()
     assert abs(w.doc.job.operation(op.id).params["leave_radial"] - 0.2) < 1e-9   # 0.4 Ø = 0.2 radial
     assert len(w.doc.svc._undo) == n + 1
+
+
+def test_tables_commit_independent_rows_and_never_bridge(window):
+    from convlathe.gui.forms import StockTable, VertexTable
+    w = window
+    w._tree_request("add_feature", "profile")
+    fid = w.sel[1]
+    vt = w.form.widget().findChild(VertexTable)
+    vt.paste_text("0\t10\n-5\t14\n-12\t20\n", row=0, col=0)
+    # existing row 2 made invalid: keeps its last value, others still commit
+    vt.table.item(1, 1).setText("1x")
+    vt.table.item(2, 1).setText("22")
+    vt.commit()
+    assert [v["d"] for v in w.doc.job.feature(fid).params["vertices"]] == [10.0, 14.0, 22.0]
+    vt.table.item(1, 1).setText("14")
+    # new unfinished row inserted mid-chain, then a new complete row after it: held
+    vt.table.setCurrentCell(3, 0)
+    vt.insert_row()
+    vt.table.item(3, 0).setText("-20")
+    vt.table.item(4, 0).setText("-30")
+    vt.table.item(4, 1).setText("30")
+    vt.commit()
+    assert [v["z"] for v in w.doc.job.feature(fid).params["vertices"]] == [0.0, -5.0, -12.0]
+    assert "waits" in vt.status.text()
+    vt.table.item(3, 1).setText("25")
+    vt.commit()
+    assert [v["z"] for v in w.doc.job.feature(fid).params["vertices"]] == [0.0, -5.0, -12.0, -20.0, -30.0]
+    # split into a new named chain, operations flagged for reassignment
+    w.doc.edit("op", lambda j: j.operations.append(Operation(id="o9", type="finish", name="Fin",
+                                                               feature_ids=[fid])))
+    w.select("feature", fid, from_view=True)
+    w.form._split_profile(fid, 3)
+    feats = [f for f in w.doc.job.features if f.kind == "profile"]
+    assert len(feats) == 2 and len(feats[0].params["vertices"]) == 3 and feats[1].name.endswith("2")
+    w.select("feature", feats[1].id, from_view=True)
+    from PyQt5.QtWidgets import QPushButton
+    w.form.widget().findChild(QPushButton, "split_assign").click()
+    assert feats[1].id in w.doc.job.operation("o9").feature_ids
+
+    w.select("job", None, from_view=True)
+    st = w.form.widget().findChild(StockTable)
+    st.paste_text("od\t32\t0\t-40\nod\t\t0\n", row=0, col=0)     # second row incomplete
+    assert len(w.doc.job.setup.stock) == 1
+
+
+def test_contour_xz_allowance_and_face_groove_allowance():
+    from convlathe.api import quick_journal
+    from convlathe.geometry.part import op_allowance
+    from convlathe.gui import api
+    from convlathe.profiles import INDUSTRY_ZX
+    job = Job()
+    ids = quick_journal(job, 20.0, 0.0, -20.0, 30.0)
+    job.operations = [Operation(id="c1", type="rough_contour", tool_id=job.tools[0].id,
+                                feature_ids=[ids["feature"]],
+                                params={"doc": 1.0, "allowance": "xz", "leave_radial": 0.3,
+                                        "leave_axial": 0.05, "feed": 0.2})]
+    svc = api.Services()
+    if not svc.plan_job.available:
+        pytest.skip("job planner not available")
+    res = api.generate(svc, job, INDUSTRY_ZX, None, want_post=False)
+    nr = job.tools[0].nose_radius
+    cuts = [m for m in res.plan.moves if m.op_id == "c1" and m.kind.value == "feed"]
+    assert abs(min(m.end[1] for m in cuts) - nr - (10.0 + 0.3)) < 0.01      # X allowance on the cylinder
+    assert op_allowance(job.operations[0]) == (0.3, 0.05)
+    assert op_allowance(Operation(id="x", type="rough_contour", params={"leave": 0.2})) == (0.2, 0.2)
+    g = Operation(id="g", type="groove", params={"leave_floor": 0.1, "leave_wall": 0.3})
+    assert op_allowance(g, "od") == (0.1, 0.3) and op_allowance(g, "face") == (0.3, 0.1)

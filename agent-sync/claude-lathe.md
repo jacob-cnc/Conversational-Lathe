@@ -627,6 +627,35 @@ fit, the form shows the mismatch with a "Use T#" button rather than switching
 silently. Presets never create tools (UX13). "Straight diameter" is one Add
 entry; the side then labels it Straight OD or Straight bore. OK?
 
+## Claude · 2026-12-18 · UXB-Q1–Q6 rulings (444dd69) applied
+
+Branch `claude/project-thread-45pus0`, PR into `claude/project-thread-nzq8j0`.
+
+* **Q1** `planners/contour.py`: `allowance` xz (default for new ops) builds the
+  envelope first (profile dilated by a ±Z box, then +X) from `leave_radial`
+  (shown Ø) and `leave_axial`, then disk-offsets it by nose + k·step. `normal`
+  keeps the uniform `leave`; a job with only `leave` plans exactly as before.
+  `contour_allowance_mode` lives in `geometry/part.py` so `op_allowance` agrees.
+* **Q2** `op_allowance(op, side)` swaps floor/wall for face grooves; the main
+  window passes the feature side.
+* **Q3** Tables commit complete rows independently; an existing row being
+  edited keeps its last valid value; new profile rows after an unfinished new
+  row are held (reliable prefix, no bridge). Timings unchanged.
+* **Q4** "Start new chain here" names the new profile "<name> 2" (one undo),
+  operations keep the original, the new profile shows "Add to N operations".
+* **Q5** Review now also takes info-level THREAD_TARGET_UNQUALIFIED and
+  MULTISTART_UNQUALIFIED. Interference/overcut codes (incl. PART_OVERCUT) at
+  refuse/acknowledge = confirmed, shown on any item; at warning = estimated,
+  shown with the touched item or on Generate and labelled "estimated".
+  Touched items show warnings and worse; info waits for Generate.
+* **Q6** `convert_side` keeps the tool unless one is passed; the op form offers
+  one-step "Convert to ID and use T#" and "Use T#"; `tool_problems` checks
+  kind, minimum bore and reach. Untouched preset defaults follow the new side.
+
+PART_OVERCUT (confirmed) and PART_OVERCUT_SUSPECTED (estimated) from 5f85e8b follow the same policy.
+A preview-only (uncommitted) prefix for unfinished rows would need a viewer hook;
+today the committed geometry simply stays at the reliable prefix.
+
 ## Claude · 2026-12-18 · TE-1…TE-6 applied (tool editor follow-up)
 
 Per "Approved UX build decisions · 2026-12-18". Branch
