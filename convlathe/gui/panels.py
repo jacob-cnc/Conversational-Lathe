@@ -13,10 +13,81 @@ from PyQt5.QtGui import QDoubleValidator
 
 from ..units import Kind, Units, from_internal, to_internal
 
-SEV_COLOR = {"info": "#2563eb", "warning": "#b45309", "acknowledge": "#7c3aed", "refuse": "#b91c1c"}
+SEV_ORDER = ("refuse", "acknowledge", "warning", "info")
+
+
+def sev_color(sev: str) -> str:
+    from . import theme
+    t = theme.current()
+    return {"info": t.info, "warning": t.warn, "acknowledge": t.accent, "refuse": t.error}.get(sev, t.muted)
+
+
+# UX17: routine qualification status moves to the Review summary; evidence
+# status itself is unchanged (nothing is promoted to hide a notice).
+REVIEW_ONLY_CODES = frozenset({"POST_CAPABILITY_UNQUALIFIED"})
+# UX21: optional stock coverage is a contextual hint, never a row before Generate.
+HINT_CODES = frozenset({"NO_STOCK", "STOCK_UNKNOWN", "STOCK_ASSUMED"})
+# UX21: confirmed interference shows promptly whatever was touched.
+INTERFERENCE_CODES = frozenset({"RAPID_INTO_MATERIAL", "HOLDER_COLLISION", "HOLDER_CONTACT",
+                                "START_IN_MATERIAL", "OUTSIDE_TRAVEL", "OUTSIDE_LIMITS",
+                                "CROSSES_CENTRE", "COMP_OFF_OVERCUT"})
+
+
+def visible_findings(findings, job, touched=frozenset(), generated: bool = False):
+    """Split findings for the panel (UX17, UX21).
+
+    Returns ``(rows, hints, review, hidden)``: rows to list, info-level stock
+    coverage hints, review-only qualification notices and the number held back
+    until Generate. Before Generate a finding is listed when it points at a
+    touched item (operation, feature, or an operation using a touched tool or
+    feature) or is a confirmed interference. Generate lists everything.
+    """
+    touched = set(touched or ())
+    rows, hints, review, hidden = [], [], [], 0
+    for f in findings:
+        sev = f.severity.value
+        if f.code in REVIEW_ONLY_CODES and sev == "info":
+            review.append(f)
+            continue
+        if f.code in HINT_CODES and sev == "info":
+            hints.append(f)
+            continue
+        if generated or (f.code in INTERFERENCE_CODES and sev != "info") or _touches(f, job, touched):
+            rows.append(f)
+        else:
+            hidden += 1
+    return rows, hints, review, hidden
+
+
+def _touches(f, job, touched: set) -> bool:
+    if not touched:
+        return False
+    if f.op_id in touched or f.feature_id in touched:
+        return True
+    op = job.operation(f.op_id) if f.op_id else None
+    if op is not None and (op.tool_id in touched or touched.intersection(op.feature_ids)):
+        return True
+    return False
+
+
+def group_by_cause(findings) -> List[tuple]:
+    """[(code, worst severity, [findings])], worst cause first (UX21)."""
+    groups: Dict[str, list] = {}
+    for f in findings:
+        groups.setdefault(f.code, []).append(f)
+    out = []
+    for code, fs in groups.items():
+        worst = min(fs, key=lambda f: SEV_ORDER.index(f.severity.value)
+                    if f.severity.value in SEV_ORDER else 9).severity.value
+        out.append((code, worst, fs))
+    out.sort(key=lambda g: (SEV_ORDER.index(g[1]) if g[1] in SEV_ORDER else 9, g[0]))
+    return out
 
 
 class FindingsPanel(QWidget):
+    """Findings grouped by cause. Quiet until the operator edits something or
+    generates (UX21); routine qualification notices go to Review (UX17)."""
+
     focus_finding = pyqtSignal(object)          # Finding
     acknowledge = pyqtSignal(str)               # finding key
 
@@ -25,14 +96,20 @@ class FindingsPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(2, 2, 2, 2)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Severity", "Code", "Message", "Operation", "Location"])
-        self.tree.setColumnWidth(0, 90)
-        self.tree.setColumnWidth(1, 190)
-        self.tree.setColumnWidth(2, 520)
+        self.tree.setHeaderLabels(["Cause / message", "Severity", "Operation", "Location"])
+        self.tree.setColumnWidth(0, 560)
+        self.tree.setColumnWidth(1, 100)
+        self.tree.setColumnWidth(2, 180)
         self.tree.itemClicked.connect(self._clicked)
         lay.addWidget(self.tree)
+        self.hint = QLabel("")
+        self.hint.setProperty("role", "hint")
+        self.hint.setWordWrap(True)
+        self.hint.hide()
+        lay.addWidget(self.hint)
         row = QHBoxLayout()
-        self.status = QLabel("Not generated")
+        self.status = QLabel("Findings appear for what you edit. Generate (F5) runs every check.")
+        self.status.setProperty("role", "muted")
         self.ack_btn = QPushButton("Acknowledge selected")
         self.ack_btn.setEnabled(False)
         self.ack_btn.clicked.connect(self._ack)
@@ -40,36 +117,78 @@ class FindingsPanel(QWidget):
         row.addWidget(self.ack_btn)
         lay.addLayout(row)
         self._findings: List = []
+        self.review_findings: List = []
         self.units = Units.MM
+        self._last = None
 
-    def set_findings(self, findings, job, notes: List[str] = ()) -> None:
+    def _loc(self, f) -> str:
+        if not f.location:
+            return ""
+        z, r = f.location
+        return (f"Z{from_internal(z, Kind.AXIAL, self.units):.4g} "
+                f"Ø{from_internal(2 * r, Kind.DIAMETER, self.units):.4g}")
+
+    def _item(self, parent, f, job, acked, text=None):
+        op = job.operation(f.op_id) if f.op_id else None
+        sev = f.severity.value + (" ✓" if f.key in acked else "")
+        cols = [text or f.message, sev, (op.name if op else (f.op_id or "")), self._loc(f)]
+        it = QTreeWidgetItem(parent, cols) if parent is not None else QTreeWidgetItem(cols)
+        it.setForeground(1, QColor(sev_color(f.severity.value)))
+        it.setToolTip(0, f"{f.code}: {f.message}" + ("\nActions: " + ", ".join(f.actions) if f.actions else ""))
+        it.setData(0, Qt.UserRole, f)
+        return it
+
+    def set_findings(self, findings, job, notes: List[str] = (), touched=frozenset(),
+                     generated: bool = False) -> None:
+        self._last = (list(findings), job, list(notes), set(touched or ()), generated)
         self.tree.clear()
         self._findings = list(findings)
+        rows, hints, review, hidden = visible_findings(self._findings, job, touched, generated)
+        self.review_findings = review
         acked = set(job.acknowledged)
-        for n, f in enumerate(sorted(self._findings, key=lambda f: -f.severity.rank)):
-            op = job.operation(f.op_id) if f.op_id else None
-            loc = ""
-            if f.location:
-                z, r = f.location
-                loc = (f"Z{from_internal(z, Kind.AXIAL, self.units):.3f} "
-                       f"Ø{from_internal(2 * r, Kind.DIAMETER, self.units):.3f}")
-            sev = f.severity.value + (" ✓" if f.key in acked else "")
-            it = QTreeWidgetItem([sev, f.code, f.message, (op.name if op else (f.op_id or "")), loc])
-            it.setForeground(0, QColor(SEV_COLOR.get(f.severity.value, "#333")))
-            it.setToolTip(2, f.message + ("\nActions: " + ", ".join(f.actions) if f.actions else ""))
-            it.setData(0, Qt.UserRole, f)
-            self.tree.addTopLevelItem(it)
-        for msg in notes:
-            it = QTreeWidgetItem(["note", "", msg, "", ""])
-            it.setForeground(0, QColor("#6b7280"))
-            self.tree.addTopLevelItem(it)
-        counts = {}
-        for f in self._findings:
+        for code, worst, fs in group_by_cause(rows):
+            if len(fs) == 1:
+                self.tree.addTopLevelItem(self._item(None, fs[0], job, acked))
+                continue
+            head = QTreeWidgetItem([f"{_cause_title(code, fs)}  ({len(fs)})", worst, "", ""])
+            head.setForeground(1, QColor(sev_color(worst)))
+            head.setToolTip(0, code)
+            f0 = head.font(0)
+            f0.setBold(True)
+            head.setFont(0, f0)
+            self.tree.addTopLevelItem(head)
+            for f in fs:
+                self._item(head, f, job, acked)
+            head.setExpanded(worst in ("refuse", "acknowledge"))
+        if generated or touched:
+            for msg in notes:
+                it = QTreeWidgetItem([msg, "note", "", ""])
+                it.setForeground(1, QColor(sev_color("")))
+                self.tree.addTopLevelItem(it)
+        self.hint.setVisible(bool(hints))
+        if hints:
+            self.hint.setText("Tip: " + hints[0].message.rstrip(".") +
+                              ". Declaring stock (Setup) lets roughing and rapids be checked against it.")
+        counts: Dict[str, int] = {}
+        for f in rows:
             counts[f.severity.value] = counts.get(f.severity.value, 0) + 1
-        self._summary = " · ".join(f"{v} {k}" for k, v in counts.items()) or "No findings"
+        if not generated and not rows:
+            summary = "Findings appear for what you edit. Generate (F5) runs every check."
+        else:
+            summary = " · ".join(f"{counts[k]} {k}" for k in SEV_ORDER if k in counts) or "No findings"
+        if hidden:
+            summary += f"   ({hidden} more on Generate)"
+        if review:
+            summary += "   · qualification status in Review"
+        self._summary = summary
         self.status.setText(self._summary + self._check_note)
 
-    _summary = "Not generated"
+    def refresh_units(self) -> None:
+        if self._last is not None:
+            findings, job, notes, touched, generated = self._last
+            self.set_findings(findings, job, notes, touched, generated)
+
+    _summary = "Findings appear for what you edit. Generate (F5) runs every check."
     _check_note = ""
 
     def set_checking(self, running: bool, seconds: Optional[float] = None) -> None:
@@ -82,7 +201,9 @@ class FindingsPanel(QWidget):
         else:
             self._check_note = ""
         self.status.setText(self._summary + self._check_note)
-        self.status.setStyleSheet("color:#b45309" if running else "")
+        self.status.setProperty("role", "warn" if running else "muted")
+        from .theme import repolish
+        repolish(self.status)
 
     def _clicked(self, it, _col) -> None:
         f = it.data(0, Qt.UserRole)
@@ -95,6 +216,35 @@ class FindingsPanel(QWidget):
         f = it.data(0, Qt.UserRole) if it else None
         if f:
             self.acknowledge.emit(f.key)
+
+
+def _cause_title(code: str, fs) -> str:
+    """A readable heading for a group: the code in words."""
+    return code.replace("_", " ").capitalize()
+
+
+class TouchTracker:
+    """Which items the operator has edited since load (UX21). The main window
+    feeds it the selection at each document change; ``touched`` goes to
+    ``FindingsPanel.set_findings``. Loading or New resets it."""
+
+    def __init__(self):
+        self.touched: set = set()
+        self.generated = False
+
+    def reset(self) -> None:
+        self.touched.clear()
+        self.generated = False
+
+    def edited(self, kind: str, ident) -> None:
+        if kind in ("op", "feature", "tool") and ident:
+            self.touched.add(ident)
+        self.generated = False if kind == "reset" else self.generated
+
+    def edited_new(self, before_ids: set, job) -> None:
+        """Mark items that appeared in this edit (quick entry, Add, duplicate)."""
+        now = {o.id for o in job.operations} | {f.id for f in job.features} | {t.id for t in job.tools}
+        self.touched |= now - before_ids
 
 
 class NgcPanel(QWidget):
@@ -139,7 +289,9 @@ class NgcPanel(QWidget):
     def mark_stale(self, stale: bool) -> None:
         t = self.info.text().split("   ⚠")[0]
         self.info.setText(t + ("   ⚠ STALE: job changed since generation" if stale else ""))
-        self.info.setStyleSheet("color:#b91c1c" if stale else "")
+        self.info.setProperty("role", "error" if stale else "")
+        from .theme import repolish
+        repolish(self.info)
 
     def show_move(self, move_id: Optional[str]) -> None:
         lines = self.move_lines.get(move_id, []) if move_id else []
@@ -149,7 +301,8 @@ class NgcPanel(QWidget):
             if not block.isValid():
                 continue
             sel = QTextEdit.ExtraSelection()
-            sel.format.setBackground(QColor("#fde68a"))
+            from . import theme
+            sel.format.setBackground(QColor(theme.current().accent_soft))
             sel.format.setProperty(QTextFormat.FullWidthSelection, True)
             sel.cursor = QTextCursor(block)
             sels.append(sel)
@@ -214,8 +367,7 @@ class QuickEntry(QGroupBox):
             zf = to_internal(float(self.zf.text()), Kind.AXIAL, self.units)
             zb = to_internal(float(self.zb.text()), Kind.AXIAL, self.units)
         except ValueError:
-            self.msg.setText("Enter Ø, Z front and Z back.")
-            self.msg.setStyleSheet("color:#b91c1c")
+            self.report("Enter Ø, Z front and Z back.", ok=False)
             return
         st = self.stock.text().strip()
         stock = to_internal(float(st), Kind.DIAMETER, self.units) if st else None
@@ -224,4 +376,6 @@ class QuickEntry(QGroupBox):
 
     def report(self, text: str, ok: bool = True) -> None:
         self.msg.setText(text)
-        self.msg.setStyleSheet("color:#15803d" if ok else "color:#b91c1c")
+        self.msg.setProperty("role", "ok" if ok else "error")
+        from .theme import repolish
+        repolish(self.msg)

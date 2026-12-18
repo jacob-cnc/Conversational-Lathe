@@ -4,7 +4,8 @@ records; this module only validates entry and picks defaults."""
 
 from __future__ import annotations
 
-from typing import Optional
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
 
 from ..model.document import Job, Operation, new_id
 
@@ -44,7 +45,10 @@ DEFAULT_PARAMS = {
 
 
 def new_operation(job: Job, type_name: str, feature_ids=None, tool_id=None) -> Operation:
+    """Add an operation by preset id (UX18 menu) or bare planner type."""
     from .schema import OP_LABELS, OP_TOOL_KIND
+    if tool_id is None and type_name in PRESET_BY_ID:
+        return new_operation_from_preset(job, type_name, feature_ids)
     if tool_id is None and type_name in OP_TOOL_KIND:
         t = next((t for t in job.tools if t.kind == OP_TOOL_KIND[type_name]), None)
         tool_id = t.id if t else None
@@ -53,3 +57,182 @@ def new_operation(job: Job, type_name: str, feature_ids=None, tool_id=None) -> O
                    params=dict(DEFAULT_PARAMS.get(type_name, {})))
     job.operations.append(op)
     return op
+
+
+# ---- UX18: operation families -------------------------------------------------
+#
+# A preset is an existing planner type plus starting parameters. The preset id
+# is saved in ``op.extra["preset"]`` so the label survives reload; the planner
+# only ever sees ``op.type`` and ``op.params`` (the effective parameters), so a
+# job with presets plans exactly like one without. Cycle strategy (G76/G33,
+# G83/explicit) stays a parameter inside the operation.
+
+@dataclass(frozen=True)
+class Preset:
+    id: str
+    family: str
+    label: str
+    type: str
+    params: Dict = field(default_factory=dict)
+    tool_kind: Optional[str] = None      # preferred tool kind (None = any / not needed)
+    side: str = ""                       # od | id | face | "" (follows the feature)
+    tip: str = ""
+
+
+FAMILIES = ("Facing", "OD turning", "ID turning", "Threading", "Drilling", "Grooving",
+            "Part off", "Manual", "Events")
+
+PRESETS: Tuple[Preset, ...] = (
+    Preset("face", "Facing", "Face", "face", {"doc": 0.5, "feed": 0.15, "rpm": 800}, "turn_od", "face"),
+    Preset("od_rough", "OD turning", "Rough OD", "rough_turn",
+           {**DEFAULT_PARAMS["rough_turn"], "side": "od"}, "turn_od", "od",
+           "Straight passes along Z down to the X/Z allowance"),
+    Preset("od_rough_x", "OD turning", "Rough OD by facing passes", "rough_turn",
+           {**DEFAULT_PARAMS["rough_turn"], "side": "od", "direction": "x"}, "turn_od", "od",
+           "Layers along X, for short, large steps"),
+    Preset("od_finish", "OD turning", "Finish OD", "finish",
+           {**DEFAULT_PARAMS["finish"], "side": "od"}, "turn_od", "od"),
+    Preset("od_contour", "OD turning", "Contour rough OD", "rough_contour",
+           {"doc": 0.5, "leave": 0.2, "feed": 0.2, "rpm": 800}, "turn_od", "od",
+           "Passes parallel to the profile, for castings and pre-formed stock"),
+    Preset("id_rough", "ID turning", "Rough bore", "rough_turn",
+           {**DEFAULT_PARAMS["rough_turn"], "side": "id", "doc": 0.5}, "bore", "id"),
+    Preset("id_finish", "ID turning", "Finish bore", "finish",
+           {**DEFAULT_PARAMS["finish"], "side": "id"}, "bore", "id"),
+    Preset("id_contour", "ID turning", "Contour bore", "rough_contour",
+           {"doc": 0.3, "leave": 0.15, "feed": 0.15, "rpm": 800}, "bore", "id"),
+    Preset("thread_od", "Threading", "OD thread", "thread",
+           {"passes": 8, "infeed_angle": 29.5, "spring_passes": 1, "native": "auto", "rpm": 300},
+           "thread_od", "od", "Native G76 when available, explicit G33 passes otherwise (see Native cycle)"),
+    Preset("thread_id", "Threading", "ID thread", "thread",
+           {"passes": 10, "infeed_angle": 29.5, "spring_passes": 1, "native": "auto", "rpm": 250},
+           "thread_id", "id"),
+    Preset("drill_center", "Drilling", "Centre drill", "drill",
+           {"depth": 3.0, "peck": 0.0, "feed": 0.05, "rpm": 1200, "point_angle": 90.0}, "drill", "",
+           "Short spot with no peck"),
+    Preset("drill", "Drilling", "Drill", "drill",
+           {"peck": 0.0, "feed": 0.1, "rpm": 800}, "drill", "", "Straight feed to depth"),
+    Preset("drill_peck", "Drilling", "Peck drill", "drill",
+           {"peck": 5.0, "retract": "full", "feed": 0.1, "rpm": 800}, "drill", "",
+           "Full retract between pecks (G83)"),
+    Preset("drill_chip_break", "Drilling", "Chip-break drill", "drill",
+           {"peck": 3.0, "retract": "chip_break", "feed": 0.1, "rpm": 800}, "drill", "",
+           "Short back-off between pecks (G73)"),
+    Preset("groove_od", "Grooving", "OD groove", "groove",
+           {"strategy": "plunge", "finish": True, "feed": 0.05, "rpm": 500}, "groove_od", "od"),
+    Preset("groove_id", "Grooving", "ID groove", "groove",
+           {"strategy": "plunge", "finish": True, "feed": 0.04, "rpm": 400}, "groove_id", "id"),
+    Preset("groove_face", "Grooving", "Face groove", "groove",
+           {"strategy": "plunge", "finish": True, "feed": 0.04, "rpm": 400}, "groove_face", "face"),
+    Preset("groove_profile", "Grooving", "Profile groove", "groove",
+           {"strategy": "plunge", "finish": True, "feed": 0.05, "rpm": 500}, "groove_od", "od",
+           "Groove feature with a profile or wall angle (trapezoid, radius floor)"),
+    Preset("form_plunge", "Grooving", "Form plunge", "form", {"feed": 0.04, "rpm": 400}, "form", "od"),
+    Preset("part", "Part off", "Part off", "part",
+           {"datum": "finished_face", "separation_pause": True, "feed": 0.05, "rpm": 500}, "part", "od"),
+    Preset("quick_moves", "Manual", "Quick moves", "quick_moves", {"moves": []}, None, "",
+           "Explicit moves typed as Z / Ø"),
+    Preset("event_stop", "Events", "Stop (M0)", "event", {"event": "stop", "text": ""}),
+    Preset("event_inspection", "Events", "Inspection stop", "event", {"event": "inspection", "text": "Measure"}),
+    Preset("event_dwell", "Events", "Dwell", "event", {"event": "dwell", "seconds": 1.0}),
+    Preset("event_message", "Events", "Operator message", "event", {"event": "comment", "text": ""}),
+    Preset("event_coolant", "Events", "Coolant", "event", {"event": "coolant", "text": "on"}),
+)
+
+PRESET_BY_ID: Dict[str, Preset] = {p.id: p for p in PRESETS}
+
+
+def family_presets(available_types=None) -> List[Tuple[str, List[Tuple[Preset, bool]]]]:
+    """[(family, [(preset, available)])] in display order. ``available_types``
+    = registered planner types (None = assume all); unavailable entries are
+    still listed so the menu shows what exists, but disabled."""
+    out = []
+    for fam in FAMILIES:
+        rows = [(p, available_types is None or p.type in available_types) for p in PRESETS if p.family == fam]
+        if rows:
+            out.append((fam, rows))
+    return out
+
+
+def preset_of(op) -> Optional[Preset]:
+    return PRESET_BY_ID.get((op.extra or {}).get("preset", ""))
+
+
+def op_label(op) -> str:
+    """Operator-facing type label: the preset label when one is saved."""
+    from .schema import OP_LABELS
+    p = preset_of(op)
+    if p is not None:
+        return p.label
+    if op.type in ("rough_turn", "finish") and (op.params or {}).get("side") == "id":
+        return {"rough_turn": "Rough bore", "finish": "Finish bore"}[op.type]
+    return OP_LABELS.get(op.type, op.type)
+
+
+def _pick_tool(job: Job, kind: Optional[str]):
+    if kind is None:
+        return None
+    t = next((t for t in sorted(job.tools, key=lambda t: t.number) if t.kind == kind), None)
+    return t.id if t else None
+
+
+def new_operation_from_preset(job: Job, preset_id: str, feature_ids=None) -> Operation:
+    """Add an operation from a family preset. Picks the job's first tool of the
+    preferred kind (never creates one: UX13 keeps jobs free of unused tools)."""
+    p = PRESET_BY_ID[preset_id]
+    feats = [f for f in (job.feature(i) for i in (feature_ids or [])) if f is not None]
+    params = dict(p.params)
+    if p.type == "thread" and feats:
+        internal = bool(feats[0].params.get("internal")) or feats[0].side == "id"
+        if internal != (p.side == "id"):
+            p = PRESET_BY_ID["thread_id" if internal else "thread_od"]
+            params = dict(p.params)
+    op = Operation(id=new_id("op"), type=p.type, name=p.label, tool_id=_pick_tool(job, p.tool_kind),
+                   feature_ids=[f.id for f in feats], params=params, extra={"preset": p.id})
+    job.operations.append(op)
+    return op
+
+
+# Preset that matches each side, for operations where side stays editable.
+SIDE_SWAP = {"od_rough": "id_rough", "id_rough": "od_rough", "od_finish": "id_finish",
+             "id_finish": "od_finish", "od_contour": "id_contour", "id_contour": "od_contour",
+             "od_rough_x": "id_rough"}
+
+
+def tool_mismatch(job: Job, op) -> str:
+    """Empty when the operation's tool fits its preset/side, else a sentence
+    for the operator (UX18: reassess dependent tooling after a side change)."""
+    p = preset_of(op)
+    want = p.tool_kind if p else None
+    side = (op.params or {}).get("side")
+    if op.type in ("rough_turn", "finish", "rough_contour") and side in ("od", "id"):
+        want = "turn_od" if side == "od" else "bore"
+    if want is None:
+        return ""
+    t = job.tool(op.tool_id)
+    if t is None:
+        return f"No tool selected. This operation expects a {want.replace('_', ' ')} tool."
+    if t.kind != want and not (t.kind == "custom" or (want == "turn_od" and t.kind in ("form",))):
+        return (f"T{t.number} is a {t.kind.replace('_', ' ')} tool; this operation expects "
+                f"a {want.replace('_', ' ')} tool.")
+    return ""
+
+
+def convert_side(job: Job, op_id: str, side: str) -> None:
+    """Explicit OD/ID conversion: side, preset and a matching tool together."""
+    op = job.operation(op_id)
+    op.params["side"] = side
+    pid = (op.extra or {}).get("preset")
+    if pid in SIDE_SWAP:
+        cur = PRESET_BY_ID[pid]
+        if cur.side != side:
+            new = PRESET_BY_ID[SIDE_SWAP[pid]]
+            op.extra["preset"] = new.id
+            if op.name in ("", cur.label):
+                op.name = new.label
+    want = "turn_od" if side == "od" else "bore"
+    t = job.tool(op.tool_id)
+    if t is None or t.kind != want:
+        tid = _pick_tool(job, want)
+        if tid is not None:
+            op.tool_id = tid

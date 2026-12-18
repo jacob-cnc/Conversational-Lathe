@@ -10,18 +10,20 @@ from __future__ import annotations
 import json
 from typing import Callable, Dict, List, Optional
 
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QDoubleValidator, QIntValidator
-from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
+from PyQt5.QtCore import QEvent, QTimer, Qt, pyqtSignal
+from PyQt5.QtGui import QBrush, QColor, QDoubleValidator, QIntValidator, QKeySequence
+from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
                              QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
                              QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
                              QHeaderView, QAbstractItemView)
 
 from ..units import Kind, Units, from_internal, to_internal
+from . import theme
+from .theme import repolish
 from .schema import (BLANK_SCHEMA, F, FEATURE_KINDS, FEATURE_SCHEMAS, OP_LABELS, OP_SCHEMAS,
-                     TOOL_SCHEMA, unknown_keys)
+                     TOOL_SCHEMA, feature_label, op_schema, unknown_keys)
 
-UNIT_SUFFIX = {Kind.DIAMETER: "{u}", Kind.RADIUS: "{u}", Kind.AXIAL: "{u}", Kind.LENGTH: "{u}",
+UNIT_SUFFIX = {Kind.DIAMETER: "{u}", Kind.DIAMETRAL_DEPTH: "{u}", Kind.RADIUS: "{u}", Kind.AXIAL: "{u}", Kind.LENGTH: "{u}",
                Kind.FEED_PER_REV: "{u}/rev", Kind.FEED_PER_MIN: "{u}/min", Kind.PITCH: "{u}/rev",
                Kind.RPM: "rpm", Kind.ANGLE: "°", Kind.TIME: "s"}
 
@@ -43,10 +45,25 @@ def fmt_display(v, kind: Optional[Kind], units: Units, widget: str = "number") -
     return "0" if s in ("-0", "") else s
 
 
+def _set_invalid(w: QWidget, bad: bool) -> None:
+    """Mark a field invalid with the theme's error border (UX2: keep the
+    entry local and highlighted instead of a red panel)."""
+    if bool(w.property("invalid")) != bad:
+        w.setProperty("invalid", bad)
+        repolish(w)
+
+
 class ParamForm(QWidget):
-    """Form for a flat dict of values described by a list of ``F``."""
+    """Form for a flat dict of values described by a list of ``F``.
+
+    UX2: number fields commit while typing (debounced) as soon as the text
+    parses, and again when editing finishes; a text that does not parse stays
+    in the field, highlighted, and the document keeps its last valid value.
+    All commits made while one field keeps focus are one undo step
+    (``merge_token``)."""
 
     edited = pyqtSignal(str, object)     # key, stored value (mm) or None to clear
+    DEBOUNCE_MS = 450
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -54,6 +71,13 @@ class ParamForm(QWidget):
         self.layout_.setLabelAlignment(Qt.AlignRight)
         self.widgets: Dict[str, QWidget] = {}
         self.units = Units.MM
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(self.DEBOUNCE_MS)
+        self._timer.timeout.connect(self._flush)
+        self._pending: Optional[tuple] = None
+        self._session = 0              # bumps when a field loses focus / finishes
+        self.merge_token = None        # (form id, key, session) of the commit in flight
 
     def build(self, fields: List[F], values: dict, units: Units) -> None:
         while self.layout_.rowCount():
@@ -73,39 +97,38 @@ class ParamForm(QWidget):
                 w.setToolTip(f.tip)
             self.layout_.addRow(lab, w)
 
+    def _emit(self, key: str, value, merge: bool = False) -> None:
+        self.merge_token = (id(self), key, self._session) if merge else None
+        self.edited.emit(key, value)
+
     def _make(self, f: F, v) -> QWidget:
         if f.widget == "choice":
             w = QComboBox()
-            w.addItem("")
-            w.addItems(list(f.choices))
+            w.addItem("", None)
+            for c in f.choices:
+                w.addItem(f.labels.get(c, c), c)
             if v is not None and str(v) not in f.choices:
-                w.addItem(str(v))
-            w.setCurrentText("" if v is None else str(v))
-            w.activated.connect(lambda _i, w=w, f=f: self.edited.emit(f.key, w.currentText() or None))
+                w.addItem(str(v), str(v))
+            idx = w.findData(None if v is None else str(v))
+            w.setCurrentIndex(max(idx, 0))
+            w.activated.connect(lambda _i, w=w, f=f: self._emit(f.key, w.currentData() or None))
             return w
         if f.widget == "bool":
             w = QCheckBox()
             w.setChecked(bool(v))
-            w.toggled.connect(lambda on, f=f: self.edited.emit(f.key, bool(on)))
+            w.toggled.connect(lambda on, f=f: self._emit(f.key, bool(on)))
             return w
         if f.widget == "json":
+            # live: commits whenever the text parses (no Apply)
             w = QPlainTextEdit(json.dumps(v if v is not None else [], indent=1))
             w.setMaximumHeight(120)
-            btn = QPushButton("Apply")
-            box = QWidget()
-            lay = QVBoxLayout(box)
-            lay.setContentsMargins(0, 0, 0, 0)
-            lay.addWidget(w)
-            lay.addWidget(btn)
+            w.setProperty("orig", w.toPlainText())
 
-            def apply_json(w=w, f=f):
-                try:
-                    self.edited.emit(f.key, json.loads(w.toPlainText() or "null"))
-                    w.setStyleSheet("")
-                except ValueError:
-                    w.setStyleSheet("background:#fee2e2")
-            btn.clicked.connect(apply_json)
-            return box
+            def changed(w=w, f=f):
+                self._pending = ("json", w, f)
+                self._timer.start()
+            w.textChanged.connect(changed)
+            return w
         w = QLineEdit(fmt_display(v, f.kind, self.units, f.widget) if f.widget != "text" else (v or ""))
         if f.widget == "int":
             w.setValidator(QIntValidator())
@@ -114,31 +137,66 @@ class ParamForm(QWidget):
             val.setNotation(QDoubleValidator.StandardNotation)
             w.setValidator(val)
         w.setProperty("orig", w.text())
-        w.editingFinished.connect(lambda w=w, f=f: self._commit_line(w, f))
+        if f.widget == "number":          # ints (T number, passes) commit on finish only
+            def typed(_t, w=w, f=f):
+                self._pending = ("line", w, f)
+                self._timer.start()
+            w.textEdited.connect(typed)
+        w.editingFinished.connect(lambda w=w, f=f: self._finish(w, f))
         return w
 
-    def _commit_line(self, w: QLineEdit, f: F) -> None:
+    def _flush(self) -> None:
+        pending, self._pending = self._pending, None
+        if pending is None:
+            return
+        what, w, f = pending
+        if what == "json":
+            try:
+                value = json.loads(w.toPlainText() or "null")
+            except ValueError:
+                _set_invalid(w, True)
+                return
+            _set_invalid(w, False)
+            if w.toPlainText() != w.property("orig"):
+                w.setProperty("orig", w.toPlainText())
+                self._emit(f.key, value, merge=True)
+            return
+        self._commit_line(w, f, live=True)
+
+    def _finish(self, w: QLineEdit, f: F) -> None:
+        self._timer.stop()
+        self._pending = None
+        self._commit_line(w, f)
+        self._session += 1
+
+    def _commit_line(self, w: QLineEdit, f: F, live: bool = False) -> None:
         txt = w.text().strip()
         if txt == w.property("orig"):
+            _set_invalid(w, False)
             return
-        w.setProperty("orig", txt)
         if f.widget == "text":
-            self.edited.emit(f.key, txt)
+            w.setProperty("orig", txt)
+            self._emit(f.key, txt, merge=live)
             return
         if txt == "":
-            self.edited.emit(f.key, None)
+            if live:
+                return                   # clearing a field commits when editing finishes
+            w.setProperty("orig", txt)
+            self._emit(f.key, None)
             return
         try:
-            if f.widget == "int":
-                self.edited.emit(f.key, int(txt))
-            else:
-                self.edited.emit(f.key, to_internal(float(txt), f.kind or Kind.COUNT, self.units))
+            value = int(txt) if f.widget == "int" else to_internal(float(txt), f.kind or Kind.COUNT, self.units)
         except ValueError:
-            w.setStyleSheet("background:#fee2e2")
+            _set_invalid(w, True)        # e.g. "-" or "1e": keep it local
+            return
+        _set_invalid(w, False)
+        w.setProperty("orig", txt)
+        self._emit(f.key, value, merge=True)
 
 
 class ExtraParams(QGroupBox):
-    """Parameters a planner stored that the schema does not know (kept, editable)."""
+    """Parameters a planner stored that the schema does not know (kept, editable).
+    Commits when the JSON parses (debounced), no Apply."""
 
     edited = pyqtSignal(dict)
 
@@ -147,161 +205,375 @@ class ExtraParams(QGroupBox):
         lay = QVBoxLayout(self)
         self.text = QPlainTextEdit()
         self.text.setMaximumHeight(90)
-        self.btn = QPushButton("Apply")
         lay.addWidget(self.text)
-        lay.addWidget(self.btn)
-        self.btn.clicked.connect(self._apply)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(600)
+        self._timer.timeout.connect(self._apply)
+        self._orig = "{}"
+        self.text.textChanged.connect(self._timer.start)
 
     def set(self, d: dict) -> None:
-        self.text.setPlainText(json.dumps(d, indent=1) if d else "{}")
-        self.text.setStyleSheet("")
+        self.text.blockSignals(True)
+        self._orig = json.dumps(d, indent=1) if d else "{}"
+        self.text.setPlainText(self._orig)
+        self.text.blockSignals(False)
+        _set_invalid(self.text, False)
 
     def _apply(self) -> None:
+        if self.text.toPlainText() == self._orig:
+            return
         try:
             d = json.loads(self.text.toPlainText() or "{}")
             if not isinstance(d, dict):
                 raise ValueError
-            self.edited.emit(d)
         except ValueError:
-            self.text.setStyleSheet("background:#fee2e2")
+            _set_invalid(self.text, True)
+            return
+        _set_invalid(self.text, False)
+        self._orig = self.text.toPlainText()
+        self.edited.emit(d)
 
 
-class VertexTable(QGroupBox):
-    """Profile feature vertices: Z and Ø per row, front to chuck."""
+# ---- live tables (UX2, UX10) --------------------------------------------------
+
+class CellError(ValueError):
+    pass
+
+
+class LiveTable(QGroupBox):
+    """Spreadsheet-style table that edits the document directly.
+
+    * Fully blank rows are ignored anywhere; a trailing blank row is always
+      present for the next entry.
+    * A partly filled or unparsable row stays local: its bad cells are
+      highlighted and nothing is committed while any row is incomplete, so a
+      chain is never connected across a row the operator has not finished.
+      The viewer keeps showing the last valid geometry.
+    * Valid edits commit after a short pause (debounced). One commit = one
+      undo step; a multirow paste is one commit.
+    * Ctrl+V pastes tab/comma/space separated rows; Delete clears cells;
+      Insert/Remove act on the current row. Row numbers renumber themselves.
+
+    Subclasses define ``COLUMNS`` (header templates), ``parse_row(texts,
+    extra) -> dict`` (raise ``CellError`` with the bad column indexes in
+    ``args[0]``) and ``row_texts(value) -> list``.
+    """
 
     edited = pyqtSignal(list)
+    COLUMNS: tuple = ()
+    REQUIRED: tuple = ()          # column indexes that must be filled
+    DEBOUNCE_MS = 350
+
+    def __init__(self, title: str, parent=None):
+        super().__init__(title, parent)
+        lay = QVBoxLayout(self)
+        self.table = QTableWidget(0, len(self.COLUMNS))
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.setEditTriggers(QAbstractItemView.AllEditTriggers)
+        self.table.installEventFilter(self)
+        lay.addWidget(self.table)
+        self.buttons = QHBoxLayout()
+        for text, fn, tip in (("Insert row", self.insert_row, "Insert a row above the current one"),
+                              ("Remove row", self.remove_row, "Remove the current row")):
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(fn)
+            self.buttons.addWidget(b)
+        self.buttons.addStretch(1)
+        lay.addLayout(self.buttons)
+        self.status = QLabel("")
+        self.status.setProperty("role", "muted")
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        self.units = Units.MM
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(self.DEBOUNCE_MS)
+        self._timer.timeout.connect(self.commit)
+        self._last: Optional[list] = None
+        self.table.itemChanged.connect(self._changed)
+
+    # ---- content --------------------------------------------------------------
+    def headers(self) -> List[str]:
+        return [c.format(u=self.units.value) for c in self.COLUMNS]
+
+    def set(self, values: list, units: Units) -> None:
+        self.units = units
+        self.table.blockSignals(True)
+        self.table.setHorizontalHeaderLabels(self.headers())
+        self.table.setRowCount(0)
+        for v in values:
+            self._put_row(self.table.rowCount(), self.row_texts(v), self.row_extra(v))
+        self._ensure_trailing()
+        self.table.blockSignals(False)
+        self._last = self._values_or_none()
+        self._show_status(self._last is not None)
+
+    def row_extra(self, value) -> dict:
+        return {}
+
+    def _put_row(self, r: int, texts: List[str], extra: Optional[dict] = None) -> None:
+        self.table.insertRow(r)
+        for c in range(len(self.COLUMNS)):
+            it = QTableWidgetItem(texts[c] if c < len(texts) else "")
+            if c == 0:
+                it.setData(Qt.UserRole, dict(extra or {}))
+            self.table.setItem(r, c, it)
+
+    def _texts(self, r: int) -> List[str]:
+        out = []
+        for c in range(len(self.COLUMNS)):
+            it = self.table.item(r, c)
+            out.append(it.text().strip() if it is not None else "")
+        return out
+
+    def _extra(self, r: int) -> dict:
+        it = self.table.item(r, 0)
+        d = it.data(Qt.UserRole) if it is not None else None
+        return dict(d or {})
+
+    def _ensure_trailing(self) -> None:
+        n = self.table.rowCount()
+        if n == 0 or any(self._texts(n - 1)):
+            self._put_row(n, [""] * len(self.COLUMNS))
+
+    # ---- parse / commit -------------------------------------------------------
+    def _parse(self):
+        """(values, {row: bad columns})"""
+        values, bad = [], {}
+        for r in range(self.table.rowCount()):
+            texts = self._texts(r)
+            if not any(texts):
+                continue                         # UX10: blank rows are ignored anywhere
+            missing = [c for c in self.REQUIRED if not texts[c]]
+            try:
+                if missing:
+                    raise CellError(missing)
+                values.append(self.parse_row(texts, self._extra(r)))
+            except CellError as exc:
+                bad[r] = list(exc.args[0]) if exc.args else list(range(len(texts)))
+            except (ValueError, IndexError):
+                bad[r] = list(range(len(texts)))
+        return values, bad
+
+    def _values_or_none(self):
+        values, bad = self._parse()
+        return None if bad else values
+
+    def _changed(self, _item=None) -> None:
+        self.table.blockSignals(True)
+        self._ensure_trailing()
+        self.table.blockSignals(False)
+        self._timer.start()
+
+    def commit(self) -> None:
+        """Parse now; emit when complete and different from the last commit."""
+        self._timer.stop()
+        values, bad = self._parse()
+        self._mark(bad)
+        if bad:
+            self._show_status(False, bad)
+            return
+        self._show_status(True)
+        if values != self._last:
+            self._last = values
+            self.edited.emit(values)
+
+    def _mark(self, bad: dict) -> None:
+        err_c = QColor(theme.current().error)
+        err_c.setAlpha(60)
+        self.table.blockSignals(True)
+        for r in range(self.table.rowCount()):
+            for c in range(len(self.COLUMNS)):
+                it = self.table.item(r, c)
+                if it is None:
+                    continue
+                if c in bad.get(r, ()):
+                    it.setBackground(QBrush(err_c))
+                    it.setToolTip("Incomplete or not a number: this row is kept here until it is complete")
+                else:
+                    it.setBackground(QBrush())
+                    it.setToolTip("")
+        self.table.blockSignals(False)
+
+    def _show_status(self, ok: bool, bad: Optional[dict] = None) -> None:
+        if ok:
+            self.status.setText("")
+        else:
+            rows = ", ".join(str(r + 1) for r in sorted(bad or {}))
+            self.status.setText(f"Row {rows} incomplete: the view shows the last complete entry.")
+
+    # ---- row actions ------------------------------------------------------------
+    def insert_row(self) -> None:
+        r = max(self.table.currentRow(), 0)
+        self.table.blockSignals(True)
+        self._put_row(r, [""] * len(self.COLUMNS))
+        self.table.blockSignals(False)
+        self.table.setCurrentCell(r, 0)
+
+    def remove_row(self) -> None:
+        r = self.table.currentRow()
+        if r < 0 or r >= self.table.rowCount():
+            return
+        if r == self.table.rowCount() - 1 and not any(self._texts(r)):
+            return                       # keep the entry row
+        self.table.removeRow(r)
+        self._changed()
+        self.commit()
+
+    def paste_text(self, text: str, row: Optional[int] = None, col: Optional[int] = None) -> None:
+        """Spreadsheet paste from the current cell; adds rows as needed. One commit."""
+        r0 = self.table.currentRow() if row is None else row
+        c0 = self.table.currentColumn() if col is None else col
+        r0, c0 = max(r0, 0), max(c0, 0)
+        lines = [ln for ln in text.replace("\r", "").split("\n")]
+        while lines and not lines[-1].strip():
+            lines.pop()
+        self.table.blockSignals(True)
+        for i, ln in enumerate(lines):
+            if not ln.strip():
+                cells = [""] * (len(self.COLUMNS) - c0)     # a blank line pastes blanks
+            elif "\t" in ln:
+                cells = ln.split("\t")
+            elif "," in ln or ";" in ln:
+                cells = [x for x in ln.replace(";", ",").split(",")]
+            else:
+                cells = ln.split()
+            r = r0 + i
+            while r >= self.table.rowCount():
+                self._put_row(self.table.rowCount(), [""] * len(self.COLUMNS))
+            for j, cell in enumerate(cells):
+                c = c0 + j
+                if c < len(self.COLUMNS):
+                    self.table.item(r, c).setText(cell.strip())
+        self._ensure_trailing()
+        self.table.blockSignals(False)
+        self.commit()
+
+    def eventFilter(self, obj, ev):
+        if obj is self.table and ev.type() == QEvent.KeyPress:
+            if ev.matches(QKeySequence.Paste):
+                self.paste_text(QApplication.clipboard().text())
+                return True
+            if ev.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self.table.state() != QAbstractItemView.EditingState:
+                self.table.blockSignals(True)
+                for it in self.table.selectedItems():
+                    it.setText("")
+                self.table.blockSignals(False)
+                self._changed()
+                return True
+            if ev.key() in (Qt.Key_Return, Qt.Key_Enter) and self.table.state() != QAbstractItemView.EditingState:
+                r, c = self.table.currentRow(), self.table.currentColumn()
+                if r + 1 < self.table.rowCount():
+                    self.table.setCurrentCell(r + 1, c)       # keyboard entry down a column
+                return True
+        return super().eventFilter(obj, ev)
+
+
+def _num(text: str, kind: Kind, units: Units, col: int) -> float:
+    try:
+        return to_internal(float(text), kind, units)
+    except ValueError:
+        raise CellError([col])
+
+
+class VertexTable(LiveTable):
+    """Profile feature vertices: Z and Ø per row, front to chuck. Corner
+    column: ``C0.5`` chamfer or ``R1`` fillet. ``new_chain`` asks to move the
+    rows from the current one down into a new profile feature."""
+
+    COLUMNS = ("Z ({u})", "Ø ({u})", "Corner")
+    REQUIRED = (0, 1)
+    new_chain = pyqtSignal(int)          # index (in committed vertices) where the new chain starts
 
     def __init__(self, parent=None):
         super().__init__("Vertices (front → chuck)", parent)
-        lay = QVBoxLayout(self)
-        self.table = QTableWidget(0, 3)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        lay.addWidget(self.table)
-        row = QHBoxLayout()
-        for text, fn in (("Add", self._add), ("Remove", self._remove), ("Apply", self._apply)):
-            b = QPushButton(text)
-            b.clicked.connect(fn)
-            row.addWidget(b)
-        lay.addLayout(row)
-        self.units = Units.MM
-        self._extra: List[dict] = []
+        b = QPushButton("Start new chain here")
+        b.setToolTip("Move this row and the rows below it into a new profile feature")
+        b.clicked.connect(self._new_chain)
+        self.buttons.insertWidget(2, b)
 
-    def set(self, vertices: list, units: Units) -> None:
-        self.units = units
-        self.table.setHorizontalHeaderLabels([f"Z ({units.value})", f"Ø ({units.value})", "Corner"])
-        self.table.setRowCount(0)
-        self._extra = []
-        for v in vertices:
-            self._append(v.get("z"), v.get("d"), v.get("corner"))
-            self._extra.append({k: x for k, x in v.items() if k not in ("z", "d", "corner")})
-
-    def _append(self, z, d, corner=None) -> None:
-        r = self.table.rowCount()
-        self.table.insertRow(r)
-        self.table.setItem(r, 0, QTableWidgetItem(fmt_display(z, Kind.AXIAL, self.units)))
-        self.table.setItem(r, 1, QTableWidgetItem(fmt_display(d, Kind.DIAMETER, self.units)))
+    def row_texts(self, v: dict) -> List[str]:
         c = ""
+        corner = v.get("corner")
         if corner:
             c = ("C" if corner.get("type") == "chamfer" else "R") + fmt_display(
                 corner.get("size", corner.get("radius")), Kind.LENGTH, self.units)
-        self.table.setItem(r, 2, QTableWidgetItem(c))
+        return [fmt_display(v.get("z"), Kind.AXIAL, self.units),
+                fmt_display(v.get("d"), Kind.DIAMETER, self.units), c]
 
-    def _add(self) -> None:
-        self._append(None, None)
-        self._extra.append({})
+    def row_extra(self, v: dict) -> dict:
+        return {k: x for k, x in v.items() if k not in ("z", "d", "corner")}
 
-    def _remove(self) -> None:
+    def parse_row(self, t: List[str], extra: dict) -> dict:
+        v = {"z": _num(t[0], Kind.AXIAL, self.units, 0), "d": _num(t[1], Kind.DIAMETER, self.units, 1)}
+        if v["d"] < 0:
+            raise CellError([1])
+        c = t[2].upper()
+        if c:
+            if c[0] not in "CR":
+                raise CellError([2])
+            size = _num(c[1:], Kind.LENGTH, self.units, 2)
+            v["corner"] = {"type": "chamfer", "size": size} if c[0] == "C" else {"type": "fillet", "radius": size}
+        v.update(extra)
+        return v
+
+    def _new_chain(self) -> None:
         r = self.table.currentRow()
-        if r >= 0:
-            self.table.removeRow(r)
-            if r < len(self._extra):
-                self._extra.pop(r)
-
-    def _apply(self) -> None:
-        out = []
-        try:
-            for r in range(self.table.rowCount()):
-                z = float(self.table.item(r, 0).text())
-                d = float(self.table.item(r, 1).text())
-                v = {"z": to_internal(z, Kind.AXIAL, self.units), "d": to_internal(d, Kind.DIAMETER, self.units)}
-                c = (self.table.item(r, 2).text() if self.table.item(r, 2) else "").strip().upper()
-                if c:
-                    size = to_internal(float(c[1:]), Kind.LENGTH, self.units)
-                    v["corner"] = {"type": "chamfer", "size": size} if c[0] == "C" else {"type": "fillet", "radius": size}
-                if r < len(self._extra):
-                    v.update(self._extra[r])
-                out.append(v)
-        except (AttributeError, ValueError, IndexError):
-            self.setStyleSheet("QTableWidget{background:#fee2e2}")
+        if r <= 0:
             return
-        self.setStyleSheet("")
-        self.edited.emit(out)
+        n = sum(1 for k in range(r) if any(self._texts(k)))
+        if self._values_or_none() is not None and n > 0:
+            self.new_chain.emit(n)
 
 
-class StockTable(QGroupBox):
-    """Local stock declarations (Setup.stock): kind, Ø, Z front, Z back."""
+class StockTable(LiveTable):
+    """Local stock declarations (Setup.stock): side, Ø, Z front, Z back."""
 
-    edited = pyqtSignal(list)
+    COLUMNS = ("OD / ID", "Ø ({u})", "Z front ({u})", "Z back ({u})")
+    REQUIRED = (1, 2, 3)
 
     def __init__(self, parent=None):
         super().__init__("Local stock (known Ø over a Z range)", parent)
-        lay = QVBoxLayout(self)
-        self.table = QTableWidget(0, 4)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.table.setMaximumHeight(140)
-        lay.addWidget(self.table)
-        row = QHBoxLayout()
-        for text, fn in (("Add", self._add), ("Remove", self._remove), ("Apply", self._apply)):
-            b = QPushButton(text)
-            b.clicked.connect(fn)
-            row.addWidget(b)
-        lay.addLayout(row)
-        self.units = Units.MM
-        self._rows: List[dict] = []
+        self.table.setMinimumHeight(110)
 
-    def set(self, stock: list, units: Units) -> None:
-        self.units = units
-        self.table.setHorizontalHeaderLabels(["od/id", f"Ø ({units.value})", "Z front", "Z back"])
-        self.table.setRowCount(0)
-        self._rows = [dict(s) for s in stock]
-        for s in stock:
-            self._append(s)
+    def row_texts(self, s: dict) -> List[str]:
+        return [s.get("kind", "od"), fmt_display(s.get("d"), Kind.DIAMETER, self.units),
+                fmt_display(s.get("z_front"), Kind.AXIAL, self.units),
+                fmt_display(s.get("z_back"), Kind.AXIAL, self.units)]
 
-    def _append(self, s: dict) -> None:
-        r = self.table.rowCount()
-        self.table.insertRow(r)
-        self.table.setItem(r, 0, QTableWidgetItem(s.get("kind", "od")))
-        self.table.setItem(r, 1, QTableWidgetItem(fmt_display(s.get("d"), Kind.DIAMETER, self.units)))
-        self.table.setItem(r, 2, QTableWidgetItem(fmt_display(s.get("z_front"), Kind.AXIAL, self.units)))
-        self.table.setItem(r, 3, QTableWidgetItem(fmt_display(s.get("z_back"), Kind.AXIAL, self.units)))
+    def row_extra(self, s: dict) -> dict:
+        return {k: x for k, x in s.items() if k not in ("kind", "d", "z_front", "z_back")}
 
-    def _add(self) -> None:
-        from ..model.document import new_id
-        s = {"id": new_id("stock"), "kind": "od"}
-        self._rows.append(s)
-        self._append(s)
+    def parse_row(self, t: List[str], extra: dict) -> dict:
+        kind = (t[0] or "od").lower()
+        if kind not in ("od", "id"):
+            raise CellError([0])
+        s = dict(extra)
+        if "id" not in s:
+            from ..model.document import new_id
+            s["id"] = new_id("stock")
+        s.update({"kind": kind, "d": _num(t[1], Kind.DIAMETER, self.units, 1),
+                  "z_front": _num(t[2], Kind.AXIAL, self.units, 2),
+                  "z_back": _num(t[3], Kind.AXIAL, self.units, 3)})
+        return s
 
-    def _remove(self) -> None:
-        r = self.table.currentRow()
-        if r >= 0:
-            self.table.removeRow(r)
-            self._rows.pop(r)
-
-    def _apply(self) -> None:
-        out = []
-        try:
-            for r in range(self.table.rowCount()):
-                s = dict(self._rows[r])
-                s["kind"] = self.table.item(r, 0).text().strip().lower() or "od"
-                s["d"] = to_internal(float(self.table.item(r, 1).text()), Kind.DIAMETER, self.units)
-                s["z_front"] = to_internal(float(self.table.item(r, 2).text()), Kind.AXIAL, self.units)
-                s["z_back"] = to_internal(float(self.table.item(r, 3).text()), Kind.AXIAL, self.units)
-                out.append(s)
-        except (AttributeError, ValueError):
-            self.setStyleSheet("QTableWidget{background:#fee2e2}")
-            return
-        self.setStyleSheet("")
-        self.edited.emit(out)
+    def _parse(self):
+        values, bad = super()._parse()
+        # a new row gets its id once and keeps it, so re-parsing is stable
+        for r in range(self.table.rowCount()):
+            if r in bad or not any(self._texts(r)):
+                continue
+            ex = self._extra(r)
+            if "id" not in ex:
+                from ..model.document import new_id
+                ex["id"] = new_id("stock")
+                self.table.blockSignals(True)
+                self.table.item(r, 0).setData(Qt.UserRole, ex)
+                self.table.blockSignals(False)
+        values, bad = super()._parse()
+        return values, bad
 
 
 class ContextForm(QScrollArea):
@@ -317,12 +589,39 @@ class ContextForm(QScrollArea):
         self.sel = ("job", None)
         self.setWidgetResizable(True)
         self.setMinimumWidth(360)
+        self._keep_once = False        # UX2: our own live edit, don't rebuild under the cursor
+        self._last_merge = None        # (merge token, revision) of the last coalesced edit
+
+    def live_edit(self, label: str, fn, merge=None, keep: bool = True) -> None:
+        """One document edit from a live field or table.
+
+        ``merge`` (a token from the source widget): consecutive commits with
+        the same token become one undo step, so typing "1.25" with pauses is
+        still a single meaningful edit. ``keep``: the widget already shows the
+        value, so the form is not rebuilt (focus, cursor and incomplete rows
+        survive); undo/redo and other edits still rebuild it."""
+        svc = self.doc.svc
+        n = len(svc._undo)
+        coalesce = (merge is not None and self._last_merge is not None
+                    and self._last_merge == (merge, svc.job.revision)
+                    and n and svc._undo[-1][0] == label)
+        self._keep_once = keep
+        try:
+            self.doc.edit(label, fn)
+        finally:
+            self._keep_once = False
+        if coalesce and len(svc._undo) == n + 1:
+            svc._undo.pop()                  # keep the state from before the first commit
+            self.doc._sync_actions()
+        self._last_merge = (merge, svc.job.revision) if merge is not None else None
 
     def set_units(self, units: Units) -> None:
         self.units = units
         self.refresh()
 
     def show_item(self, kind: str, ident: Optional[str]) -> None:
+        if self._keep_once and (kind, ident) == self.sel and self.widget() is not None:
+            return
         self.sel = (kind, ident)
         self.refresh()
 
@@ -357,8 +656,20 @@ class ContextForm(QScrollArea):
                 w.setFocus()
 
     def _title(self, lay, text, sub=""):
-        lab = QLabel(f"<b style='font-size:13pt'>{text}</b>" + (f"<br><span style='color:#666'>{sub}</span>" if sub else ""))
+        lab = QLabel(text)
+        lab.setProperty("role", "title")
         lay.addWidget(lab)
+        if sub:
+            s = QLabel(sub)
+            s.setProperty("role", "muted")
+            s.setWordWrap(True)
+            lay.addWidget(s)
+
+    def _param_edit(self, form: "ParamForm", label: str, fn) -> None:
+        """Route a ParamForm commit: typed values are live (kept, merged);
+        choices and toggles rebuild the form (they can change the schema)."""
+        tok = form.merge_token
+        self.live_edit(label, fn, merge=tok, keep=tok is not None)
 
     def _job(self, lay, job) -> None:
         self._title(lay, "Job and setup", "Storage is mm; units here are display only")
@@ -380,7 +691,7 @@ class ContextForm(QScrollArea):
                     j.units = U.parse(value or "mm")
                 else:
                     setattr(j.setup, key, value)
-            self.doc.edit(f"Set {key}", fn)
+            self._param_edit(top, f"Set {key}", fn)
         top.edited.connect(top_edit)
         lay.addWidget(top)
 
@@ -410,7 +721,7 @@ class ContextForm(QScrollArea):
                 else:
                     b[key] = value
                 j.setup.blank = b
-            self.doc.edit(f"Blank {key}", fn)
+            self._param_edit(bf, f"Blank {key}", fn)
         has.toggled.connect(toggle_blank)
         bf.edited.connect(blank_edit)
         lay.addWidget(box)
@@ -419,43 +730,47 @@ class ContextForm(QScrollArea):
         st.set(job.setup.stock, self.units)
 
         def stock_edit(rows):
-            self.doc.edit("Edit local stock", lambda j: setattr(j.setup, "stock", rows))
+            self.live_edit("Edit local stock", lambda j: setattr(j.setup, "stock", rows))
         st.edited.connect(stock_edit)
         lay.addWidget(st)
         counts = QLabel(f"{len(job.features)} features · {len(job.tools)} tools · "
                         f"{len(job.operations)} operations · revision {job.revision}")
-        counts.setStyleSheet("color:#666")
+        counts.setProperty("role", "muted")
         lay.addWidget(counts)
 
     def _feature(self, lay, f) -> None:
-        self._title(lay, f.name or f.kind.title(), f"Feature · {f.kind} · {f.side} · {f.id}")
+        from .schema import FEATURE_LABELS
+        kl = feature_label(f.kind, f.side)
+        self._title(lay, f.name or kl, f"Feature · {kl} · {f.side.upper()}")
         head = ParamForm()
         head.build([F("name", "Name", widget="text"),
-                    F("side", "Side", widget="choice", choices=("od", "id", "face")),
-                    F("kind", "Kind", widget="choice", choices=FEATURE_KINDS)],
+                    F("side", "Side", widget="choice", choices=("od", "id", "face"),
+                      labels={"od": "OD (outside)", "id": "ID (bore)", "face": "Face"}),
+                    F("kind", "Kind", widget="choice", choices=FEATURE_KINDS, labels=FEATURE_LABELS)],
                    {"name": f.name, "side": f.side, "kind": f.kind}, self.units)
         fid = f.id
 
         def head_edit(key, value):
-            self.doc.edit(f"Feature {key}", lambda j: setattr(j.feature(fid), key, value or ""))
+            self._param_edit(head, f"Feature {key}", lambda j: setattr(j.feature(fid), key, value or ""))
         head.edited.connect(head_edit)
         lay.addWidget(head)
         schema = FEATURE_SCHEMAS.get(f.kind, [])
         if f.kind == "profile":
             vt = VertexTable()
             vt.set(f.params.get("vertices", []), self.units)
-            vt.edited.connect(lambda verts: self.doc.edit(
+            vt.edited.connect(lambda verts: self.live_edit(
                 "Edit vertices", lambda j: j.feature(fid).params.__setitem__("vertices", verts)))
+            vt.new_chain.connect(lambda n: self._split_profile(fid, n))
             lay.addWidget(vt)
         elif schema:
             pf = ParamForm()
             pf.build(schema, f.params, self.units)
-            pf.edited.connect(lambda k, v: self.doc.edit(f"Feature {k}", lambda j: _set_param(j.feature(fid).params, k, v)))
+            pf.edited.connect(lambda k, v: self._param_edit(pf, f"Feature {k}", lambda j: _set_param(j.feature(fid).params, k, v)))
             lay.addWidget(pf)
         extra = {k: v for k, v in unknown_keys(schema, f.params).items() if not (f.kind == "profile" and k == "vertices")}
         ex = ExtraParams()
         ex.set(extra)
-        ex.edited.connect(lambda d: self.doc.edit("Feature parameters", lambda j: _replace_unknown(j.feature(fid).params, schema, d, keep=("vertices",))))
+        ex.edited.connect(lambda d: self.live_edit("Feature parameters", lambda j: _replace_unknown(j.feature(fid).params, schema, d, keep=("vertices",))))
         lay.addWidget(ex)
         try:
             from ..geometry.features import feature_chain
@@ -463,7 +778,7 @@ class ContextForm(QScrollArea):
             if res.problems:
                 warn = QLabel("⚠ " + "; ".join(res.problems))
                 warn.setWordWrap(True)
-                warn.setStyleSheet("color:#b45309")
+                warn.setProperty("role", "warn")
                 lay.addWidget(warn)
         except Exception as exc:
             lay.addWidget(QLabel(f"⚠ geometry: {exc}"))
@@ -501,8 +816,11 @@ class ContextForm(QScrollArea):
 
     def _op(self, lay, op) -> None:
         job = self.doc.job
-        self._title(lay, op.name or OP_LABELS.get(op.type, op.type),
-                    f"Operation · {OP_LABELS.get(op.type, op.type)} · {op.id}")
+        from . import quick
+        pre = quick.preset_of(op)
+        self._title(lay, op.name or quick.op_label(op),
+                    f"{pre.family if pre else 'Operation'} · {quick.op_label(op)}"
+                    + (f" · {OP_LABELS.get(op.type, op.type)} planner" if pre and pre.label != OP_LABELS.get(op.type) else ""))
         oid = op.id
         head = ParamForm()
         tools = [""] + [f"T{t.number} {t.description or t.kind}" for t in job.tools]
@@ -524,16 +842,17 @@ class ContextForm(QScrollArea):
                     o.enabled = bool(value)
                 else:
                     o.name = value or ""
-            self.doc.edit(f"Operation {key}", fn)
+            self._param_edit(head, f"Operation {key}", fn)
         head.edited.connect(head_edit)
         lay.addWidget(head)
+        self._tool_check(lay, job, op)
 
         feats = QGroupBox("Cuts features")
         fl = QVBoxLayout(feats)
         lw = QListWidget()
         lw.setMaximumHeight(110)
         for f in job.features:
-            it = QListWidgetItem(f"{f.name or f.kind} ({f.side})")
+            it = QListWidgetItem(f"{f.name or feature_label(f.kind, f.side)} ({f.side.upper()})")
             it.setData(Qt.UserRole, f.id)
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
             it.setCheckState(Qt.Checked if f.id in op.feature_ids else Qt.Unchecked)
@@ -546,21 +865,74 @@ class ContextForm(QScrollArea):
         fl.addWidget(lw)
         lay.addWidget(feats)
 
-        schema = OP_SCHEMAS.get(op.type, [])
+        f0 = job.feature(op.feature_ids[0]) if op.feature_ids else None
+        schema = op_schema(op.type, f0.side if f0 is not None else "")
         pf = ParamForm()
         pf.build(schema, op.params, self.units)
-        pf.edited.connect(lambda k, v: self.doc.edit(f"{op.type} {k}", lambda j: _set_param(j.operation(oid).params, k, v)))
+
+        def param_edit(k, v):
+            if k == "side" and op.type in ("rough_turn", "finish", "rough_contour") and v in ("od", "id"):
+                self.doc.edit(f"{op.type} side", lambda j: quick.convert_side(j, oid, v))
+                return
+            self._param_edit(pf, f"{op.type} {k}", lambda j: _set_param(j.operation(oid).params, k, v))
+        pf.edited.connect(param_edit)
         box = QGroupBox("Parameters")
         QVBoxLayout(box).addWidget(pf)
         lay.addWidget(box)
         ex = ExtraParams()
         ex.set(unknown_keys(schema, op.params))
-        ex.edited.connect(lambda d: self.doc.edit("Operation parameters", lambda j: _replace_unknown(j.operation(oid).params, schema, d)))
+        ex.edited.connect(lambda d: self.live_edit("Operation parameters", lambda j: _replace_unknown(j.operation(oid).params, schema, d)))
         lay.addWidget(ex)
         if op.overrides:
             ov = QLabel("Manual overrides kept across regeneration: " + ", ".join(sorted(op.overrides)))
             ov.setWordWrap(True)
             lay.addWidget(ov)
+
+
+    def _tool_check(self, lay, job, op) -> None:
+        """UX18: after a side or preset change, say when the tool no longer
+        fits and offer the explicit conversion instead of switching silently."""
+        from . import quick
+        msg = quick.tool_mismatch(job, op)
+        if not msg:
+            return
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        lab = QLabel(msg)
+        lab.setWordWrap(True)
+        lab.setProperty("role", "hint")
+        row.addWidget(lab, 1)
+        side = (op.params or {}).get("side")
+        want = "bore" if side == "id" else "turn_od"
+        pre = quick.preset_of(op)
+        if pre is not None and op.type not in ("rough_turn", "finish", "rough_contour"):
+            want = pre.tool_kind
+        cand = next((t for t in sorted(job.tools, key=lambda t: t.number) if t.kind == want), None)
+        if cand is not None:
+            b = QPushButton(f"Use T{cand.number}")
+            b.setObjectName("use_tool")
+            oid, tid = op.id, cand.id
+            b.clicked.connect(lambda: self.doc.edit("Operation tool", lambda j: setattr(j.operation(oid), "tool_id", tid)))
+            row.addWidget(b)
+        lay.addWidget(box)
+
+    def _split_profile(self, fid: str, n: int) -> None:
+        """Explicit new-chain action: vertices from index ``n`` move to a new
+        profile feature (a gap is never implied by a blank row)."""
+        from ..model.document import new_id
+        nid = new_id("feat")
+
+        def fn(j):
+            f = j.feature(fid)
+            verts = list(f.params.get("vertices", []))
+            if not 0 < n < len(verts):
+                return
+            f.params["vertices"] = verts[:n]
+            c = type(f).from_dict({**f.to_dict(), "id": nid, "name": (f.name or "Profile") + " (2)",
+                                   "params": {**f.params, "vertices": verts[n:]}})
+            j.features.insert(j.features.index(f) + 1, c)
+        self.doc.edit("Start new chain", fn)
 
 
 def _set_param(params: dict, key: str, value) -> None:

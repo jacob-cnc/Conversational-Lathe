@@ -21,7 +21,8 @@ from ..api import quick_journal
 from . import api, quick
 from .document import Document
 from .forms import ContextForm
-from .panels import FindingsPanel, NgcPanel, QuickEntry
+from .panels import FindingsPanel, NgcPanel, QuickEntry, TouchTracker
+from .review_panel import ReviewPanel
 from .section_view import SectionView
 from .tree import JobTree
 
@@ -70,6 +71,9 @@ class MainWindow(QMainWindow):
         self.form = ContextForm(self.doc)
         self.quick = QuickEntry()
         self.findings = FindingsPanel()
+        self.touch = TouchTracker()          # UX21: quiet until edited or generated
+        self._known_ids: set = set()
+        self.review = ReviewPanel(self.services)
         self.ngc = NgcPanel()
         self._build_layout()
         self._build_actions()
@@ -118,6 +122,7 @@ class MainWindow(QMainWindow):
         self.bottom = QTabWidget()
         self.bottom.addTab(self.findings, "Findings")
         self.bottom.addTab(self.ngc, "NGC")
+        self.bottom.addTab(self.review, "Review")     # moves to the step strip (UX19)
 
         centre = QWidget()
         cl = QVBoxLayout(centre)
@@ -294,6 +299,11 @@ class MainWindow(QMainWindow):
         if kind == "op" and not job.operation(ident) or kind == "feature" and not job.feature(ident) \
                 or kind == "tool" and not job.tool(ident):
             self.sel = ("job", None)
+        ids = {o.id for o in job.operations} | {f.id for f in job.features} | {t.id for t in job.tools}
+        if self._known_ids or job.revision > 0:
+            self.touch.edited(*self.sel)
+            self.touch.edited_new(self._known_ids, job)
+        self._known_ids = ids
         self.tree.populate(job, keep=self.sel)
         self.form.show_item(*self.sel)
         self.view.job = job
@@ -321,7 +331,7 @@ class MainWindow(QMainWindow):
         self.view.set_units(units)
         self.findings.units = units
         if self.result:
-            self.findings.set_findings(self.result.findings, self.doc.job, self._notes())
+            self.findings.refresh_units()
 
     def _cursor(self, z: float, r: float) -> None:
         u = self.units
@@ -482,6 +492,8 @@ class MainWindow(QMainWindow):
         self.findings.set_checking(False, r.seconds if not r.error else None)
 
     def generate(self, want_post: bool = True) -> Optional[api.GenerateResult]:
+        if want_post:
+            self.touch.generated = True          # UX21: Generate shows every check
         job = self.doc.job
         cached = self.result
         if (want_post and cached is not None and cached.plan is not None and self.result_rev == job.revision
@@ -504,6 +516,7 @@ class MainWindow(QMainWindow):
         self._show_findings(res)
         self._setup_playback(res.plan)
         if want_post:
+            self.review.set_result(res, job, self._profile(), self.findings.review_findings)
             if res.post is not None:
                 self.post_rev = job.revision
                 self.ngc.set_result(res.post)
@@ -515,8 +528,10 @@ class MainWindow(QMainWindow):
 
     def _show_findings(self, res) -> None:
         job = self.doc.job
-        self.findings.set_findings(res.findings, job, self._notes())
-        self.view.set_findings(res.findings)
+        self.findings.set_findings(res.findings, job, self._notes(), touched=self.touch.touched,
+                                   generated=self.touch.generated)
+        from .panels import visible_findings
+        self.view.set_findings(visible_findings(res.findings, job, self.touch.touched, self.touch.generated)[0])
         # tree colouring by worst finding per op
         state = {}
         for f in res.findings:
@@ -652,12 +667,16 @@ class MainWindow(QMainWindow):
         return True
 
     def _reset_after_load(self) -> None:
+        self.touch.reset()
+        self._known_ids = set()
         self.sel = ("job", None)
         self.units_override = None
         self.result, self.post_rev = None, -1
         self.ngc.set_result(None)
+        self.review.set_result(None, None, None)
         self.view._fitted = False
         self._on_doc_changed()
+        self.touch.reset()                   # loading is not an edit
         self.generate(want_post=False)
         self.view.fit()
 

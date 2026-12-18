@@ -8,6 +8,13 @@ the post and custom-block text.
 
 Quantity kinds keep diameter, radius, axial distance, feed and pitch apart so
 that a 1 mm radial change shows as 2 mm on a diameter field.
+
+UX9: operators enter X depths and allowances as a change in diameter. Those
+fields use ``Kind.DIAMETRAL_DEPTH``: the stored value stays the physical
+radial amount the planners use, entry halves it and display doubles it
+("DOC (ΔØ)", "X allowance (Ø)"). ``Kind.DIAMETER`` is different: the stored
+value already *is* a diameter, so it is never doubled. Controller words and
+authored G-code keep their own semantics; this is a GUI/summary boundary only.
 """
 
 from __future__ import annotations
@@ -49,6 +56,7 @@ class Kind(str, Enum):
     """Dimensional meaning of a scalar at a conversion boundary."""
 
     DIAMETER = "diameter"     # converts, displayed as diameter
+    DIAMETRAL_DEPTH = "ddepth"    # stored radial, shown/entered as ΔØ (x2)
     RADIUS = "radius"         # converts
     AXIAL = "axial"           # converts
     LENGTH = "length"         # converts (generic)
@@ -69,7 +77,10 @@ FT_PER_M = 1.0 / 0.3048
 
 
 def to_internal(value: float, kind: Kind, units: Units) -> float:
-    """Entry-field value in ``units`` -> internal mm (diameter stays diameter)."""
+    """Entry-field value in ``units`` -> internal mm (diameter stays diameter;
+    a diametral depth is halved to the physical radial amount)."""
+    if kind is Kind.DIAMETRAL_DEPTH:
+        return value * units.to_mm / 2.0
     if kind in _CONVERTING:
         return value * units.to_mm
     if kind is Kind.SURFACE_SPEED:
@@ -78,6 +89,8 @@ def to_internal(value: float, kind: Kind, units: Units) -> float:
 
 
 def from_internal(value: float, kind: Kind, units: Units) -> float:
+    if kind is Kind.DIAMETRAL_DEPTH:
+        return value * 2.0 / units.to_mm
     if kind in _CONVERTING:
         return value / units.to_mm
     if kind is Kind.SURFACE_SPEED:
@@ -102,3 +115,25 @@ def tpi_to_pitch_mm(tpi: float) -> float:
 
 def pitch_mm_to_tpi(pitch_mm: float) -> float:
     return MM_PER_IN / pitch_mm
+
+
+# UX9: operation parameters that hold a physical radial amount but are shown
+# and entered as a change in diameter (Kind.DIAMETRAL_DEPTH). Shared by the
+# GUI schema and the setup sheet so every operator-facing surface agrees.
+# rough_contour's offset step and leave are normal offsets (equal in X and
+# Z), not X depths, so they stay radial until Codex rules otherwise (UXB-Q1).
+DIAMETRAL_PARAMS = {
+    "rough_turn": ("doc", "min_doc", "leave_radial"),
+    "finish": ("leave",),
+    "groove": ("peck", "leave_floor"),          # OD/ID groove: plunge is X
+    "groove:face": ("step", "leave_wall"),      # face groove: plunge is Z, step across is X
+    "form": ("peck",),
+    "thread": ("first_doc",),
+}
+
+
+def diametral_keys(op_type: str, side: str = "") -> tuple:
+    """Keys of ``op_type`` shown as ΔØ; ``side`` = the cut feature's side."""
+    if side == "face" and f"{op_type}:face" in DIAMETRAL_PARAMS:
+        return DIAMETRAL_PARAMS[f"{op_type}:face"]
+    return DIAMETRAL_PARAMS.get(op_type, ())

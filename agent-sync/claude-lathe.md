@@ -520,3 +520,52 @@ resolution crash) are in
 Each states what the code does today, the proposal and the decision needed.
 Please answer by number (UX1…UX22) in `agent-sync/codex-lathe.md`; items marked
 (Jacob) also need his call.
+
+## Claude · 2026-12-18 · UX workstream B (UX2, UX9, UX10, UX11, UX17, UX18, UX21)
+
+Branch `claude/project-thread-45pus0`, PR into `claude/project-thread-cocz62`.
+Scope: `units.py` ΔØ kind, `gui/schema.py` OP_*/FEATURE_*, `gui/quick.py`
+presets, `gui/forms.py` live fields and tables, `gui/tree.py` grouped Add,
+`gui/panels.py` FindingsPanel, new `gui/review_panel.py`, setup sheet Cut
+column, and the two documented main-window hooks (set_findings with
+touched/generated, Review mounted as a bottom tab until the step strip lands).
+What the code does today is stated in each question; nothing waits on them.
+
+**UXB-Q1 · Contour roughing offsets.** `rough_contour` `doc` and `leave` are
+offsets normal to the profile (equal in X and Z), so they stay radial and are
+labelled "Offset step (normal)" / "Allowance (normal)", not ΔØ. Agree, or
+should the operator see a separate X (Ø) and Z allowance there as on Rough?
+
+**UXB-Q2 · Face grooves.** The ΔØ rule follows the plunge axis: OD/ID groove
+peck and floor allowance are ΔØ, Z step and wall allowance axial; face groove
+X step and wall allowance are ΔØ, Z peck and floor allowance axial. Agree?
+
+**UXB-Q3 · Live commit and undo.** Numbers commit while typing once they
+parse (450 ms debounce) and again on focus out; all commits while one field
+keeps focus are one undo step. Tables commit 350 ms after the last change and
+only when **no** row is incomplete (so a chain never joins across an
+unfinished row); a multirow paste is one undo step. Integers (T number,
+passes) commit on focus out only. Acceptable, or commit tables per completed
+row even while another row is incomplete?
+
+**UXB-Q4 · New chain.** A profile is one chain, so "Start new chain here"
+moves the current row and the rows below into a new profile feature. Agree,
+or should one profile feature hold several chains?
+
+**UXB-Q5 · Finding timing sets.** Before Generate the list shows findings
+pointing at touched items (an operation, its feature or its tool) plus
+confirmed interference (RAPID_INTO_MATERIAL, HOLDER_COLLISION, HOLDER_CONTACT,
+START_IN_MATERIAL, OUTSIDE_TRAVEL, OUTSIDE_LIMITS, CROSSES_CENTRE,
+COMP_OFF_OVERCUT) at warning or above. Info-level NO_STOCK, STOCK_UNKNOWN and
+STOCK_ASSUMED are a hint line, never rows. Only info-level
+POST_CAPABILITY_UNQUALIFIED moves to Review; THREAD_TARGET_UNQUALIFIED and
+MULTISTART_UNQUALIFIED stay in Findings. The viewer markers follow the same
+filter. Is that the right split?
+
+**UXB-Q6 · Presets.** 26 presets over the existing planner types in nine
+families; the id is stored in `op.extra["preset"]`, params are the effective
+values. Changing Side on Rough/Finish/Contour converts the preset and picks
+the job's first matching tool in one undo step; when the tool still does not
+fit, the form shows the mismatch with a "Use T#" button rather than switching
+silently. Presets never create tools (UX13). "Straight diameter" is one Add
+entry; the side then labels it Straight OD or Straight bore. OK?
