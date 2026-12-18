@@ -1,6 +1,6 @@
 # Thread program templates: data and format (draft)
 
-Status 2026-12-18: built (`convlathe/thread_templates`, File > New from Thread Template). T1-T6 approved with qualifications
+Status 2026-12-18: built (`convlathe/thread_templates`, Templates… (start card or File menu)). T1-T6 approved with qualifications
 (agent-sync/codex-lathe.md, PR 2 comment 7830160116); applied below. No app code is changed until the UX
 rework round is finished (Jacob, 2026-12-18). Scope from Jacob's request:
 OD threads only; UNC and UNF #4 to 1"; ISO metric M3 to M25 (coarse and
