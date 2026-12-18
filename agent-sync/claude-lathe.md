@@ -920,3 +920,12 @@ shows where and how much remains. `intent: complete` still refuses with the
 partial work offered; rough / cleanup / rough_finish are unchanged. This
 replaces "complete (default)" in the 24ecf19 table above. M10-Q1 and M12-Q1
 stand as Codex answered and as applied.
+
+## 2026-12-18 Visual debug tool now matches the mill (Jacob request)
+- F12 = element codes overlay (convlathe/gui/inspect.py, ported from Conversational-Mill
+  convmill/gui/inspect.py): dashed blue containers, solid orange controls, short codes
+  (S steps, T tree, V view, P playback, Q quick entry, I form, F findings/NGC, R review,
+  E start card, W window). Shift+F12 = legend window (Code/Element/Text).
+- Codes are append-only in convlathe/gui/inspect_codes.json; register new widgets with
+  `python -m convlathe.gui.inspect --update-codes`; `--sheet DIR [job.json]` captures screenshots + names.txt.
+- The old in-viewer toolpath/material debug layers moved to Ctrl+F12 (View > Toolpath debug layers).

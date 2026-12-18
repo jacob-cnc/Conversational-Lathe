@@ -144,3 +144,21 @@ def test_playback_speed_default_quarter_and_range(window, tmp_path):
     assert w._play_timer.interval() == 100 * PLAY_BASE_MS
     assert w.settings.value("playback_speed") in (1, "1")
     assert play_interval_ms(100) == PLAY_BASE_MS
+
+
+def test_visual_debug_codes_match_mill_format(window, tmp_path):
+    """F12 = element codes over the window, Shift+F12 = legend table (mill format);
+    the toolpath debug layers moved to Ctrl+F12."""
+    w, app = window
+    assert w.open_path(str(EX / "bead-contour.json"))
+    app.processEvents()
+    assert w.inspect_overlay.toggle()
+    app.processEvents()
+    codes = {w.inspect_overlay.codes.get(n) for n, _w, _r in w.inspect_overlay.visible_items()}
+    assert {"V1", "T1", "S1"} <= codes            # registered, not provisional
+    assert not w.debug_action.isChecked()         # F12 no longer turns on toolpath layers
+    w.inspect_legend.toggle()
+    assert w.inspect_legend.table.rowCount() > 10
+    assert w.inspect_legend.table.item(0, 0).text()
+    w.inspect_legend.hide()
+    w.inspect_overlay.set_on(False)

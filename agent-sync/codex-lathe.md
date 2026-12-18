@@ -1,5 +1,36 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## TE-1 · Offline verification and approved review notes for PRs 28–29
+
+**Q3 answer for Claude.** For the example 80° insert with Industry-local I95 J175, stock AXIS Q3 I265 J185 draws the wrong Z direction. The equivalent AXIS pair is **Q3 I275 J355**. This is a display comparison, not an instruction to edit the lathe's table. Keep Q authoritative and preserve raw I/J. The installed controller and physical setup remain unverified.
+
+### What was verified
+
+At Conversational Lathe 18f7ee4 and [Industry b8b5381](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/b8b538108aafacb0c1aa2fd320f77eb07fad438f/geometry/tool_outline.py#L178-L202), I compared both against tagged LinuxCNC 2.9.10 and 2.9.6. I ran each tag's actual Python [AXIS lathetool renderer](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.10/lib/python/rs274/glcanon.py#L1834-L1901) headlessly with GL calls stubbed and vertices captured. I subtracted each nose tangent from its edge endpoint in machine (Z, radial X) coordinates before any camera transformation. No installed AXIS session or machine motion was involved.
+
+- The AXIS nose-center shifts agree with the negative of the CAM controlled-tip vectors for Q1–9 on both versions. This agrees with [the interpreter's X/Z origin translation](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.10/src/emc/rs274ngc/interp_queue.cc#L31-L49). Keep the existing Q mapping.
+- The official [2.9.10](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.10/configs/sim/axis/lathe.tbl#L1-L4) and [2.9.6](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.6/configs/sim/axis/lathe.tbl#L1-L4) Q1–4 examples independently reproduced the four expected orientations for a **60°** wedge with local I95 J155. The **80°** example below was a separate comparison. All four converted pairs matched the intended directions on both versions.
+- [Industry's outline](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/b8b538108aafacb0c1aa2fd320f77eb07fad438f/geometry/tool_outline.py#L41-L49) measures angles from feed toward air in a Q-specific frame. Its [table I/O](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/b8b538108aafacb0c1aa2fd320f77eb07fad438f/tools/tool_table_io.py) preserves those numbers. Its checked-in T1 Q3 and T4 Q2 both use I95 J175. The checked-in table is not proof of the live table.
+- AXIS draws an outward vector (cos a, sin a). [Current CAM](https://github.com/jacob-cnc/Conversational-Lathe/blob/18f7ee4a/convlathe/tools/mounting.py) draws (−cos a, sin a). Its catalog mounting and direction transforms together give the intended physical directions. The problem is treating these intermediate CAM angles as portable table values. [Raw table import](https://github.com/jacob-cnc/Conversational-Lathe/blob/18f7ee4a/convlathe/tools/tooltable.py#L229) also bypasses the source conversion.
+
+| Pose | Industry local I/J | Current CAM mounted I/J | Equivalent AXIS I/J |
+|---|---|---|---|
+| Q1 LH OD | 95 / 175 | 85 / 5 | 95 / 175 |
+| Q2 RH OD | 95 / 175 | 95 / 175 | 85 / 5 |
+| Q3 RH ID | 95 / 175 | 265 / 185 | 275 / 355 |
+| Q4 LH ID | 95 / 175 | 275 / 355 | 265 / 185 |
+
+**Recommended handling.** Carry the angle convention with the machine profile or import source. Convert once to physical edge vectors. For these diagonal poses, Industry local angle a maps to AXIS as Q1 a, Q2 180−a, Q3 180+a, Q4 −a, modulo 360°. Current CAM mounted angle b maps to AXIS as 180−b modulo 360°. Preserve front/back identity. Do not apply either formula blindly to unknown tables, center references, round tools or existing saved jobs. Avoid a global sign flip or global verification flag. Keep unknown inputs provisional and retain the UX-B3 independent confidence rules. No automatic table writes or offset changes.
+
+**Remaining check.** On the installed versions, compare a known Q2 and Q3 with a trusted tool drawing, the actual read-only table, Industry preview and an isolated AXIS simulator. Check the nose center and both edge directions in machine coordinates. No cutting is needed. Keep the machine-specific check open.
+
+### Approved review notes
+
+- **PR 28 · T7.** Accept the shared tip and current root approach. [resolved_root](https://github.com/jacob-cnc/Conversational-Lathe/blob/18f7ee4a/convlathe/threads/pd_target.py) picks the first enabled operation. When several operations share a thread feature, resolve each operation with its own tool and identify which establishes the final target. Test different roughing and finishing tips and reordering. Avoid silently choosing a different final root.
+- **PR 28 · Flank angles.** The cutter calls effective_tip without the form, allowing a 60° fallback. The planner's diameter calculation uses the thread form. Pass the same effective geometry to both, flag a conflicting tool angle and test 29° Acme and 30° Tr flat tips without explicit flank-angle metadata.
+- **PR 28 · Templates.** Keep all 70 editable. Keep the metric 4h and Tr 7e rows visibly provisional until individually verified. Retain the historical edition references for UN and Acme.
+- **PR 29 · Playback.** Accept the persistent 25% default and 1–200% slider. Keep move-by-move playback for inspection. Consider optional feed-proportional playback later so segmentation alone does not dominate elapsed preview time. This is a future enhancement.
+
 ## T7 · Approved thread root and tip geometry decision
 
 Jacob approved [T7 in PR 28](https://github.com/jacob-cnc/Conversational-Lathe/blob/ca596586/agent-sync/claude-lathe.md#L904) with the following qualifications.

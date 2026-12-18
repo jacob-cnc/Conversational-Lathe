@@ -78,11 +78,16 @@ def test_generate_posts_and_syncs_lines(window):
     assert mid in res.post.line_map[line]
 
 
-def test_new_from_thread_template(window, monkeypatch):
-    from PyQt5.QtWidgets import QInputDialog
-    picks = iter([("UNC", True), ("1/4-20 UNC 3A", True)])
-    monkeypatch.setattr(QInputDialog, "getItem", staticmethod(lambda *a, **k: next(picks)))
-    window.file_new_thread_template()
+def test_templates_picker_lists_examples_and_thread_templates(window):
+    from convlathe.gui.templates_dialog import TemplatesDialog
+    dlg = TemplatesDialog(window._templates_dir(), window)
+    assert dlg.select("thread", "un/1-4-20-unc-3a") and dlg.choice() == ("thread", "un/1-4-20-unc-3a")
+    examples = sorted(window._templates_dir().glob("*.json"))
+    assert dlg.select("example", str(examples[0]))
+    window.open_templates(("thread", "un/1-4-20-unc-3a"))
     job = window.doc.job
     assert job.metadata["template"]["designation"] == "1/4-20 UNC"
     assert [o.type for o in job.operations] == ["face", "rough_turn", "finish", "groove", "thread"]
+    window.doc.svc._saved_digest = window.doc.svc._digest()
+    window.open_templates(("example", str(examples[0])))
+    assert "template" not in window.doc.job.metadata

@@ -1,4 +1,4 @@
-"""F12 visual debug overlay: toggles, paints every layer, never changes the plan."""
+"""Toolpath debug layers (Ctrl+F12; F12 is now the mill-style element codes): toggles, paints every layer, never changes the plan."""
 
 import os
 from pathlib import Path
@@ -36,7 +36,7 @@ def test_f12_overlay_paints(tmp_path, monkeypatch):
     assert w.open_path(str(EX / "journal-metric.json"))
     res = w.generate(want_post=False)
     before = [(m.kind, m.end) for m in res.plan.moves]
-    assert w.debug_action.shortcut().toString() == "F12"
+    assert w.debug_action.shortcut().toString() == "Ctrl+F12"
     w.debug_action.setChecked(True)
     assert w.view.debug
     w.view.overlay.cursor = (-5.0, 10.0)

@@ -18,6 +18,7 @@ from ..profiles import INDUSTRY_ZX, get_profile
 from ..units import Kind, Units, from_internal
 from ..api import quick_journal
 from . import api, quick, theme
+from . import inspect as inspect_tool
 from .document import Document
 from .refine import INSPECT_DZ, INSPECT_MAX_WINDOW, SETUP, Refiner, auto_spacing, snap_window
 from .workspace import (PLAY_SPEED_DEFAULT, PLAY_SPEED_MAX, PLAY_SPEED_MIN, EmptyCard, ReadoutRow, StepStrip,
@@ -82,6 +83,7 @@ class MainWindow(QMainWindow):
         self.ngc = NgcPanel()
         self._build_layout()
         self._build_actions()
+        inspect_tool.install(self)            # F12 codes + Shift+F12 legend, as in the mill app
         self._connect()
 
         # background preview: Regenerator plans on a worker thread and drops
@@ -123,7 +125,7 @@ class MainWindow(QMainWindow):
 
         self.statusBar().hide()        # UX6: readout under the viewer, notices as toasts
         self.toast = Toast(self.view)
-        self.empty_card = EmptyCard(templates=self._templates_dir() is not None)
+        self.empty_card = EmptyCard(templates=True)       # thread templates always exist
         attach_overlay(self.view, self.empty_card)
         self.empty_card.action.connect(self._empty_action)
         missing = [k for k, v in self.services.summary().items() if k != "planners" and v != "available"]
@@ -204,7 +206,7 @@ class MainWindow(QMainWindow):
         self.addToolBar(tb)
         fm = mb.addMenu("&File")
         self._act("&New", self.file_new, QKeySequence.New, fm, tb)
-        self._act("New from &Thread Template…", self.file_new_thread_template, None, fm)
+        self._act("&Templates…", self.open_templates, None, fm)
         self._act("&Open…", self.file_open, QKeySequence.Open, fm, tb)
         self.recent_menu = fm.addMenu("Open &Recent")
         self._act("&Save", self.file_save, QKeySequence.Save, fm, tb)
@@ -258,11 +260,24 @@ class MainWindow(QMainWindow):
             tm.addAction(a)
             self.theme_actions[name] = a
         self.theme_actions.get(theme.current().name, self.theme_actions["dark"]).setChecked(True)
-        self.debug_action = QAction("Visual &debug overlay", self, checkable=True)
-        self.debug_action.setShortcut(QKeySequence("F12"))
+        # F12 / Shift+F12: element codes and legend, the same tool and format as
+        # the mill app (gui/inspect.py, installed in __init__). The toolpath and
+        # material debug layers in the viewer are a separate toggle.
+        # The keys themselves are application shortcuts made by inspect.install;
+        # the menu only shows them, so they are not bound twice.
+        inspect_on = QAction("Visual &debug codes\tF12", self)
+        inspect_on.setToolTip("Show a stable code on every panel and control (F12); "
+                              "Shift+F12 opens the legend")
+        inspect_on.triggered.connect(lambda: self.inspect_overlay.toggle())
+        vm.addAction(inspect_on)
+        legend = QAction("Visual debug &legend\tShift+F12", self)
+        legend.triggered.connect(lambda: self.inspect_legend.toggle())
+        vm.addAction(legend)
+        self.debug_action = QAction("&Toolpath debug layers", self, checkable=True)
+        self.debug_action.setShortcut(QKeySequence("Ctrl+F12"))
         self.debug_action.setShortcutContext(Qt.ApplicationShortcut)
         self.debug_action.setToolTip("Display only: move ids, nose and tip points, tool reference corner, "
-                                     "material cells, contacts and findings (F12)")
+                                     "material cells, contacts and findings in the viewer (Ctrl+F12)")
         self.debug_action.toggled.connect(self.view.set_debug)
         vm.addAction(self.debug_action)
         self.addAction(self.debug_action)
@@ -550,19 +565,7 @@ class MainWindow(QMainWindow):
         elif key == "open":
             self.file_open()
         elif key == "templates":
-            d = self._templates_dir()
-            path, _ = QFileDialog.getOpenFileName(self, "Open a template", str(d or ""), "Lathe job (*.json)")
-            if path and self._confirm_discard():
-                try:
-                    import json
-                    from ..model.document import Job
-                    with open(path, encoding="utf-8") as fh:
-                        job = Job.from_dict(json.load(fh))
-                except Exception as exc:
-                    QMessageBox.critical(self, "Template", f"Could not open {path}:\n{exc}")
-                    return
-                self.doc.new(job)         # a copy: saving never overwrites the template
-                self._reset_after_load()
+            self.open_templates()
         self._update_chrome()
 
     def _update_chrome(self) -> None:
@@ -910,23 +913,35 @@ class MainWindow(QMainWindow):
             self.doc.new()
             self._reset_after_load()
 
-    def file_new_thread_template(self) -> None:
-        """A new job from an OD thread template (convlathe.thread_templates)."""
-        from PyQt5.QtWidgets import QInputDialog
-        from .. import thread_templates as tt
-        fams = [f for f, es in tt.by_family().items() if es]
-        fam, ok = QInputDialog.getItem(self, "Thread template", "Thread family:", fams, 0, False)
-        if not ok:
+    def open_templates(self, choice=None) -> None:
+        """Templates picker (start card and File menu): example jobs and the OD
+        thread templates. The new job is unsaved; templates are never changed."""
+        if choice is None:
+            from .templates_dialog import TemplatesDialog
+            dlg = TemplatesDialog(self._templates_dir(), self)
+            if not dlg.exec_():
+                return
+            choice = dlg.choice()
+        if not choice or not self._confirm_discard():
             return
-        entries = tt.by_family()[fam]
-        labels = [e.label for e in entries]
-        lab, ok = QInputDialog.getItem(self, "Thread template", f"{fam} size:", labels, 0, False)
-        if not ok or not self._confirm_discard():
+        kind, value = choice
+        try:
+            if kind == "thread":
+                from .. import thread_templates as tt
+                e = tt.entry(value)
+                job = tt.build(value, machine=self.doc.job.machine or "industry-zx")
+            else:
+                import json
+                from ..model.document import Job
+                e = None
+                with open(value, encoding="utf-8") as fh:
+                    job = Job.from_dict(json.load(fh))
+        except Exception as exc:
+            QMessageBox.critical(self, "Template", f"Could not open {value}:\n{exc}")
             return
-        e = entries[labels.index(lab)]
-        self.doc.new(tt.build(e.id, machine=self.doc.job.machine or "industry-zx"))
+        self.doc.new(job)                 # a copy: saving never overwrites the template
         self._reset_after_load()
-        if not e.verified:
+        if e is not None and not e.verified:
             self.notify(f"{e.designation}: provisional data - {e.note}", 10000)
 
     def file_open(self, path=None) -> None:
