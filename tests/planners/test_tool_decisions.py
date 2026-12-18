@@ -1,14 +1,12 @@
-"""Codex TE-1..TE-5 tool decisions (light)."""
+"""Codex TE-1, TE-3..TE-5 tool decisions (light). TE-2: test_face_groove_reference.py."""
 
 import json
 
 from convlathe.material.section import Section
 from convlathe.model.document import Feature, Job, Operation, ProjectTool
-from convlathe.plan.moves import Purpose
 from convlathe.planners import PlanContext, get_planner
 from convlathe.profiles import INDUSTRY_ZX
 from convlathe.tools import kinds, library, mounting
-from convlathe.tools.face_blade import FaceBlade
 
 
 def _face_job(tool, depth=5.0):
@@ -24,26 +22,6 @@ def _plan(j, op):
     sec = Section.from_setup(j)
     res = get_planner(op.type).plan(op, PlanContext(j, INDUSTRY_ZX, material=sec, tool=j.tool(op.tool_id)))
     return res, sec
-
-
-def test_face_groove_references_make_one_groove():
-    """TE-2: 3 mm blade, unequal corners; inner Ø40 / center Ø43 / outer Ø46."""
-    states = []
-    for ref, q, d in (("inner", 2, 40.0), ("center", 7, 43.0), ("outer", 3, 46.0)):
-        t = ProjectTool("f", 1, kind="groove_face", nose_radius=0.2, width=3.0, orientation=q, reach=8,
-                        extra={"face_ref": ref, "corner_radii": [0.2, 0.4]})
-        j = _face_job(t)
-        res, sec = _plan(j, Operation("o", "groove", tool_id="f", feature_ids=["g"]))
-        cut = [m for m in res.moves if m.purpose is Purpose.CUT]
-        cz, cr = FaceBlade.of(t).controlled_point(cut[-1].end)
-        assert abs(2 * cr - d) < 1e-9 and abs(cz + 5.0) < 1e-9
-        sec.apply(res.moves, t)
-        states.append([sec.state(-1.0, r).name for r in (19.9, 20.05, 21.5, 22.7, 22.95, 23.1)]
-                      + [sec.state(-4.97, r).name for r in (19.9, 20.15, 21.5, 22.7, 22.85, 23.1)])
-    assert states[0] == states[1] == states[2]
-    assert states[0][:6] == ["MATERIAL", "AIR", "AIR", "AIR", "AIR", "MATERIAL"]
-    # unequal corners: the outer (0.4) corner leaves material where the inner (0.2) does not
-    assert states[0][6:] == ["MATERIAL", "AIR", "AIR", "AIR", "MATERIAL", "MATERIAL"]
 
 
 def test_penetration_capacity():

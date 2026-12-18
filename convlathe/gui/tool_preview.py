@@ -259,28 +259,29 @@ def _blade(tool, g: ToolGeometry) -> Tuple[Pt, float]:
 
 
 def _face_blade(tool, g: ToolGeometry) -> Tuple[Pt, float]:
-    """Face-grooving blade drawn through the one reference conversion
-    (tools.face_blade, TE-2): the plan point is the origin."""
-    from ..tools.face_blade import FaceBlade
-    fb = FaceBlade.of(tool)
-    if fb.width <= 0:
-        fb.width = 3.0
-        g.notes.append("blade width assumed")
-    w = fb.width
+    from ..tools.face_blade import face_blade
+    fb = face_blade(tool)
+    w = float(tool.width or 0.0) or 3.0
+    ni = min(fb.nr_in, w / 2)
+    no = min(fb.nr_out, w / 2)
     reach = float(tool.reach or 0.0) or 8.0
-    z0, r0 = fb.blade_at((0.0, 0.0))
-    g.prims.append(Prim("body", fb.outline(z0, r0, reach), "insert", closed=True))
-    g.prims.append(Prim("edge", [(z0, r0 + fb.r_inner), (z0, r0 + w - fb.r_outer)], "width"))
-    g.prims.append(Prim("holder", [(z0 + reach, r0 - 2), (z0 + reach + 15, r0 - 2), (z0 + reach + 15, r0 + w + 2),
-                                   (z0 + reach, r0 + w + 2)], "holder", closed=True, assumed=True))
-    g.prims.append(_dim((z0, r0), (z0, r0 + w), (-2.5, 0.0), "width", f"width {_fmt(w)}"))
-    g.prims.append(_dim((z0, r0 + w), (z0 + reach, r0 + w), (0.0, 2.5), "reach",
+    ci, co = (ni, ni), (no, w - no)
+    pts = [(reach, 0.0)] + _arc(ci, ni, 270, 180, 6) + _arc(co, no, 180, 90, 6) + [(reach, w)]
+    g.prims.append(Prim("body", pts, "insert", closed=True))
+    g.prims.append(Prim("edge", [(0.0, ni), (0.0, w - no)], "width"))
+    g.prims.append(Prim("holder", [(reach, -2), (reach + 15, -2), (reach + 15, w + 2), (reach, w + 2)],
+                        "holder", closed=True, assumed=True))
+    g.prims.append(_dim((0.0, 0.0), (0.0, w), (-2.5, 0.0), "width", f"width {_fmt(w)}"))
+    g.prims.append(_dim((0.0, w), (reach, w), (0.0, 2.5), "reach",
                         f"depth reach {_fmt(reach)}" + ("" if tool.reach else " (assumed)"),
                         assumed=not tool.reach))
-    g.prims.append(Prim("dim", [], "corner_radii",
-                        label=f"r {_fmt(fb.r_inner)} / {_fmt(fb.r_outer)}", label_at=(z0 - 1.5, r0 + w / 2)))
-    g.markers.append(Marker("ref", (z0, r0 + fb.ref_offset()), "face_ref", f"{fb.ref} reference"))
-    return (0.0, 0.0), fb.nr
+    # TE-2: the touched point (inner edge, outer edge or middle) is the
+    # controlled point; the returned centre is the plan point the post shifts
+    # by the Q tip, through the same conversion as planner and material sweep.
+    cr = fb.ref_from_inner_edge
+    g.markers.append(Marker("ref", (0.0, cr), "face_ref", f"{fb.ref} reference"))
+    tz, tr = fb.tip_offset()
+    return (0.0 - tz, cr - tr), fb.ref_radius
 
 
 def _drill(tool, g: ToolGeometry) -> Tuple[Pt, float]:
