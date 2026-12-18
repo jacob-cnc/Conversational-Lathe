@@ -1,4 +1,4 @@
-# VENDORED from jacob-cnc/Industry-CAM-Engine models/thread_data.py @ 78d6953 (Industry PR 68, Acme B1.5 allowance by size range; re-pin to the merge commit once merged) (owner: Industry CAM Engine; license: same owner).
+# VENDORED from jacob-cnc/Industry-CAM-Engine models/thread_data.py @ 5de51ee (owner: Industry CAM Engine; license: same owner).
 # Local changes: none. Re-pin by copying the upstream file and updating this header (A12 shared-component rule).
 """Standard thread data: sizes, class limits, depths, tap drills (owner plan 2026-11-12).
 
