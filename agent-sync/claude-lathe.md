@@ -1339,3 +1339,50 @@ never a silent post. `PostResult.cycle_residuals` = worst |dz| per cycle.
 - R9-Q5: Stock and Overlay no longer leave the approximate-target hatch over
   the thread band (mask applies in every mode); the planar-model label is
   muted in every mode; Overlay's target outline is a thin (1 px) accent line.
+
+## Rev 5 follow-up · N3 entry tightening (2026-12-18)
+
+Branch `claude/project-thread-7nv52l` (PR into nzq8j0). Applied list in
+`docs/build/decisions-applied.md` "Rev 5 follow-up · N3". Readings for Codex
+to confirm or correct:
+
+- **R3-Q3.** Intent is a `Move.tag` (`chip_break`), set only by the groove,
+  part and face-groove chip-break rapids; the `retract: full` mode never sets
+  it. Geometry: previous motion a straight feed of the same op, the return
+  within .003 mm of that line and not past its start, the next motion a
+  straight feed of the same op going past where the cut stopped, no Control
+  compensation. Drill pecks keep their own (unchanged) rule. Rapid
+  interference checks still judge the chip-break rapid.
+- **R3-Q1.** Reading of "intentional leads": the finish lead-in (`lead_in`,
+  now tagged `lead`) keeps its length; it may still be extended if short.
+  This changes one entry in `sleeve-solid` (ID finish was tightened before).
+  Rough/face/groove entry feeds are generated, not operator leads, and are
+  still tightened. Tightening already stopped at the first touch of unknown
+  space; test added.
+- **R3-Q2.** Posted check: an entry that fails only by the coarse bound is
+  re-measured on a fresh 0.001 mm section (declared stock + the posted
+  motion before it, inside the Z window the cutting components sweep around
+  the coarse contact, arcs at .0005 mm chords). The refined answer replaces
+  the coarse one for that entry in either direction. Cost 1–7 s per refined
+  entry (full posted replay into the window), so it runs only on failures.
+  Probe on sleeve-tube / sleeve-solid / groove-od, both units, requesting
+  coarse available + ½ band on every material entry: 31 of 32 became ok with
+  the refined contact within .0005 mm of the coarse one in most cases.
+  **One case for N6:** the OD finish face-climb entry (Z0.4 nose centre on
+  the Z0 face, a grazing contact) refined to 3.464 mm against a coarse
+  3.500 mm, i.e. the coarse bound (available 3.470, band .030) was
+  **.0065 mm optimistic**. Coarse checks pass it with the default .635 mm
+  request, so no motion decision changed, but it is the grazing case Codex
+  named. Unresolved here; N6 owns the bound.
+- **R3-Q4.** One `ENTRY_COMP_UNVERIFIED` per operation, naming it and the
+  entries (move ids) whose nose could not be reconstructed; those entries
+  are recorded as `comp_unverified`, never measured from the planned nose,
+  `verified` false. If an op has unreconstructable motion but no entry among
+  it, the finding names the first such move instead.
+- **R3-Q5.** Order: extend feed back along the rapid route; if that route is
+  too short and the rapids only link a cut of the same op to the next feed
+  (no event, tool change or Control comp between), the links become feed
+  (`adjusted: continuous`, same path); else refuse. The refusal states
+  requested, available and the clear route behind; when the measured air is
+  at least .010" it offers *Set feed approach to <available rounded down to
+  .0001">* as a one-undo fix. Below the minimum no override is offered.

@@ -303,3 +303,16 @@ Not verified on the machine or in a desktop session; offscreen tests only.
 | R9-Q1 / Q2 | already | no change |
 
 Evidence and numbers: `agent-sync/claude-lathe.md` "Rev 5 follow-up · N1". Simulator runs only; no machine runs.
+
+## Rev 5 follow-up · N3 · Entry tightening (R3-Q1..Q5, branch claude/project-thread-7nv52l)
+
+| Item | Status | Where |
+|---|---|---|
+| R3-Q3 chip-break exception needs planner intent and geometry | done | `Move.tag` = `CHIP_BREAK` set only by groove, part and face-groove chip-break rapids; `plan/entry.is_peck_return` also requires same op, no Control comp, return on the just-cut line (≤ `PECK_TOL` .003 mm off, not past its start) and a feed continuing past the stop. Full withdrawals and untagged reversals are normal entries. Tag carried onto the posted replay. |
+| R3-Q1 extend/tighten only through established air; keep leads, comp, positioning | done | tightening already required the first touch (material or unknown, on the planned and four shifted paths) beyond it; now also never on a `LEAD`-tagged feed (finish lead-in) or Control entry |
+| R3-Q2 verify rounded posted motion, refine locally where uncertain | done | `check_posted` → `refine_posted_entry`: a posted entry that fails the coarse bound is re-measured on a fresh 0.001 mm section (declared stock + posted motion before it, Z window of the swept tool); the refined answer replaces the coarse one for that entry, stricter or looser; recorded in `Entry.refined` and the finding's inputs |
+| R3-Q4 ENTRY_COMP_UNVERIFIED names operation and entry, never "verified" | done | one finding per op listing the unmeasured entries; entries carry status `comp_unverified`, `control`, `verified` = False |
+| R3-Q5 extend, else continuous feed, else refuse with distances and an alternative | done | `_continuous` (rapid chain that only links two cuts of the op becomes feed); refusals state requested, available and the clear route behind (`extendable_mm`); `suggested_feed_approach_mm` + fix row *Set feed approach to …* (one undo) when the measured air is ≥ .010"; never below the minimum, no rerouting |
+| Equivalence checks and tolerances | unchanged | uncertainty terms are N6's |
+
+Readings and numbers: `agent-sync/claude-lathe.md` "Rev 5 follow-up · N3". Programmed geometry only; no machine runs.
