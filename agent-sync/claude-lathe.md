@@ -652,3 +652,26 @@ Branch `claude/project-thread-45pus0`, PR into `claude/project-thread-nzq8j0`.
 PART_OVERCUT (confirmed) and PART_OVERCUT_SUSPECTED (estimated) from 5f85e8b follow the same policy.
 A preview-only (uncommitted) prefix for unfinished rows would need a viewer hook;
 today the committed geometry simply stays at the reliable prefix.
+
+## Thread program templates (2026-12-18, branch `claude/project-thread-w7mrzu`)
+
+Data phase only; templates are built after the UX rework round. Details and
+tables: `docs/build/thread-templates/`.
+
+* **T1 Metric 4h source.** The 4h table is generated from the ISO 965-1
+  formulas in the vendored `thread_data.py` and is not yet checked against a
+  published ISO 965-2 / ASME B1.13M table. Templates stay provisional until it is.
+* **T2 Trapezoidal 7e source.** No public ISO 2903 / DIN 103-4 limits found.
+* **T3 Thread relief.** ASME gives no relief dimensions for inch threads.
+  Proposal: relief d = minor max - 0.1 mm, width 3P rounded up to the blade
+  width; DIN 76-1 form A for metric if a source is supplied.
+* **T4 Insert form.** Partial profile 16ER A60/G60 by default; full profile
+  per pitch is needed for the 3A UNR root radius.
+* **T5 Planner contract.** Thread feature gains `pd_target` and the tool
+  gains `tip_radius` / `tip_flat`, so cut depth comes from the PD target
+  (mid-zone) instead of the class minor max. Template also stores the
+  resolved `d_root` for review.
+* **T6 Vendored Acme allowance.** `_acme_limits` applies `0.006*sqrt(D)`
+  at the nominal D; B1.5 (H28 Part III Table XII.5) applies it by size range
+  at the mean of the range. 5/16-14 and 7/16-12 differ by 0.0003-0.0004 in
+  PD. Owner of the fix: Industry-CAM-Engine (`models/thread_data.py`).
