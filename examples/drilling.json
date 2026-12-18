@@ -1,0 +1,130 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "Drilling \u00b7 centre, peck and chip-break",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 0,
+  "setup": {
+    "start_pose": null,
+    "held_side": "chuck",
+    "blank": {
+      "d_outer": 40.0,
+      "d_inner": 0.0,
+      "z_front": 0.5,
+      "z_back": -60.0
+    },
+    "park": null,
+    "work_offset": "G54",
+    "stock": []
+  },
+  "features": [],
+  "tools": [
+    {
+      "profile": null,
+      "source": "project",
+      "insert": "",
+      "description": "\u00d86 centre drill",
+      "lateral": false,
+      "min_bore": null,
+      "kind": "drill",
+      "orientation": null,
+      "number": 6,
+      "reach": null,
+      "nose_radius": 0.0,
+      "point_angle": 90.0,
+      "id": "tool_5530954325",
+      "width": null,
+      "diameter": 6.0,
+      "hand": "right",
+      "back_angle": null,
+      "front_angle": null
+    },
+    {
+      "profile": null,
+      "source": "project",
+      "insert": "",
+      "description": "\u00d810 drill",
+      "lateral": false,
+      "min_bore": null,
+      "kind": "drill",
+      "orientation": null,
+      "number": 4,
+      "reach": null,
+      "nose_radius": 0.0,
+      "point_angle": 118.0,
+      "id": "tool_dd4b7ec582",
+      "width": null,
+      "diameter": 10.0,
+      "hand": "right",
+      "back_angle": null,
+      "front_angle": null
+    }
+  ],
+  "operations": [
+    {
+      "enabled": true,
+      "name": "Centre drill",
+      "tool_id": "tool_5530954325",
+      "feature_ids": [],
+      "params": {
+        "diameter": 6.0,
+        "z_start": 2.0,
+        "depth": 3.0,
+        "feed": 0.05,
+        "rpm": 1000,
+        "native": false
+      },
+      "id": "op_9ea712af57",
+      "overrides": {},
+      "type": "drill",
+      "preset": "drill_center"
+    },
+    {
+      "enabled": true,
+      "name": "Peck drill \u00d810 (full retract)",
+      "tool_id": "tool_dd4b7ec582",
+      "feature_ids": [],
+      "params": {
+        "diameter": 10.0,
+        "z_start": 2.0,
+        "depth": 30.0,
+        "peck": 5.0,
+        "retract": "full",
+        "feed": 0.08,
+        "rpm": 600,
+        "native": false
+      },
+      "id": "op_aa3d34ae8a",
+      "overrides": {},
+      "type": "drill",
+      "preset": "drill_peck"
+    },
+    {
+      "enabled": false,
+      "name": "Chip-break deepen to 35",
+      "tool_id": "tool_dd4b7ec582",
+      "feature_ids": [],
+      "params": {
+        "diameter": 10.0,
+        "z_start": 2.0,
+        "depth": 35.0,
+        "peck": 3.0,
+        "retract": "chip_break",
+        "feed": 0.08,
+        "rpm": 600,
+        "native": false
+      },
+      "id": "op_744e95a40b",
+      "overrides": {},
+      "type": "drill",
+      "preset": "drill_chip_break"
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

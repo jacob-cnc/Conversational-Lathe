@@ -983,7 +983,7 @@ class ContextForm(QScrollArea):
         schema = op_schema(op.type, f0.side if f0 is not None else "", op.params)
         pf = ParamForm()
         pf.build(schema, op.params, self.units)
-        step_note = _step_note(op, cur, self.units)
+        step_note = _step_note(op, job.tool(op.tool_id), self.units)
 
         def param_edit(k, v):
             if k == "side" and op.type in ("rough_turn", "finish", "rough_contour") and v in ("od", "id"):

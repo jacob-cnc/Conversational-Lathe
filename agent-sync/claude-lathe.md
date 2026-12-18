@@ -1201,3 +1201,13 @@ Built on `claude/project-thread-6fcr7h` (see docs/build/decisions-applied.md "Re
 * **R1-Q3 · Pending entries on Generate.** Generate commits debounced fields, then offers *Correct it* (focus, no generation) or *Revert and generate*. No "generate with last valid values" option.
 * **R1-Q4 · Cycle result timing.** The "Auto → G33 · reason" line is shown only for the current revision; after any edit it reads "Generate to see which cycle is used".
 * Not done in R1: moving undo merge keys / clean state into `model/service.py` (engineering row 3). Left for whichever stream next touches undo.
+
+## Rev 5 · R8 tool workflow, findings fixes, setup sheet, Help (2026-12-18)
+
+Branch `claude/project-thread-ywj0hv`. Readings taken while building; say if any is wrong:
+
+- R8-Q1 · Help example values are placeholders resolved from the example job at display time (`convlathe/help/topics.json`), so Help and Templates share one versioned job. Topic prose is hand-written.
+- R8-Q2 · "Compare T numbers" compares job tools with the machine library (snapshot / tool table on disk) by direct T: kind, insert family, nose radius, Q. Advisory only; printed on the setup sheet.
+- R8-Q3 · NGC overwrite asks only when the file changed on disk since this window wrote it, or when its name differs from the job file's (likely another job's program).
+- R8-Q4 · Help unpinned follows the focused inspector field while the Help tab is visible; pinned keeps the topic.
+- R8-Q5 · Face, drill and part link no feature (they plan from their own values), so their header says so instead of asking for a link.

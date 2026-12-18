@@ -1,0 +1,769 @@
+{
+ "version": 1,
+ "topics": [
+  {
+   "id": "turn-diameter",
+   "title": "Turn one diameter (make one cut)",
+   "actions": [
+    "Turn one diameter",
+    "Make one cut",
+    "Turn a journal"
+   ],
+   "synonyms": [
+    "journal",
+    "quick turn",
+    "one pass",
+    "diameter",
+    "od",
+    "doc",
+    "depth of cut"
+   ],
+   "op_types": [
+    "rough_turn",
+    "finish"
+   ],
+   "presets": [
+    "od_rough",
+    "od_finish",
+    "od_rough_x"
+   ],
+   "fields": {
+    "doc": "Depth of cut as a change in diameter (ΔØ) when layers run along Z; a Z step when layers run along X.",
+    "leave_radial": "X allowance left for finishing, as a diameter (Ø). 0 leaves nothing.",
+    "leave_axial": "Z allowance left on shoulders and faces for finishing.",
+    "direction": "Along Z: passes run along the part, stepping down in diameter. Along X: facing passes, stepping in Z.",
+    "depth_mode": "Equal spreads the cuts evenly; Max takes full depth and a lighter last cut.",
+    "stock_d": "Only when no blank or stock is declared: the Ø the material starts at.",
+    "z_front": "Where the cut starts in Z (front end, nearer the tailstock).",
+    "z_back": "Where the cut ends in Z (toward the chuck).",
+    "passes": "Number of equal finishing cuts. 1 is one genuine finish pass.",
+    "leave": "Diameter left after this finishing operation (0 = to size).",
+    "comp": "Auto picks computer compensation unless the profile allows controller G41/G42; Off cuts with the nose centre path.",
+    "lead_in": "Feed distance before the profile starts.",
+    "lead_out": "Feed distance after the profile ends.",
+    "feed": "Feed per revolution. The machine needs the spindle encoder for G95; the value is used as typed in the program units.",
+    "rpm": "Spindle speed. On a manual-spindle lathe this is advisory: set it by hand when the setup sheet says so."
+   },
+   "codes": [
+    "STOCK_UNKNOWN",
+    "NO_STOCK",
+    "STEPOVER_LIMITED",
+    "DEPTH_SCHEDULE",
+    "PASS_LIMIT"
+   ],
+   "examples": [
+    "journal-metric.json"
+   ],
+   "sections": {
+    "cuts": "A single straight diameter, {{feature:0.d|dia}} from {{feature:0.z_front|z}} to {{feature:0.z_back|z}}, turned from {{setup.stock.0.d|dia}} stock. The tool moves toward the chuck (−Z) and the controlled point is the nose centre shown on the tool sketch.",
+    "enter": "Type the finished Ø and the two Z limits in Quick turn (keyboard only): {{feature:0.d|dia}}, {{feature:0.z_front|z}}, {{feature:0.z_back|z}}. Stock {{setup.stock.0.d|dia}} is optional; without it the first cut is unknown. Rough uses DOC {{op:0.doc|ddia}} (a change in diameter) and leaves {{op:0.leave_radial|dia}} in X and {{op:0.leave_axial|len}} in Z for finishing. Units follow the program (mm here); Ø and ΔØ are diameters, Z values are axial.",
+    "accepts": "Rough turning takes a straight diameter or a profile on the OD side and a turning tool (T{{tool:T1.number|n}} here). Blank Z limits mean the whole feature. Along X uses real Z spacing between facing passes. A different finishing tool is optional: the same T can rough and finish.",
+    "see": "T{{tool:T1.number|n}} roughs in equal cuts to Ø plus the allowance, then T{{tool:T2.number|n}} takes one finish pass at {{op:1.feed|feed}}. The pass count depends on the stock; do not expect an exact count when the stock is unknown.",
+    "mistakes": "Typing the DOC as a radius: a DOC of {{op:0.doc|ddia}} removes half that from each side. Correct it in the DOC field. A Stock Ø smaller than the finished Ø is refused; check the stock first."
+   },
+   "related": [
+    "od-profile",
+    "leave-stock",
+    "id-profile"
+   ]
+  },
+  {
+   "id": "od-profile",
+   "title": "Turn a stepped shaft (OD Profile)",
+   "actions": [
+    "Turn a stepped shaft",
+    "Rough and finish a profile",
+    "Face and turn in one toolpath"
+   ],
+   "synonyms": [
+    "stepped shaft",
+    "shoulder",
+    "profile",
+    "od",
+    "rough",
+    "finish",
+    "face"
+   ],
+   "op_types": [
+    "profile"
+   ],
+   "presets": [
+    "od_profile"
+   ],
+   "fields": {
+    "finish_first": "Finish face before profile roughing (off by default): completes the face first to keep the part stiff, at the cost of extra tool changes.",
+    "stock_front": "Measured front of the stock. Auto uses the blank; an entered value overrides it.",
+    "extent": "One continuous range of vertices for both stages; finishing may use a narrower range.",
+    "final_x": "Optional depth of the last finish cut in X.",
+    "final_z": "Optional depth of the last finish cut in Z.",
+    "spring": "Extra passes at the same size, kept separate from the finish cuts."
+   },
+   "codes": [
+    "FACE_*",
+    "FINISH_EXTENT",
+    "EXTENT*",
+    "ROUGH_ONLY",
+    "CORNERS_LEFT"
+   ],
+   "examples": [
+    "profile-od.json",
+    "profile-od-early-face.json"
+   ],
+   "sections": {
+    "cuts": "A shaft stepped from {{feature:0.vertices.0.d|dia}} to {{feature:0.vertices.2.d|dia}} at {{feature:0.vertices.1.z|z}}, with the stock end faced first. Starting material is the {{blank.d_outer|dia}} blank, front at {{blank.z_front|z}}.",
+    "enter": "Draw the profile in the vertex table in drawing order (front to back). Pick the rough tool (T{{tool:T1.number|n}}) and the finish tool (T{{tool:T2.number|n}}). Rough DOC {{op:0.rough.doc|ddia}}, X allowance {{op:0.leave_radial|dia}}, Z allowance {{op:0.leave_axial|len}}, finish passes {{op:0.finish.passes|n}}. Face depth per pass {{op:0.face.doc|len}}.",
+    "accepts": "One profile toolpath with rough and finish stages that can each be switched off without losing their settings. Rough-only keeps both allowances; zeroing them is explicit. Facing roughs first in both orders; finishing the face waits until after profile roughing unless Finish face before profile roughing is on.",
+    "see": "Default order: rough face, rough profile (T{{tool:T1.number|n}}), finish face flowing into the profile (T{{tool:T2.number|n}}). The early-face example shows T1, T2, T1, T2. Each stage shows the stock it leaves.",
+    "mistakes": "Expecting a single finish pass from Passes 2: set Passes to 1 for one genuine finish cut. A blocked example needs a corrected version: if a face finish cannot continue into the rim, the review shows why a separate cut is needed."
+   },
+   "related": [
+    "turn-diameter",
+    "leave-stock",
+    "corner-break",
+    "face"
+   ]
+  },
+  {
+   "id": "id-profile",
+   "title": "Bore a sleeve (ID Profile)",
+   "actions": [
+    "Bore a sleeve",
+    "Open up a bore",
+    "Finish a bore"
+   ],
+   "synonyms": [
+    "bore",
+    "id",
+    "boring bar",
+    "sleeve",
+    "tube",
+    "reach"
+   ],
+   "op_types": [
+    "profile"
+   ],
+   "presets": [
+    "id_profile",
+    "id_rough",
+    "id_finish",
+    "id_contour"
+   ],
+   "fields": {
+    "min_bore": "Smallest bore the bar enters. The picker hides bars that do not fit when you search ø followed by the bore.",
+    "reach": "Usable axial reach of the bar from the face."
+   },
+   "codes": [
+    "BEYOND_REACH",
+    "BORE_TOO_SMALL",
+    "MIN_BORE",
+    "NO_PILOT"
+   ],
+   "examples": [
+    "profile-id.json",
+    "sleeve-tube.json"
+   ],
+   "sections": {
+    "cuts": "Opens the {{blank.d_inner|dia}} bore of a {{blank.d_outer|dia}} tube to {{feature:0.d|dia}} from {{feature:0.z_front|z}} to {{feature:0.z_back|z}}, with the face cleaned up outward from the bore.",
+    "enter": "A straight bore feature (Ø {{feature:0.d|dia}}, two Z limits) on the ID side, and a boring bar: T{{tool:T3.number|n}} needs a bore of at least {{tool:T3.min_bore|dia}} and reaches {{tool:T3.reach|len}}. The same T roughs and finishes here, each with its own feed and rpm.",
+    "accepts": "ID work needs an existing bore at least the bar's minimum bore (drill first on solid stock). Along Z cuts step in diameter; along X uses a real Z step. The bar's reach must cover the depth.",
+    "see": "Rough cuts open the bore to Ø plus the X allowance, then the finish pass. The holder is drawn as a faint shank ghost; the insert and cutting edge stay bright.",
+    "mistakes": "A bar that needs a larger bore than the pilot is refused (BORE_TOO_SMALL). Use Choose boring bar on the finding, or drill a larger pilot first."
+   },
+   "related": [
+    "drilling",
+    "od-profile"
+   ]
+  },
+  {
+   "id": "face",
+   "title": "Face the stock end",
+   "actions": [
+    "Face the stock end",
+    "Clean up the front"
+   ],
+   "synonyms": [
+    "face",
+    "facing",
+    "front",
+    "stock end"
+   ],
+   "op_types": [
+    "face"
+   ],
+   "presets": [
+    "face"
+   ],
+   "fields": {
+    "z": "Finished face position in Z.",
+    "d_outer": "Outer Ø the face starts from.",
+    "d_inner": "Inner Ø where facing stops (0 = to centre).",
+    "feed": "Feed per revolution. The machine needs the spindle encoder for G95; the value is used as typed in the program units.",
+    "rpm": "Spindle speed. On a manual-spindle lathe this is advisory: set it by hand when the setup sheet says so."
+   },
+   "codes": [
+    "FACE_ALREADY_FINISHED",
+    "FACE_BAND",
+    "FACE_NO_STOCK",
+    "FACE_STOCK_SHORT"
+   ],
+   "examples": [
+    "sleeve-solid.json",
+    "sleeve-tube.json"
+   ],
+   "sections": {
+    "cuts": "The front of the {{blank.d_outer|dia}} blank, from {{blank.z_front|z}} down to {{op:0.z|z}}, across to {{op:0.d_inner|dia}}.",
+    "enter": "Face Z {{op:0.z|z}}, outer Ø {{op:0.d_outer|dia}}, inner Ø {{op:0.d_inner|dia}} and depth per pass {{op:0.doc|len}}. This is the separate Face operation; OD and ID Profile can also face as part of their toolpath.",
+    "accepts": "A face band between two diameters. Without a blank or a measured front the amount to remove is unknown, so a single pass is planned.",
+    "see": "Passes step toward the chuck by the depth per pass until the face Z is reached.",
+    "mistakes": "Facing below centre with a tool set for the near side. Keep the inner Ø at 0 or above."
+   },
+   "related": [
+    "od-profile",
+    "drilling"
+   ]
+  },
+  {
+   "id": "corner-break",
+   "title": "Enter a radius or chamfer (corner break)",
+   "actions": [
+    "Enter a radius",
+    "Break a corner",
+    "Add a fillet or chamfer"
+   ],
+   "synonyms": [
+    "radius",
+    "fillet",
+    "chamfer",
+    "corner break",
+    "arc",
+    "vertex"
+   ],
+   "op_types": [
+    "rough_contour"
+   ],
+   "presets": [
+    "od_contour"
+   ],
+   "fields": {
+    "allowance": "X and Z allowances, or one uniform allowance normal to the profile."
+   },
+   "codes": [
+    "CORNERS_LEFT",
+    "CHAMFER_DIAGONAL",
+    "CHAMFER_LATERAL",
+    "SCALLOP"
+   ],
+   "examples": [
+    "bead-recess.json",
+    "bead-contour.json"
+   ],
+   "sections": {
+    "cuts": "A profile with a {{feature:0.vertices.1.corner.size|len}} chamfer at the front, an R{{feature:0.vertices.4.arc.radius|n}} recess and a fillet of {{feature:0.vertices.8.corner.radius|len}} at a shoulder.",
+    "enter": "In the vertex table, the corner column of a vertex holds a chamfer size or a fillet radius; the arc column makes the segment to the next vertex an arc. Clearing the cell restores the sharp intersection. The following segment owns a shared corner by default.",
+    "accepts": "Corners on convex and concave vertices. A fillet smaller than the nose radius cannot be cut exactly and is reported.",
+    "see": "The finish pass follows the break with the nose radius compensated; the rough pass leaves the allowance around it.",
+    "mistakes": "Entering the chamfer as a diameter change. The chamfer size is the leg length along the part."
+   },
+   "related": [
+    "od-profile",
+    "leave-stock"
+   ]
+  },
+  {
+   "id": "leave-stock",
+   "title": "Leave stock on a shoulder",
+   "actions": [
+    "Leave stock on a shoulder",
+    "Rough only",
+    "Set the finish allowance"
+   ],
+   "synonyms": [
+    "allowance",
+    "leave",
+    "stock to leave",
+    "shoulder",
+    "rough only"
+   ],
+   "op_types": [],
+   "presets": [],
+   "fields": {},
+   "codes": [
+    "ROUGH_ONLY"
+   ],
+   "examples": [
+    "profile-od.json"
+   ],
+   "sections": {
+    "cuts": "Roughing stops short of the finished profile by the X and Z allowances so the finish pass has even stock.",
+    "enter": "X allowance {{op:0.leave_radial|dia}} is a diameter; Z allowance {{op:0.leave_axial|len}} is axial and applies on shoulders and faces.",
+    "accepts": "When finishing is off the allowances are kept; choose Zero X and Z to rough to size, and the resulting rough targets are shown.",
+    "see": "The rough stage target sits {{op:0.leave_radial|dia}} over every diameter and {{op:0.leave_axial|len}} off every shoulder.",
+    "mistakes": "Turning finishing off and expecting a finished part: rough-only keeps the allowances until you zero them."
+   },
+   "related": [
+    "od-profile",
+    "turn-diameter"
+   ]
+  },
+  {
+   "id": "drilling",
+   "title": "Drill a hole (centre, peck, chip-break)",
+   "actions": [
+    "Drill a hole",
+    "Centre drill",
+    "Peck drill"
+   ],
+   "synonyms": [
+    "drill",
+    "hole",
+    "peck",
+    "centre drill",
+    "center drill",
+    "chip break"
+   ],
+   "op_types": [
+    "drill"
+   ],
+   "presets": [
+    "drill",
+    "drill_center",
+    "drill_peck",
+    "drill_chip_break"
+   ],
+   "fields": {
+    "diameter": "Drill Ø (from the tool when blank).",
+    "z_start": "Where feeding starts (R plane), in front of the face.",
+    "depth": "Depth to the drill point, measured from the face, not the full-diameter depth.",
+    "peck": "Distance between retracts. Blank = no pecking.",
+    "retract": "Full retract clears chips out of the hole; chip-break retracts a little.",
+    "native": "Post as a G81/G83/G73 cycle instead of explicit moves.",
+    "feed": "Feed per revolution. The machine needs the spindle encoder for G95; the value is used as typed in the program units.",
+    "rpm": "Spindle speed. On a manual-spindle lathe this is advisory: set it by hand when the setup sheet says so."
+   },
+   "codes": [
+    "DRILL_DEPTHS",
+    "NO_DEPTH",
+    "NO_DIAMETER"
+   ],
+   "examples": [
+    "drilling.json",
+    "sleeve-solid.json"
+   ],
+   "sections": {
+    "cuts": "A {{op:1.diameter|dia}} hole {{op:1.depth|len}} deep at the point, after a {{op:0.diameter|dia}} centre drill.",
+    "enter": "Z start {{op:1.z_start|z}}, point depth {{op:1.depth|len}}, peck {{op:1.peck|len}}, retract {{op:1.retract|text}}. The third operation (disabled) deepens with chip-break pecks of {{op:2.peck|len}}.",
+    "accepts": "Drills on centre only. The depth is to the point; the full-diameter depth is shorter by the point length. Native cycles are available; their machine evidence is still pending.",
+    "see": "The drill feeds in pecks, retracting fully between them; the chip-break variant only backs off.",
+    "mistakes": "Entering the full-diameter depth as the point depth leaves the hole short. Check the depth against the drawing's measuring point."
+   },
+   "related": [
+    "id-profile",
+    "face"
+   ]
+  },
+  {
+   "id": "groove-od",
+   "title": "Cut an OD groove",
+   "actions": [
+    "Cut a groove",
+    "Cut a relief"
+   ],
+   "synonyms": [
+    "groove",
+    "grooving",
+    "relief",
+    "undercut",
+    "neck",
+    "blade"
+   ],
+   "op_types": [
+    "groove"
+   ],
+   "presets": [
+    "groove_od",
+    "groove_id"
+   ],
+   "fields": {
+    "strategy": "Plunge cuts straight in; progressive and staggered step across a wide groove.",
+    "step": "Z step between plunges.",
+    "peck": "X peck as ΔØ (0 = no pecking).",
+    "leave_wall": "Z allowance left on the walls for the finish pass.",
+    "leave_floor": "X allowance on the floor (Ø).",
+    "finish": "Finish the walls and floor after roughing.",
+    "z_ref": "Z of the groove's reference edge.",
+    "ref_edge": "Which edge Z refers to: front, centre or back (see the blade sketch).",
+    "width": "Groove width.",
+    "d_floor": "Floor Ø.",
+    "d_top": "Ø at the top of the groove (blank = the stock).",
+    "feed": "Feed per revolution. The machine needs the spindle encoder for G95; the value is used as typed in the program units.",
+    "rpm": "Spindle speed. On a manual-spindle lathe this is advisory: set it by hand when the setup sheet says so."
+   },
+   "codes": [
+    "BLADE_TOO_WIDE",
+    "BLADE_CAPACITY",
+    "INACCESSIBLE_STOCK"
+   ],
+   "examples": [
+    "groove-od.json"
+   ],
+   "sections": {
+    "cuts": "An {{feature:0.width|len}} wide groove down to {{feature:0.d_floor|dia}}, its front edge at {{feature:0.z_ref|z}}, with a {{tool:T2.width|len}} blade.",
+    "enter": "Z reference {{feature:0.z_ref|z}} and its edge ({{feature:0.ref_edge|text}}), width {{feature:0.width|len}}, floor {{feature:0.d_floor|dia}}. On the operation: strategy {{op:0.strategy|text}}, wall allowance {{op:0.leave_wall|len}}, floor allowance {{op:0.leave_floor|dia}}.",
+    "accepts": "A blade no wider than the groove. Lateral finishing needs a blade rated for side cutting; otherwise the floor is left stepped and reported. Material the blade cannot reach is shown as residual.",
+    "see": "Staggered plunges across the width, then a finish pass on both walls and the floor.",
+    "mistakes": "Z measured from the wrong edge: check the blade sketch under the groove's fields, which marks front, centre or back."
+   },
+   "related": [
+    "groove-profile",
+    "groove-face",
+    "part-off"
+   ]
+  },
+  {
+   "id": "groove-profile",
+   "title": "Cut a shaped (trapezoid) groove",
+   "actions": [
+    "Cut a trapezoid groove",
+    "Cut a V or angled groove"
+   ],
+   "synonyms": [
+    "trapezoid",
+    "angled groove",
+    "profile groove",
+    "wall angle"
+   ],
+   "op_types": [],
+   "presets": [
+    "groove_profile"
+   ],
+   "fields": {
+    "wall_angle": "Angle of each wall from vertical."
+   },
+   "codes": [
+    "PROFILE_STEPPED",
+    "UNREACHABLE"
+   ],
+   "examples": [
+    "groove-trapezoid.json"
+   ],
+   "sections": {
+    "cuts": "A {{feature:0.width|len}} groove with {{feature:0.wall_angle|n}}° walls and filleted floor corners down to {{feature:0.d_floor|dia}}.",
+    "enter": "Reference Z {{feature:0.z_ref|z}}, width {{feature:0.width|len}}, floor {{feature:0.d_floor|dia}}, wall angle {{feature:0.wall_angle|n}}°, floor corner fillet {{feature:0.floor_corner.radius|len}}.",
+    "accepts": "A lateral-rated blade follows the walls; a plunge-only blade leaves steps and says so. Shapes the blade cannot reach are refused or offered as partial work.",
+    "see": "Plunges, then a profile finish along the walls and floor.",
+    "mistakes": "Expecting a form tool result: a shaped plunge tool is not modelled (Form Plunge was retired). Use a blade and this groove."
+   },
+   "related": [
+    "groove-od"
+   ]
+  },
+  {
+   "id": "groove-face",
+   "title": "Cut a face groove",
+   "actions": [
+    "Cut a face groove"
+   ],
+   "synonyms": [
+    "face groove",
+    "trepan",
+    "annular groove"
+   ],
+   "op_types": [],
+   "presets": [
+    "groove_face"
+   ],
+   "fields": {
+    "z_face": "Face Z the groove starts from.",
+    "depth": "Groove depth in Z."
+   },
+   "codes": [],
+   "examples": [
+    "face-groove.json"
+   ],
+   "sections": {
+    "cuts": "An annular groove between {{feature:0.d_inner|dia}} and {{feature:0.d_outer|dia}}, {{feature:0.depth|len}} deep from {{feature:0.z_face|z}}.",
+    "enter": "Face Z, depth and the Ø band on the feature; the face grooving tool T{{tool:T7.number|n}}.",
+    "accepts": "A face grooving tool whose curvature fits the band.",
+    "see": "Z pecks of {{op:0.peck|len}} into the face across the band.",
+    "mistakes": "Using an OD blade: a face groove needs a face grooving tool."
+   },
+   "related": [
+    "groove-od"
+   ]
+  },
+  {
+   "id": "part-off",
+   "title": "Part off",
+   "actions": [
+    "Part off",
+    "Cut off the part"
+   ],
+   "synonyms": [
+    "part",
+    "parting",
+    "cutoff",
+    "cut off",
+    "web"
+   ],
+   "op_types": [
+    "part"
+   ],
+   "presets": [
+    "part"
+   ],
+   "fields": {
+    "z": "Part Z.",
+    "datum": "Which side of the blade sits on Z: finished face, front, back or centre.",
+    "d_stop": "Stop at this Ø to leave a web (0 = to centre).",
+    "chamfer": "Optional chamfer on the way in.",
+    "feed_reduce_d": "Below this Ø the feed is reduced.",
+    "separation_pause": "Pause at separation to catch the part.",
+    "feed": "Feed per revolution. The machine needs the spindle encoder for G95; the value is used as typed in the program units.",
+    "rpm": "Spindle speed. On a manual-spindle lathe this is advisory: set it by hand when the setup sheet says so."
+   },
+   "codes": [
+    "WEB_LEFT",
+    "WEB_SEPARATES",
+    "SEPARATION_NOT_PREDICTED",
+    "SEPARATION_UNCERTAIN",
+    "OVERTRAVEL"
+   ],
+   "examples": [
+    "part-off.json",
+    "sleeve-solid.json"
+   ],
+   "sections": {
+    "cuts": "Separates the part at its finished face {{op:0.z|z}}; the part in front of the blade is the one kept.",
+    "enter": "Part Z {{op:0.z|z}} with datum {{op:0.datum|text}}, stop Ø {{op:0.d_stop|dia}}. The disabled copy stops at {{op:1.d_stop|dia}} and leaves a web.",
+    "accepts": "A parting blade; the finished-face datum puts the blade's front edge on Z.",
+    "see": "One plunge to centre, pausing at separation when asked.",
+    "mistakes": "Using the back edge datum by accident shortens the part by the blade width."
+   },
+   "related": [
+    "groove-od"
+   ]
+  },
+  {
+   "id": "threading",
+   "title": "Cut a thread",
+   "actions": [
+    "Cut a thread",
+    "Thread from a template"
+   ],
+   "synonyms": [
+    "thread",
+    "threading",
+    "tpi",
+    "pitch",
+    "npt",
+    "multi-start",
+    "g76"
+   ],
+   "op_types": [
+    "thread"
+   ],
+   "presets": [
+    "thread_od",
+    "thread_id"
+   ],
+   "fields": {
+    "passes": "Number of depth passes.",
+    "first_doc": "First depth as ΔØ.",
+    "infeed_angle": "Compound infeed angle.",
+    "spring_passes": "Passes repeated at full depth.",
+    "native": "Post as G76 instead of explicit G33 passes.",
+    "approach": "Distance in front of the thread for the spindle to synchronise.",
+    "pitch": "Pitch (mm) or threads per inch in inch programs.",
+    "starts": "Number of starts; the lead is pitch × starts.",
+    "designation": "A standard designation such as 1/2 NPT fills form and pitch."
+   },
+   "codes": [
+    "SYNC_SHORT_ENTRY",
+    "THREAD_*",
+    "MULTISTART_UNQUALIFIED",
+    "DIAMETER_MISMATCH"
+   ],
+   "capability": "provisional",
+   "examples": [
+    "two-start.json",
+    "npt-half-inch.json"
+   ],
+   "sections": {
+    "cuts": "A {{feature:0.starts|n}}-start thread, {{feature:0.d_major|dia}} major, pitch {{feature:0.pitch|pitch}} (lead is pitch × starts), from {{feature:0.z_front|z}} to {{feature:0.z_back|z}}.",
+    "enter": "Form, major Ø, pitch and starts on the thread feature (or a designation); on the operation the approach {{op:0.approach|len}} and rpm {{op:0.rpm|n}}. Thread templates in Templates fill these from the standard tables.",
+    "accepts": "Explicit G33 passes or native G76. Each start begins at its phase; the approach must leave room to synchronise. G76 stays unqualified until native traces exist.",
+    "see": "Passes per start at the same phase, deepening to the root.",
+    "mistakes": "Too short an approach for the rpm: the first passes start in the work. Use Edit approach on the finding, or lower the rpm."
+   },
+   "related": [
+    "groove-od"
+   ]
+  },
+  {
+   "id": "quick-moves",
+   "title": "Make quick moves",
+   "actions": [
+    "Make quick moves",
+    "Feed to a point",
+    "Move the tool by hand"
+   ],
+   "synonyms": [
+    "quick moves",
+    "manual",
+    "jog",
+    "feed",
+    "rapid",
+    "arc"
+   ],
+   "op_types": [
+    "quick_moves"
+   ],
+   "presets": [
+    "quick_moves"
+   ],
+   "fields": {
+    "from_z": "Where the block starts in Z. Blank = where the previous operation leaves the tool.",
+    "from_d": "Where the block starts in Ø. Blank = the previous position."
+   },
+   "codes": [
+    "RAPID_UNCHECKED",
+    "QM_*"
+   ],
+   "examples": [
+    "quick-moves.json"
+   ],
+   "sections": {
+    "cuts": "One feed from {{op:0.from.z|z}} at {{op:0.from.d|dia}} to {{op:0.moves.0.z|z}}, then a rapid clear.",
+    "enter": "From Z {{op:0.from.z|z}} and Ø {{op:0.from.d|dia}}, then each move: kind, Z and Ø, absolute or incremental. A blank tool inherits the tool already in the spindle.",
+    "accepts": "Feeds, rapids and arcs with a chosen sweep. The entry is the incoming position, never a rapid to the first cut's end point.",
+    "see": "The feed starts where the tool already is; no synthetic rapid to the cut's end point.",
+    "mistakes": "Leaving From blank on the first block of a program: the start position is then the machine profile's start pose."
+   },
+   "related": [
+    "events"
+   ]
+  },
+  {
+   "id": "events",
+   "title": "Stops, messages and custom G-code",
+   "actions": [
+    "Add a stop",
+    "Inspect between cuts",
+    "Add custom G-code"
+   ],
+   "synonyms": [
+    "stop",
+    "m0",
+    "m1",
+    "inspection",
+    "message",
+    "dwell",
+    "custom",
+    "g-code"
+   ],
+   "op_types": [
+    "event"
+   ],
+   "presets": [
+    "event_stop",
+    "event_optional_stop",
+    "event_inspection",
+    "event_message",
+    "event_dwell",
+    "event_coolant",
+    "event_custom"
+   ],
+   "fields": {
+    "text": "What the operator reads at the stop, or the custom block.",
+    "seconds": "Dwell time."
+   },
+   "codes": [
+    "CUSTOM_*",
+    "EVENT_*"
+   ],
+   "examples": [
+    "events-custom.json"
+   ],
+   "sections": {
+    "cuts": "Nothing: events pause, inform or run a short block between operations.",
+    "enter": "Inspection text \"{{op:1.event.text|text}}\", message \"{{op:2.event.text|text}}\", dwell {{op:3.event.seconds|n}} s, custom block {{op:4.event.text|text}} written in {{op:4.event.units|text}}.",
+    "accepts": "Custom blocks keep the units they were written in and are never reinterpreted; an untagged block is flagged. Motion inside a custom block is not modelled in the preview.",
+    "see": "A marker at each event in playback; inspection stops pause playback. The setup sheet lists the stop texts and custom blocks for review.",
+    "mistakes": "Putting motion in a custom block and expecting checks to cover it: review it on the setup sheet."
+   },
+   "related": [
+    "quick-moves"
+   ]
+  },
+  {
+   "id": "findings",
+   "title": "Resolve a warning and take the job to the machine",
+   "actions": [
+    "Resolve a warning",
+    "Fix a finding",
+    "Print the setup sheet"
+   ],
+   "synonyms": [
+    "finding",
+    "warning",
+    "blocked",
+    "acknowledge",
+    "setup sheet",
+    "review"
+   ],
+   "op_types": [],
+   "presets": [],
+   "fields": {},
+   "codes": [],
+   "examples": [
+    "journal-metric.json"
+   ],
+   "sections": {
+    "cuts": "Findings explain what the planner and checks found, grouped by cause.",
+    "enter": "Select a finding: its fix row shows the actions (Edit approach, Choose boring bar, Compare T numbers, Edit operation). After the edit the list moves to the next unresolved cause.",
+    "accepts": "Refusals block the program; acknowledgements block until acknowledged and stay tied to their inputs; warnings never block.",
+    "see": "Acknowledged items are shown in italics. The Setup Sheet tab shows the sheet for the same revision as the program, with Print and Save beside program.",
+    "mistakes": "Acknowledging and then changing the inputs: the acknowledgement no longer applies and the finding returns."
+   },
+   "related": [
+    "turn-diameter"
+   ]
+  },
+  {
+   "id": "what-changed",
+   "title": "What changed? Disabled fields and unavailable choices",
+   "actions": [
+    "Why is a field disabled",
+    "Why is a strategy unavailable"
+   ],
+   "synonyms": [
+    "disabled",
+    "greyed",
+    "unavailable",
+    "what changed"
+   ],
+   "op_types": [],
+   "presets": [],
+   "fields": {},
+   "codes": [
+    "UNSUPPORTED",
+    "POST_CAPABILITY_UNAVAILABLE",
+    "NATIVE_UNAVAILABLE",
+    "COMP_UNAVAILABLE",
+    "CONTOUR_ID_UNAVAILABLE"
+   ],
+   "examples": [],
+   "changed": "A field is disabled when another choice makes it irrelevant (for example the Z allowances when roughing to size) or when the active machine profile lacks the capability (controller compensation, native cycles). The profile's capabilities are listed in Review; change the machine profile or choose the computed alternative.",
+   "sections": {
+    "cuts": "Nothing by itself: this page explains why a control is unavailable.",
+    "enter": "Hover the disabled control to read its reason; F1 on it opens the topic for its operation.",
+    "accepts": "Capabilities are available, verified or qualified; automatic choices use only qualified ones.",
+    "see": "The Review tab lists each capability the program uses and the evidence it still needs.",
+    "mistakes": "Assuming a capability is broken when it is only unqualified: evidence pending does not change the program."
+   },
+   "related": [
+    "findings"
+   ]
+  }
+ ]
+}

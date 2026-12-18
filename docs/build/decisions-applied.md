@@ -198,3 +198,22 @@ Programmed geometry only. No machine or application acceptance run is implied.
 
 Fixed on the way: a stored `"native": "auto"` on a drill was truthy and requested native G83; now Auto. SectionView's viewport timer now calls a bound method (the stored `signal.emit` aborted the offscreen GUI suite once PyQt5 was installed).
 Implementation and machine behaviour remain unverified; no machine runs.
+
+## Rev 5 · R8 · Operation/tool workflow, findings fixes, setup sheet, Info/Help (ux-review-5 §3 C, G, H)
+
+| Item | Status | Where |
+|---|---|---|
+| Op header **What it cuts · Tool · Strategy**: whole-feature links with a linked summary (click to edit, × to unlink), compatible features first with "Show all features…", no per-line assignment; events show no cuts/tool section | done | `gui/op_header.py`, hook in `forms._op` |
+| Groove shows the applicable field set once (radial vs face) with a blade sketch for front/centre/back Z | done | `schema.feature_schema`, `op_header.BladeRefSketch` |
+| Searchable tool picker (project, machine library with source and age read offline, templates, custom); match T, description, designation, operation, min bore (`ø16`, `bore 16`); incompatibility beside a suggested alternative; add + assign is one undo step | done | `gui/tool_search.py` (Qt-free), `gui/tool_picker.py` |
+| Number collision: "Library T1 is occupied. Add this copy as T6?" with Change number…; direct T numbers kept | done | `op_header.ask_number`, main window `add_tool` |
+| Tool deletion: Replace in N operations / Replace with… / Leave unassigned / Cancel, one undoable edit; renumbering previews affected operations and never writes offsets | done | `MainWindow.ask_tool_delete`, `tool_search.renumber_preview`, tool editor number field |
+| Visible fix row for the selected finding (Edit approach, Choose boring bar, Compare T numbers, Edit T…, Edit stock, Edit feature, Edit operation); after an edit the list moves to the next unresolved cause without moving the view; acknowledged rows italic and muted | done | `gui/finding_fixes.py`, `panels.FindingsPanel`, `MainWindow.run_fix` |
+| Setup Sheet tab: Preview, Print, Save beside program (`<program>.setup.html`), last written path, Open folder; same revision as the program, says when the job moved on; draft labelled; T numbers in use order; operator notes from stops/messages; manual speed changes; custom blocks; advisory differences (warnings, job vs library T numbers) | done | `gui/setup_sheet_panel.py`, `review/setup_sheet.operator_items` |
+| NGC destination: asks only when the file changed on disk since this window wrote it or looks like another job's program; routine regeneration silent | done | `MainWindow.overwrite_question` before R1's `write_ngc` |
+| Info/Help tab: contents, search with shop synonyms, back/forward, F1 for the focused field or finding, Back to the field, Pin, Expand (drawer size restored), five questions per topic, What changed?, capability labels | done | `convlathe/help/` (catalog + topics.json), `gui/help_panel.py` |
+| Examples double as templates (Q6): topic values are placeholders resolved from the example job with `units.display`; `check_catalog()` (tested) fails on a stale value; Templates shows each example's Help topic; Open example as copy goes through the normal unsaved-edits check | done | `help.render`, `templates_dialog.py` |
+| New example jobs: groove-od (8 mm staggered), groove-trapezoid (15°), drilling (centre, peck, chip-break), part-off (with web variant), quick-moves (feed first), events-custom | done | `examples/make_examples.py --r8` |
+| Editor holder: faint solid ghost (not dashed); editing reach / min bore brings it up; other assumptions stay dashed | done | `tool_preview.prim_style` |
+
+Not done in R8: linked editable groove dimensions inside the operation (the op shows a linked summary and jumps to the feature); internal groove, ID thread, custom thread and A–D range examples (catalog rows still need jobs); inline SVG tool sketches do not render in the Qt preview/print (they do in a browser).

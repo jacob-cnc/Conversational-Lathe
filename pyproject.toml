@@ -36,6 +36,7 @@ include = ["convlathe*"]
 
 [tool.setuptools.package-data]
 "convlathe.tools" = ["templates.json"]
+"convlathe.help" = ["topics.json"]
 "convlathe.thread_templates" = ["data/*.csv"]
 "convlathe.gui" = ["resources/*.png", "resources/*.ico", "inspect_codes.json"]
 

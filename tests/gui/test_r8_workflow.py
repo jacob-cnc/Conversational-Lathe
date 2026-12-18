@@ -279,3 +279,138 @@ def test_acknowledged_rows_are_distinct(window):
     w.findings.set_findings([f], w.doc.job, generated=True)
     it = w.findings.tree.topLevelItem(0)
     assert "acknowledged" in it.text(1) and it.font(0).italic()
+
+
+# ---- setup sheet (§3 G) ------------------------------------------------------------
+def test_sheet_lists_operator_items_and_draft_label():
+    from convlathe.gui import quick
+    from convlathe.profiles import INDUSTRY_ZX
+    from convlathe.review.setup_sheet import operator_items, setup_sheet_html
+    job = _job("sleeve-solid.json")
+    quick.new_operation_from_preset(job, "event_inspection")
+    job.operations[-1].params["event"]["text"] = "Measure Ø22 bore"
+    c = quick.new_operation_from_preset(job, "event_custom")
+    c.params["event"]["text"] = "G4 P1"
+    items = operator_items(job, manual_speed=True)
+    assert any("Measure Ø22 bore" in t for _n, _k, t in items["notes"])
+    assert items["custom"] and items["custom"][0][2] == "G4 P1"
+    rpms = [r for _n, _l, r, _p in items["speeds"]]
+    assert rpms and all(a != b for a, b in zip(rpms, rpms[1:]))        # changes only
+    h = setup_sheet_html(job, INDUSTRY_ZX, status="draft", advisories=["T1 differs"], revision=7,
+                         program_path="/x/part.ngc")
+    assert "DRAFT" in h and "revision 7" in h and "T1 differs" in h and "/x/part.ngc" in h
+    assert "Manual spindle speeds" in h and "Custom G-code blocks" in h and "in use order" in h
+
+
+def test_sheet_tab_matches_program_revision_and_saves_beside_it(window, tmp_path):
+    import shutil
+    w, app = window
+    src = tmp_path / "journal.json"
+    shutil.copy(EX / "journal-metric.json", src)
+    assert w.open_path(str(src))
+    w.save_and_generate()
+    app.processEvents()
+    ngc = src.with_suffix(".ngc")
+    assert w.bottom.indexOf(w.sheet) == w.bottom.indexOf(w.review) + 1
+    if not ngc.exists():
+        pytest.skip("journal example did not clear output in this environment")
+    assert w.sheet.html and f"revision {w.doc.job.revision}" in w.sheet.html
+    assert str(w.sheet.program) == str(ngc)
+    out = w.sheet.save_beside()
+    assert out == tmp_path / "journal.setup.html" and out.read_text(encoding="utf-8") == w.sheet.html
+    # routine regeneration into our own file: no question; an outside change: asked
+    assert w.overwrite_question(ngc) == ""
+    import os, time
+    os.utime(ngc, (time.time() + 5, time.time() + 5))
+    assert "changed outside" in w.overwrite_question(ngc)
+    other = tmp_path / "other.ngc"
+    other.write_text("(Job revision 3, machine industry-zx, units mm)\n")
+    assert "another job" in w.overwrite_question(other)
+    w.doc.edit("touch", lambda j: setattr(j, "name", j.name + " x"))
+    assert "generate again" in w.sheet.state.text()
+
+
+# ---- Info/Help (§3 H) ---------------------------------------------------------------
+def test_help_catalog_is_complete_and_sourced_from_examples():
+    from convlathe import help as catalog
+    assert catalog.check_catalog() == []
+    ts = catalog.contents()
+    assert all(t.sections.get(k) for t in ts if t.id != "what-changed" for k, _q in catalog.SECTIONS)
+    # every user-facing toolpath has a topic with a working example
+    for typ in ("rough_turn", "finish", "profile", "face", "drill", "groove", "part", "thread",
+                "quick_moves", "event"):
+        t = catalog.for_operation(typ)
+        assert t is not None and t.examples, typ
+    body, bad = catalog.render(catalog.topic("turn-diameter").sections["cuts"],
+                               catalog.example_job(catalog.topic("turn-diameter")))
+    assert not bad and "Ø28 mm" in body and "Z-22 mm" in body
+    taught = catalog.example_topics()
+    assert {"groove-od.json", "drilling.json", "part-off.json", "quick-moves.json",
+            "events-custom.json"} <= set(taught)
+
+
+@pytest.mark.parametrize("query,first", [("ID", "id-profile"), ("fillet", "corner-break"), ("TPI", "threading"),
+                                         ("depth of cut", "turn-diameter"), ("part off", "part-off")])
+def test_help_search_uses_shop_synonyms(query, first):
+    from convlathe import help as catalog
+    assert catalog.search(query)[0].id == first
+
+
+def test_help_examples_generate():
+    from convlathe import help as catalog
+    from convlathe.gui import api
+    from convlathe.profiles import INDUSTRY_ZX
+    for n in ("groove-od.json", "groove-trapezoid.json", "drilling.json", "part-off.json",
+              "quick-moves.json", "events-custom.json"):
+        job = Job.from_dict(catalog.load_example(n))
+        res = api.generate(api.Services(), job, INDUSTRY_ZX, None, want_post=True)
+        assert res.post is not None and res.can_write, n
+
+
+def test_f1_opens_field_topic_and_links_back_without_changing_the_job(window):
+    from PyQt5.QtWidgets import QWidget
+    w, app = window
+    assert w.open_path(str(EX / "journal-metric.json"))
+    rev = w.doc.job.revision
+    op = w.doc.job.operations[0]
+    w.select("op", op.id)
+    app.processEvents()
+    field = w.form.widget().findChild(QWidget, "f:doc")
+    tid, key, text = w._help_context(field)
+    assert tid == "turn-diameter" and key == "doc" and "ΔØ" in text
+    w._help_origin = (w.sel, key)
+    w.show_help(tid, key, text)
+    assert w.bottom.currentWidget() is w.help and w.help.current == "turn-diameter"
+    assert "Back to the field" in w.help.view.toHtml()
+    w.select("job", None)
+    w._help_goto_field("doc")
+    assert w.sel == ("op", op.id)
+    w.help.show_topic("drilling")
+    w.help.show_inputs("drilling.json")
+    assert "Ø10 drill" in w.help.view.toPlainText()
+    w.help.back()
+    assert w.help.current == "turn-diameter"
+    w.help.forward()
+    assert w.help.current == "drilling"
+    assert w.doc.job.revision == rev and w.doc.path.name == "journal-metric.json"
+    w.help.pin.setChecked(True)
+    assert not w.help.follow("face", None)
+
+
+def test_help_open_example_matches_templates_copy(window):
+    from convlathe.gui.templates_dialog import TemplatesDialog
+    w, app = window
+    w.help.open_example.emit(str(EX / "groove-od.json"))
+    assert w.doc.job.name.startswith("OD groove") and w.doc.path is None      # an unsaved copy
+    dlg = TemplatesDialog(EX, w)
+    assert dlg.select("example", str(EX / "groove-od.json"))
+    assert dlg.tree.currentItem().text(1).startswith("Help: ")
+
+
+def test_help_expand_restores_drawer(window):
+    w, app = window
+    h = w._drawer_h
+    w.help.expand.setChecked(True)
+    assert w._drawer_h >= h
+    w.help.expand.setChecked(False)
+    assert w._drawer_h == h

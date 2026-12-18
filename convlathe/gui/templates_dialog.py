@@ -35,11 +35,19 @@ class TemplatesDialog(QDialog):
         self.tree.setColumnWidth(0, 260)
         lay.addWidget(self.tree, 1)
         ex = example_jobs(examples_dir)
+        try:                       # R8 (Q6): each Help example is also a template
+            from .. import help as catalog
+            taught = catalog.example_topics()
+        except Exception:
+            taught = {}
         if ex:
             top = QTreeWidgetItem(["Example jobs", ""])
             self.tree.addTopLevelItem(top)
             for p in ex:
-                it = QTreeWidgetItem([p.stem.replace("-", " "), ""])
+                titles = taught.get(p.name, [])
+                it = QTreeWidgetItem([p.stem.replace("-", " "), ("Help: " + titles[0]) if titles else ""])
+                if titles:
+                    it.setToolTip(1, "Help ▸ " + " · ".join(titles))
                 it.setData(0, Qt.UserRole, ("example", str(p)))
                 top.addChild(it)
         threads = QTreeWidgetItem(["OD thread templates", ""])

@@ -101,6 +101,10 @@ class MainWindow(QMainWindow):
         self.touch = TouchTracker()          # UX21: quiet until edited or generated
         self._known_ids: set = set()
         self.review = ReviewPanel(self.services)
+        from .setup_sheet_panel import SetupSheetPanel
+        self.sheet = SetupSheetPanel()           # R8 (§3 G): setup sheet beside Review
+        self._sheet_src = None                   # (result, job snapshot) the sheet describes
+        self._written_mtime = {}                 # program path -> mtime after our last write
         self.ngc = NgcPanel()
         self._build_layout()
         self._build_actions()
@@ -192,6 +196,12 @@ class MainWindow(QMainWindow):
         self.bottom.addTab(self.findings, "Findings")
         self.bottom.addTab(self.ngc, "NGC")
         self.bottom.addTab(self.review, "Review")     # moves to the step strip (UX19)
+        self.bottom.addTab(self.sheet, "Setup Sheet")
+        from .help_panel import HelpPanel
+        self.help = HelpPanel()                  # R8 (§3 H): permanent Info/Help tab
+        self.bottom.addTab(self.help, "Help")
+        self._help_origin = None                 # (selection, field key) F1 came from
+        self._help_saved_h = None                # drawer height before Expand
         self.drawer = Drawer(self.bottom)
         self.drawer.opened.connect(self._drawer_opened)
         self.drawer.summary_clicked.connect(self._drawer_summary_clicked)
@@ -411,6 +421,10 @@ class MainWindow(QMainWindow):
         self._update_units_badge()
 
         hm = mb.addMenu("&Help")
+        self.help_action = self._act("Help for the focused field\tF1", self.help_for_focus, None, hm)
+        self.help_action.setShortcut(QKeySequence.HelpContents)
+        self.help_action.setShortcutContext(Qt.ApplicationShortcut)
+        self._act("Help contents", lambda: self.show_help(None), None, hm)
         self._act("Services status", self.show_services, None, hm)
         self._rebuild_recent()
 
@@ -430,6 +444,12 @@ class MainWindow(QMainWindow):
         self.findings.focus_finding.connect(self._focus_finding)
         self.findings.acknowledge.connect(self._acknowledge)
         self.findings.fix_requested.connect(self.run_fix)
+        self.help.open_example.connect(lambda p: self.open_templates(("example", p)))
+        self.help.goto_field.connect(self._help_goto_field)
+        self.help.expand_requested.connect(self._help_expand)
+        app = QApplication.instance()
+        if app is not None:
+            app.focusChanged.connect(self._help_follow_focus)
         self.ngc.line_moves.connect(self._ngc_line)
         self.slider.valueChanged.connect(self._slider)
         self.play_btn.toggled.connect(self._play_toggled)
@@ -617,6 +637,7 @@ class MainWindow(QMainWindow):
             self.touch.edited(*self.sel)
             self.touch.edited_new(self._known_ids, job)
         self._known_ids = ids
+        self.sheet.note_revision(job.revision)
         self.tree.populate(job, keep=self.sel)
         self.form.show_item(*self.sel)
         self.view.job = job
@@ -985,6 +1006,77 @@ class MainWindow(QMainWindow):
         elif action == "compare_tools":
             self.compare_tools()
 
+    # ---- R8 (§3 H): Info/Help ------------------------------------------------------
+    def _help_context(self, w=None):
+        """(topic id, field key, field text) for widget ``w`` (default: the
+        focused one): a findings row by its code, an inspector field by its
+        key and the selected operation, else the selected operation."""
+        from .. import help as catalog
+        from . import quick
+        w = w if w is not None else QApplication.focusWidget()
+        if w is not None and (w is self.findings.tree or self.findings.isAncestorOf(w)):
+            it = self.findings.tree.currentItem()
+            f = it.data(0, Qt.UserRole) if it is not None else None
+            if f is not None:
+                t = catalog.for_code(f.code)
+                return (t.id if t else None), None, ""
+        job = self.doc.job
+        op = job.operation(self.sel[1]) if self.sel[0] == "op" else None
+        preset = (op.extra or {}).get("preset", "") if op is not None else ""
+        name = w.objectName() if w is not None else ""
+        if name.startswith("f:") and self.form.isAncestorOf(w):
+            key = name[2:]
+            t, text = catalog.for_field(key, op.type if op else "", preset)
+            return (t.id if t else None), key, text
+        if op is not None:
+            t = catalog.for_operation(op.type, preset)
+            return (t.id if t else None), None, ""
+        return None, None, ""
+
+    def help_for_focus(self) -> None:
+        """F1: the topic for the focused field or finding, opened in the Help
+        tab without changing the job."""
+        tid, key, text = self._help_context()
+        self._help_origin = (self.sel, key) if key else None
+        self.show_help(tid, key, text)
+
+    def show_help(self, tid=None, key=None, text: str = "") -> None:
+        if not self.drawer.is_open():
+            self.drawer.set_open(True)
+        self.drawer.show_tab(self.help)
+        if tid:
+            self.help.show_topic(tid, key, text)
+        else:
+            self.help.show_contents()
+
+    def _help_follow_focus(self, _old, new) -> None:
+        if new is None or self.bottom.currentWidget() is not self.help or self.help.pin.isChecked():
+            return
+        if not new.objectName().startswith("f:") or not self.form.isAncestorOf(new):
+            return
+        tid, key, text = self._help_context(new)
+        if self.help.follow(tid, key, text):
+            self._help_origin = (self.sel, key)
+
+    def _help_goto_field(self, key: str) -> None:
+        """'Back to the field': reselect the item F1 came from, focus the field."""
+        if self._help_origin is not None and self._help_origin[1] == key and self.sel != self._help_origin[0]:
+            self.select(*self._help_origin[0], from_view=True)
+        self.focus_field(key)
+
+    def _help_expand(self, on: bool) -> None:
+        """Reading view: a tall drawer; the previous size comes back after."""
+        if on:
+            self._help_saved_h = self._drawer_h
+            total = sum(self.vsplit.sizes()) or self.vsplit.height()
+            self._drawer_h = max(self._drawer_h, int(total * 0.75))
+            self.drawer.set_open(True)
+            self.drawer.show_tab(self.help)
+        elif self._help_saved_h is not None:
+            self._drawer_h = self._help_saved_h
+            self._help_saved_h = None
+        self._fit_drawer()
+
     def compare_tools(self) -> list:
         """Job T numbers against the machine library (advisory, read offline)."""
         from .finding_fixes import tool_comparison
@@ -1128,6 +1220,8 @@ class MainWindow(QMainWindow):
         self._update_chrome()
         if want_post:
             self.review.set_result(res, job, self._profile(), self.findings.review_findings)
+            self._sheet_src = (res, copy.deepcopy(job))
+            self._update_sheet()
             if res.post is not None:
                 # R1: a blocked post is shown as a labelled draft, never as the program
                 self.post_rev = job.revision
@@ -1212,6 +1306,11 @@ class MainWindow(QMainWindow):
 
     def _write_program(self, path: Path, res) -> bool:
         from convlathe.output import OutputRefused, WriteFailed, write_ngc
+        q = self.overwrite_question(path)
+        if q:
+            from .op_header import confirm
+            if not confirm(self, "Replace program", q):
+                return False
         try:
             res.decision = write_ngc(res.decision, res.post.text, path, job=self.doc.job,
                                      profile=self._profile())
@@ -1220,7 +1319,48 @@ class MainWindow(QMainWindow):
             self.notify(str(exc), 10000, "error")
             return False
         self.review.set_result(res, self.doc.job, self._profile(), self.findings.review_findings)
+        self._written_mtime[str(path)] = self._mtime(path)
+        if self._sheet_src is not None and self._sheet_src[0] is res:
+            self._update_sheet()
         return True
+
+    @staticmethod
+    def _mtime(path) -> Optional[float]:
+        try:
+            return Path(path).stat().st_mtime
+        except OSError:
+            return None
+
+    def overwrite_question(self, path: Path) -> str:
+        """R8 (§3 G): a question when the destination changed on disk since
+        this window wrote it, or looks like another job's program; '' for
+        routine regeneration (frictionless)."""
+        from convlathe.output import existing_program
+        old = existing_program(path)
+        if old is None:
+            return ""
+        key = str(path)
+        if key in self._written_mtime:
+            if self._written_mtime[key] is not None and old["mtime"] != self._written_mtime[key]:
+                return f"{path.name} was changed outside this program since it was written. Replace it?"
+            return ""
+        mine = self.doc.path is not None and Path(path).stem == self.doc.path.stem
+        if not mine:
+            return f"{path.name} looks like another job's program. Replace it?"
+        return ""
+
+    def _update_sheet(self) -> None:
+        if self._sheet_src is None:
+            self.sheet.set_result(None, None, None)
+            return
+        res, job = self._sheet_src
+        try:
+            from .tool_editor import machine_library
+            src = machine_library(self.settings, job.machine or "industry-zx")
+        except Exception:
+            src = None
+        self.sheet.set_result(res, job, self._profile(), res.findings, src, self.doc.path,
+                              current_revision=self.doc.job.revision)
 
     # ---- playback -------------------------------------------------------------
     def _setup_playback(self, plan) -> None:
@@ -1612,6 +1752,8 @@ class MainWindow(QMainWindow):
         self.result, self.post_rev = None, -1
         self.ngc.set_result(None)
         self.review.set_result(None, None, None)
+        self._sheet_src = None
+        self.sheet.set_result(None, None, None)
         self.view._fitted = False
         self._on_doc_changed()
         self.touch.reset()                   # loading is not an edit
