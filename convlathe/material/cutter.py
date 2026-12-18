@@ -158,22 +158,19 @@ def cutter_for(tool) -> Cutter:
 
 
 def _end_edge(tool, nr, L, sgn, extra) -> Component:
-    """Trailing end (minor) edge: runs from the bottom of the nose away from
-    the cutting direction, rising at the end-cutting-edge angle. It is what
-    clears the slab between radial (X) roughing layers (W1-Q1)."""
-    from ..tools.edges import end_edge       # one usable-edge model for planning and removal
+    """Trailing end (minor) edge: the physical segment from the nose tangent
+    point to the end of the usable edge (tools.edges.end_edge, shared with
+    the preview, reach limits and roughing), plus the insert body above it
+    up to the edge height. It is what clears the slab between radial (X)
+    roughing layers (W1-Q1). ``assumed`` when the direction or the length is
+    an estimate (UX-B3): such an edge suggests contacts but cannot prove
+    them, nor prove a clearance."""
+    from ..tools.edges import end_edge
     em = end_edge(tool)
-    E = em.usable
-    ang = math.radians(em.angle)
-    # the edge trails opposite the tip's Z sign, from Q (L3: no hand logic)
-    tz = tool.tip_dir()[0] if hasattr(tool, "tip_dir") else -1.0
-    trail = -1.0 if tz > 0 else 1.0
-    rise = E * math.tan(ang)
-    pts = [(0.0, -nr), (E, -nr + rise), (E, L), (0.0, L)]
-    # its own name so findings can say which part of the insert cut; assumed
-    # when the edge length or mounting angle is an estimate (UX-B1)
-    return Component("end_edge", True, poly=[(trail * z, sgn * r) for z, r in pts],
-                     assumed=bool(em.assumed))
+    (tz, tr), (ez, er) = em.tangent, em.end
+    top = sgn * max(L, abs(er) + 0.1, abs(tr) + 0.1)
+    pts = [(0.0, 0.0), (tz, tr), (ez, er), (ez, top), (0.0, top)]
+    return Component("end_edge", True, poly=pts, assumed=bool(em.assumed))
 
 
 def _rel_strip(z0, z1, d0, d1, sgn) -> List[Pt]:

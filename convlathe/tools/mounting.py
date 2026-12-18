@@ -29,6 +29,11 @@ from typing import Optional, Tuple
 
 from .orientation import tip_vector
 
+# UX-B3: directions derived from mounted I/J stay provisional (estimated)
+# until this convention is verified against the controller's own display
+# (TE-1 machine check: LinuxCNC 2.9 angle convention vs the AXIS renderer).
+CONVENTION_VERIFIED = False
+
 
 def pose(tool) -> Tuple[bool, bool]:
     """(left, internal) of a tool: from Q where Q has a diagonal tip,
