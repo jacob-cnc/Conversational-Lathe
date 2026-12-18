@@ -78,6 +78,7 @@ class Preset:
     tool_kind: Optional[str] = None      # preferred tool kind (None = any / not needed)
     side: str = ""                       # od | id | face | "" (follows the feature)
     tip: str = ""
+    listed: bool = True                  # False: kept for saved jobs' labels, not offered in Add
 
 
 FAMILIES = ("Facing", "OD turning", "ID turning", "Threading", "Drilling", "Grooving",
@@ -85,25 +86,32 @@ FAMILIES = ("Facing", "OD turning", "ID turning", "Threading", "Drilling", "Groo
 
 PRESETS: Tuple[Preset, ...] = (
     Preset("face", "Facing", "Face", "face", {"doc": 0.5, "feed": 0.15, "rpm": 800}, "turn_od", "face"),
+    # rev 5 A1: the two turning choices are OD Profile and ID Profile; one
+    # toolpath with Roughing and Finishing sections. The separate rough /
+    # finish / contour presets stay for saved jobs but are not offered.
+    Preset("od_profile", "OD turning", "OD Profile", "profile", {}, "turn_od", "od",
+           "One toolpath: roughing and finishing sections, optional front face"),
+    Preset("id_profile", "ID turning", "ID Profile", "profile", {}, "bore", "id",
+           "One toolpath: roughing and finishing sections, optional front face"),
     Preset("od_rough", "OD turning", "Rough OD", "rough_turn",
            {**DEFAULT_PARAMS["rough_turn"], "side": "od"}, "turn_od", "od",
-           "Straight passes along Z down to the X/Z allowance"),
+           "Straight passes along Z down to the X/Z allowance", listed=False),
     Preset("od_rough_x", "OD turning", "Rough OD by facing passes", "rough_turn",
            {**DEFAULT_PARAMS["rough_turn"], "side": "od", "direction": "x"}, "turn_od", "od",
-           "Layers along X, for short, large steps"),
+           "Layers along X, for short, large steps", listed=False),
     Preset("od_finish", "OD turning", "Finish OD", "finish",
-           {**DEFAULT_PARAMS["finish"], "side": "od"}, "turn_od", "od"),
+           {**DEFAULT_PARAMS["finish"], "side": "od"}, "turn_od", "od", listed=False),
     Preset("od_contour", "OD turning", "Contour rough OD", "rough_contour",
            {"doc": 0.5, "allowance": "xz", "leave_radial": 0.2, "leave_axial": 0.1, "feed": 0.2, "rpm": 800},
            "turn_od", "od",
-           "Passes parallel to the profile, for castings and pre-formed stock"),
+           "Passes parallel to the profile, for castings and pre-formed stock", listed=False),
     Preset("id_rough", "ID turning", "Rough bore", "rough_turn",
-           {**DEFAULT_PARAMS["rough_turn"], "side": "id", "doc": 0.5}, "bore", "id"),
+           {**DEFAULT_PARAMS["rough_turn"], "side": "id", "doc": 0.5}, "bore", "id", listed=False),
     Preset("id_finish", "ID turning", "Finish bore", "finish",
-           {**DEFAULT_PARAMS["finish"], "side": "id"}, "bore", "id"),
+           {**DEFAULT_PARAMS["finish"], "side": "id"}, "bore", "id", listed=False),
     Preset("id_contour", "ID turning", "Contour bore", "rough_contour",
            {"doc": 0.3, "allowance": "xz", "leave_radial": 0.15, "leave_axial": 0.1, "feed": 0.15, "rpm": 800},
-           "bore", "id"),
+           "bore", "id", listed=False),
     Preset("thread_od", "Threading", "OD thread", "thread",
            {"passes": 8, "infeed_angle": 29.5, "spring_passes": 1, "native": "auto", "rpm": 300},
            "thread_od", "od", "Native G76 when available, explicit G33 passes otherwise (see Native cycle)"),
@@ -157,8 +165,12 @@ def family_presets(available_types=None) -> List[Tuple[str, List[Tuple[Preset, b
     = registered planner types (None = assume all); unavailable entries are
     still listed so the menu shows what exists, but disabled."""
     out = []
+    if available_types is not None and {"rough_turn", "finish"} <= set(available_types):
+        # a profile is expanded into rough_turn / finish / face requests
+        available_types = set(available_types) | {"profile"}
     for fam in FAMILIES:
-        rows = [(p, available_types is None or p.type in available_types) for p in PRESETS if p.family == fam]
+        rows = [(p, available_types is None or p.type in available_types) for p in PRESETS
+                if p.family == fam and p.listed]
         if rows:
             out.append((fam, rows))
     return out
@@ -176,6 +188,8 @@ def op_label(op) -> str:
         t = event_record(op.params or {}).get("type")
         if t in EVENT_LABELS:
             return EVENT_LABELS[t]
+    if op.type == "profile":
+        return "ID Profile" if str((op.params or {}).get("side", "od")).lower() == "id" else "OD Profile"
     p = preset_of(op)
     if p is not None:
         return p.label
@@ -204,6 +218,12 @@ def new_operation_from_preset(job: Job, preset_id: str, feature_ids=None) -> Ope
             params = copy.deepcopy(p.params)
     if p.id == "event_custom":
         params["event"]["units"] = job.units.value     # tagged once, never reinterpreted
+    if p.type == "profile":
+        from ..model.profile_op import new_params
+        params = new_params(p.side)
+        tid = _pick_tool(job, p.tool_kind)
+        params["rough"]["tool_id"] = params["finish"]["tool_id"] = tid
+        feats = [f for f in feats if f.kind in ("span", "profile")][:1]
     op = Operation(id=new_id("op"), type=p.type, name=p.label, tool_id=_pick_tool(job, p.tool_kind),
                    feature_ids=[f.id for f in feats], params=params, extra={"preset": p.id})
     job.operations.append(op)
@@ -220,7 +240,7 @@ def wanted_tool_kind(op) -> Optional[str]:
     p = preset_of(op)
     want = p.tool_kind if p else None
     side = (op.params or {}).get("side")
-    if op.type in ("rough_turn", "finish", "rough_contour") and side in ("od", "id"):
+    if op.type in ("rough_turn", "finish", "rough_contour", "profile") and side in ("od", "id"):
         want = "turn_od" if side == "od" else "bore"
     return want
 
@@ -346,7 +366,11 @@ def manual_summary(job: Job, op) -> str:
 
 def needs_tool(job: Job, op) -> bool:
     """True when an enabled operation has no tool of its own and none to
-    inherit (events never need one; Quick Moves can inherit)."""
+    inherit (events never need one; Quick Moves can inherit; a profile
+    needs one for each enabled stage)."""
+    if op.enabled and op.type == "profile":
+        from ..model.profile_summary import missing_tool
+        return bool(missing_tool(job, op))
     if not op.enabled or op.tool_id or op.type == "event":
         return False
     if op.type == "quick_moves":

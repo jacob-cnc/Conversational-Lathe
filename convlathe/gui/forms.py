@@ -609,7 +609,7 @@ def _fit_narrow(body) -> None:
     entry, so a 280-340 px inspector does not scroll sideways."""
     for cb in body.findChildren(QComboBox):
         cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        cb.setMinimumContentsLength(8)
+        cb.setMinimumContentsLength(int(cb.property("minChars") or 8))
 
 
 class ContextForm(QScrollArea):
@@ -839,6 +839,11 @@ class ContextForm(QScrollArea):
                     f"{pre.family if pre else 'Operation'} · {quick.op_label(op)}"
                     + (f" · {OP_LABELS.get(op.type, op.type)} planner" if pre and pre.label != OP_LABELS.get(op.type) else ""))
         oid = op.id
+        if op.type == "profile":
+            # rev 5 R6: one toolpath with Roughing and Finishing sections
+            from . import profile_form
+            profile_form.build(self, lay, op)
+            return
         head = ParamForm()
         tools = [""] + [f"T{t.number} {t.description or t.kind}" for t in job.tools]
         cur = job.tool(op.tool_id)
