@@ -1032,8 +1032,9 @@ class ContextForm(QScrollArea):
             note.setProperty("role", "muted")
             bl.addWidget(note)
         lay.addWidget(box)
+        self._approach(lay, job, op)
         ex = ExtraParams()
-        ex.set(unknown_keys(schema, op.params))
+        ex.set({k: v for k, v in unknown_keys(schema, op.params).items() if k != "approach"})
         ex.edited.connect(lambda d: self.live_edit("Operation parameters", lambda j: _replace_unknown(j.operation(oid).params, schema, d)))
         lay.addWidget(ex)
         if op.overrides:
@@ -1041,6 +1042,95 @@ class ContextForm(QScrollArea):
             ov.setWordWrap(True)
             lay.addWidget(ov)
 
+
+    def _approach(self, lay, job, op) -> None:
+        """R3: Advanced options -> Approach. Collapsed; inherits the machine
+        profile; per-operation overrides stored separately in mm. X is a
+        radial (radius) clearance and is never halved from a diameter."""
+        from ..plan import entry
+        if op.type not in entry.COVERED | {entry.PROFILE_PARENT}:
+            return
+        from ..profiles import get_profile
+        oid = op.id
+        try:
+            prof = get_profile(job.machine)
+        except KeyError:
+            prof = None
+        s = entry.resolve(op, prof)
+        box = QGroupBox()
+        box.setObjectName("approach_group")
+        box.setProperty("inspectKey", "approach")
+        head_key, reset_key = "approach_toggle", "approach_reset"
+        v = QVBoxLayout(box)
+        head = QPushButton(("▸ " if not getattr(self, "_approach_open", False) else "▾ ")
+                           + "Advanced options · " + entry.summary(s, self.units.value))
+        head.setObjectName("approach_toggle")
+        head.setProperty("inspectKey", head_key)
+        head.setFlat(True)
+        head.setCheckable(True)
+        head.setChecked(bool(getattr(self, "_approach_open", False)))
+        v.addWidget(head)
+        body = QWidget()
+        body.setObjectName("approach_body")
+        bl = QVBoxLayout(body)
+        bl.setContentsMargins(0, 0, 0, 0)
+        u = self.units.value
+        fields = [F("x_position_mm", "X positioning clearance, radial (+X away from the part)", Kind.RADIUS,
+                    tip="Room for rapid positioning, as a radius. Diameter equivalent "
+                        f"{fmt_display(s.x_position_diameter_mm, Kind.DIAMETER, self.units)} {u}"),
+                  F("z_position_mm", "Z positioning clearance (+Z off the face)", Kind.AXIAL,
+                    tip="Axial room for rapid positioning"),
+                  F("feed_approach_mm", "Feed approach before contact", Kind.LENGTH,
+                    tip="Travel under feed before predicted contact along the incoming path. "
+                        "Minimum .010 in (.254 mm), overrides included. Applies to generated "
+                        "entries; drill pecks, threads, Quick Moves and custom blocks keep their own rules.")]
+        form = ParamForm()
+        form.build(fields, dict(s.overridden), self.units)
+        for f in fields:
+            w = form.widgets.get(f.key)
+            if isinstance(w, QLineEdit):
+                w.setPlaceholderText(f"machine {fmt_display(s.machine[f.key], f.kind, self.units)}")
+        bl.addWidget(form)
+        dia = QLabel(f"X clearance on diameter: {fmt_display(s.x_position_diameter_mm, Kind.DIAMETER, self.units)} {u}")
+        dia.setObjectName("approach_diameter")
+        dia.setProperty("role", "hint")
+        bl.addWidget(dia)
+        status = QLabel("")
+        status.setObjectName("approach_status")
+        status.setWordWrap(True)
+        bl.addWidget(status)
+        reset = QPushButton("Reset to machine defaults")
+        reset.setObjectName("approach_reset")
+        reset.setProperty("inspectKey", reset_key)
+        reset.setEnabled(bool(s.overridden) or "clear_radial" in op.params or "clear_axial" in op.params)
+        bl.addWidget(reset)
+        body.setVisible(head.isChecked())
+        v.addWidget(body)
+
+        def toggled(on):
+            self._approach_open = bool(on)
+            body.setVisible(on)
+            head.setText(("▾ " if on else "▸ ") + "Advanced options · " + entry.summary(s, u))
+        head.toggled.connect(toggled)
+
+        def edited(key, value):
+            probs = entry.validate({key: value}) if value is not None else []
+            w = form.widgets.get(key)
+            if probs:
+                if w is not None:
+                    _set_invalid(w, True)
+                status.setText(probs[0])       # rejected at entry: never stored
+                return
+            if w is not None:
+                _set_invalid(w, False)
+            status.setText("")
+            reset.setEnabled(True)
+            self._param_edit(form, f"Approach {key}",
+                             lambda j: entry.set_override(j.operation(oid), key, value))
+        form.edited.connect(edited)
+        reset.clicked.connect(lambda: self.doc.edit("Reset approach to machine defaults",
+                                                     lambda j: entry.reset_to_machine(j.operation(oid))))
+        lay.addWidget(box)
 
     def _tool_check(self, lay, job, op) -> None:
         """UX18 / UXB-Q6: list tool problems (kind, reach, minimum bore) and
