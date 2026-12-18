@@ -199,10 +199,11 @@ class Toast(QFrame):
         self._timer.start(ms)
 
 
-# Playback speed (Jacob 2026-12-18): 100 % is the original rate of one move
-# per PLAY_BASE_MS; the default is 25 % of it, adjustable from 1 % to 200 %.
-PLAY_BASE_MS = 60
-PLAY_SPEED_MIN, PLAY_SPEED_MAX, PLAY_SPEED_DEFAULT = 1, 200, 25
+# Playback speed (Jacob 2026-12-18): 100 % is one quarter of the original
+# 100 % (60 ms -> 240 ms per move), adjustable from 1 % to 200 %. Stored under
+# QSettings "playback_pct" so percentages saved on the old scale are ignored.
+PLAY_BASE_MS = 240
+PLAY_SPEED_MIN, PLAY_SPEED_MAX, PLAY_SPEED_DEFAULT = 1, 200, 100
 
 
 def play_interval_ms(percent: int) -> int:
