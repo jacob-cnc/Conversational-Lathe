@@ -1012,3 +1012,7 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
   (−3, 20.2)–(−3, 22.6); turning nose/tip anchors; converted drill with r 0.7937 Q2 still anchors at
   the point; cache invalidates on record changes; GUI anchor = span point.
 - Remaining from the plan: PR E (progressive stock), optional feed-proportional timing, path chunking.
+- Preview E cached-inspection defect fixed: MainWindow publishes the expected refine key before
+  Refiner.request (hits are delivered synchronously), and a hit supersedes outstanding work so a late
+  result for an older window cannot replace it. Test reproduces Codex's A → B → cached A sequence
+  (fails before, passes after).

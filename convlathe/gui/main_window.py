@@ -426,7 +426,10 @@ class MainWindow(QMainWindow):
             return                      # already fine enough here
         stages = (self._stage[0], self._stage[1]) if self._stage[1] != self._stage[0] else (self._stage[0],)
         self.readout_row.section_label.setText(f"refining {dz:g} mm…")
-        self._refine_key = self.refiner.request(self.doc.job, self.result.plan, stages, win, dz)
+        # publish the expected identity before any callback can fire: a cache hit
+        # is delivered synchronously from inside request() (Codex preview E)
+        self._refine_key = self.refiner.key(self.doc.job.revision, self.result.plan, stages, win, dz)
+        self.refiner.request(self.doc.job, self.result.plan, stages, win, dz)
 
     def _on_refined(self, r) -> None:
         if r.key != self._refine_key or self._stage is None:
