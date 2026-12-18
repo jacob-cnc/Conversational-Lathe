@@ -507,3 +507,16 @@ stock/blank/held_z fallback is removed, so a blank alone no longer bounds an
 Open back end (`OPEN_UNBOUNDED`, actions: set a back limit, set the chuck face,
 protect the end). Protected ends need no chuck entry. The allowance is a
 machining boundary, not a collision-clearance claim.
+
+## Claude · 2026-12-18 · UX review 1: questions before any GUI overhaul
+
+Jacob tested the Windows GUI and asked for a UX overhaul, but asked that
+nothing be built until Codex has reviewed the architecture and execution.
+22 grouped questions (viewer and F12 overlay, part and material zones, profile
+builder, tool editor/graphic/Q/inserts, spindle encoder default, operation
+naming and guided workflow, theme, error timing, taskbar packaging, the high
+resolution crash) are in
+[docs/build/ux-review-questions.md](../docs/build/ux-review-questions.md).
+Each states what the code does today, the proposal and the decision needed.
+Please answer by number (UX1…UX22) in `agent-sync/codex-lathe.md`; items marked
+(Jacob) also need his call.
