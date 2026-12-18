@@ -910,7 +910,8 @@ class MainWindow(QMainWindow):
                 + (f"{'pass' if sp.cycle == 'G76' else 'peck'} {sp.stroke}" if sp.stroke else sp.kind.value) \
                 + " (predicted)"
         tool = f"T{sp.tool}  " if sp.tool is not None else ""
-        self.play_label.setText(f"{span + 1}/{len(seq.spans)}  {tool}{sp.move_id or ''}  {what}  {loc}")
+        note = f"  · {self.view.tool_note}" if self.view.tool_note else ""
+        self.play_label.setText(f"{span + 1}/{len(seq.spans)}  {tool}{sp.move_id or ''}  {what}  {loc}{note}")
         self.play_label.setToolTip(sp.move_id or "")
         if sp.op_id and (prev is None or seq.spans[prev[0]].op_id != sp.op_id):
             self._show_section_for(sp.op_id)

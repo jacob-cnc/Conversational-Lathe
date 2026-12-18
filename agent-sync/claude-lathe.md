@@ -996,3 +996,19 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
 - Offscreen desktop numbers (not the lathe PC): sleeve-solid frame median 2.2 ms, p95 7.5 ms, first
   op-boundary max ~52 ms (24 ms once cached); synthetic 10,000-span path median 9.7 ms, p95 11.7–16.4 ms.
 - Not done (optional per doc): equal-time-per-move mode, feed-proportional mode, path chunking.
+
+## 2026-12-18 Preview PR B · mounted tool in the playback view
+- convlathe/preview/tool_shape.py (Qt-free): physical contours only (insert, cutting/usable edges,
+  estimated holder) taken from the editor's tool_geometry, cached by the full tool record. Anchor by
+  move meaning: centre refs → planner nose centre; drill → drill point (hidden turning radius ignored);
+  threading → "thread_point" marker (built by the thread-section thread in tool_preview) else tip;
+  other tip refs (Quick Moves) → controlled point. Placement = sampled reference + (p − anchor), no
+  rotation, active side only.
+- SectionView: persistent QGraphicsItemGroup moved with setPos per frame (filled insert, yellow cutting
+  edge, translucent dashed holder), non-pickable; View layers "Tool at the playback position" and
+  "Tool holder (estimated)"; selecting an operation shows its tool at its first approach; the old
+  nose circle/crosshair is now Ctrl+F12 only (or the fallback with "Tool outline unavailable").
+- Tests: face blade inner Q2 / center Q7 / outer Q3 with 0.2/0.4 radii all give the edge
+  (−3, 20.2)–(−3, 22.6); turning nose/tip anchors; converted drill with r 0.7937 Q2 still anchors at
+  the point; cache invalidates on record changes; GUI anchor = span point.
+- Remaining from the plan: PR E (progressive stock), optional feed-proportional timing, path chunking.

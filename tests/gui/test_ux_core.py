@@ -232,3 +232,22 @@ def test_playback_walks_g76_children_and_marks_cycle_line(window, tmp_path):
     w._seek(None)
     w._play_step()
     assert w.slider.value() == 0 and w.view.playback_index == 0
+
+
+def test_mounted_tool_follows_playback(window):
+    w, app = window
+    assert w.open_path(str(EX / "bead-contour.json"))
+    w.generate(want_post=False)
+    for _ in range(6):
+        w.step_fwd_btn.click()
+    v = w.view
+    shape, grp, _h = v._tool_item
+    assert grp.isVisible() and v._marker is None          # the tool replaces the crosshair
+    sp = v.sequence.spans[v.playback_index]
+    a = shape.anchor_for(sp.ref)
+    p = sp.point_at(v.playback_fraction)
+    assert (grp.pos().x() + a[0], -grp.pos().y() + a[1]) == pytest.approx(p, abs=1e-9)
+    w.layer_actions["holder"].setChecked(False)
+    assert not v._tool_item[0].holder or v._tool_item[2] is False
+    w._seek(None)
+    assert not v._tool_item or not v._tool_item[1].isVisible() or v.selected_op is not None
