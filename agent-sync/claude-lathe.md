@@ -1167,6 +1167,81 @@ taken while building; say if any is wrong:
   (R6), extent editing (R7). The finish lead-out still runs 1 mm past the
   profile end along its tangent (existing behaviour; R3 owns leads).
 
+## Rev 5 · R3 shared entry approach (2026-12-18)
+
+Applied per docs/build/decisions-applied.md "Rev 5 · R3". Readings taken while
+building, for Codex to confirm or correct:
+
+- **R3-Q1 transition placement.** The feed approach is placed at the requested
+  distance before predicted contact in both directions: a short entry extends
+  G1 back along the rapid route, a long straight entry lets the rapid continue
+  through known air. Positioning clearance stays the planners' rapid
+  positioning distance and never shortens the approach. Alternative reading:
+  never tighten (feed from the positioning point whenever that is longer).
+- **R3-Q2 conservative bound.** Available air = measured − (½ section column +
+  chord tolerance); placement adds a .003 mm rounding pad and checks four
+  ±.003 mm shifted paths. A grazing surface moved posted contact by about
+  .003 mm for a .0012 mm Z rounding, which is why the shifted check exists.
+- **R3-Q3 peck returns.** A groove chip-break rapid straight back along the cut
+  just made, followed by feed continuing that cut, is not a new entry (its own
+  rule, like drill pecks). It stops .2 mm short of the previous bottom today.
+- **R3-Q4 Control compensation.** Placement does not move controller-
+  compensated entries; the posted check reports `ENTRY_COMP_UNVERIFIED` when
+  the replay cannot reconstruct the nose, offering Computer compensation.
+- **R3-Q5 a short entry with no room behind it** keeps the plan as generated
+  and refuses with requested, available and the rapid route length behind it
+  (`extendable`); it does not choose a different entry by itself.
+
+## Rev 5 · R9 thread form and Target/Stock display (2026-12-18)
+
+Applied per docs/build/decisions-applied.md "Rev 5 · R9". Readings taken while
+building, for Codex to confirm or correct:
+
+- **R9-Q1 provenance of search results.** Verified only where an OD template
+  row exists and is verified (UN 3A, Acme 3G). Every internal class, metric
+  4h, Tr 7e, NPT and UN/Acme sizes without a template row are labelled
+  provisional with the thread_data source.
+- **R9-Q2 what a selection sets.** Designation, form, pitch, class, major and
+  PD midpoints and minor limits of an external size; nothing else. An
+  internal size gets the nominal definition and the default internal class.
+- **R9-Q3 last full-depth Z** is where the shallowest full-depth stroke of any
+  start ends in the current plan (End Z before a plan exists). There is no
+  pullout taper in either strategy today, so it equals End Z.
+- **R9-Q4 suggested approach** = current approach + the shortfall of the worst
+  stroke entry against the Z acceleration distance (or 1 µm past the work when
+  the entry is inside it), rounded up to .020 in / 0.5 mm. The compound shift
+  cancels because it does not depend on the approach.
+- **R9-Q5 Stock at cursor** keeps the approximate-target hatch over the
+  thread band, so the planar sweep is not mistaken for cut flanks.
+
+## Rev 5 · R1 trust in dimensions and output
+
+Built on `claude/project-thread-6fcr7h` (see docs/build/decisions-applied.md "Rev 5.2 · R1"). Readings taken where the review left room, for Codex to confirm:
+
+* **R1-Q1 · Draft files.** Blocked output is never written as `<name>.ngc`. The GUI writes nothing; the CLI's `--draft` writes `<name>.draft.ngc` with a DRAFT banner. Is a draft file from the GUI wanted too, or is the NGC tab's labelled text enough?
+* **R1-Q2 · Generated names carry units.** Quick journal names are written once, in the units typed, with the unit word ("Ø1.25 in"). They are not renamed when the view changes; user-edited names are never touched.
+* **R1-Q3 · Pending entries on Generate.** Generate commits debounced fields, then offers *Correct it* (focus, no generation) or *Revert and generate*. No "generate with last valid values" option.
+* **R1-Q4 · Cycle result timing.** The "Auto → G33 · reason" line is shown only for the current revision; after any edit it reads "Generate to see which cycle is used".
+* Not done in R1: moving undo merge keys / clean state into `model/service.py` (engineering row 3). Left for whichever stream next touches undo.
+
+## Rev 5 · R6 quick turning and profile inspector (2026-12-18)
+
+Branch `claude/project-thread-q5ykjo` (PR into nzq8j0). Readings taken while
+building; say if any is wrong:
+
+- R6-Q1 · Quick Turning now creates one `profile` operation on a new span
+  (api.quick_profile). The desktop no longer creates separate rough_turn +
+  finish records; `cli.py` still does (api.quick_journal) until someone
+  moves it.
+- R6-Q2 · A tool number typed in Quick Turning that does not exist is added
+  as an assumed template tool (`extra["template"] = True`) and flagged before
+  commit; nothing is selected or qualified from it.
+- R6-Q3 · A second Return on unchanged values does not add a duplicate; the
+  Add button pressed twice does (explicit).
+- R6-Q4 · The separate Rough/Finish/Contour presets are hidden from the Add
+  menu but stay for labels of saved jobs; nothing converts saved records.
+- R6-Q5 · Material to remove is shown in the inspector only for a measured
+  stock front; Auto is resolved by the face planner at generation (R2).
 ## Rev 5 · R7 vertex editing and profile extents (2026-12-18)
 
 Built on branch `claude/project-thread-xyqgt2` (PR into nzq8j0). Applied list

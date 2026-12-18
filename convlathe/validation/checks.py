@@ -30,6 +30,9 @@ DETACHED_BODY          warning   a body came loose without a separation event
 PART_SEPARATED         info      separation event; the piece is no longer tracked
 HOLDER_NOT_MODELED     info      coverage: the tool has no holder geometry
 NO_STOCK               info      coverage: no stock declared, nothing is checked
+ENTRY_SHORT            refuse    feed approach before contact below the requested value
+ENTRY_BELOW_MINIMUM    refuse    rapid entry inside the .010" minimum; no override helps
+APPROACH_UNVERIFIED    warning   the entry meets unknown space before the requested approach
 =====================  ========  ==============================================
 """
 
@@ -42,6 +45,7 @@ from ..tools.kinds import effective
 from ..geometry.part import target_columns
 from ..material.cutter import cutter_for
 from ..material.section import CellState, Section, contact_regions
+from ..plan import entry as _entry
 from ..plan.moves import MoveKind
 from .findings import Finding, Severity
 
@@ -161,7 +165,11 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
             t = effective(job.tool(op.tool_id))
             if t is not None:
                 cur_tool = t
-        for m in plan.moves[s0:s1]:
+        entry_req = None
+        if _entry.covered_op(job, seg_op) is not None:
+            entry_req = _entry.resolve(_entry.covered_op(job, seg_op), profile).feed_approach_mm
+        for idx in range(s0, s1):
+            m = plan.moves[idx]
             if m.kind is MoveKind.EVENT:
                 ev = m.event or {}
                 if ev.get("type") in ("tool_change", "first_tool"):
@@ -284,6 +292,13 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
                             "Rapid crosses space with unknown material: unchecked",
                             op_id=m.op_id, move_id=mid, loc=reg.location,
                             actions=["Declare stock", "Declare a blank"])
+            # ---- feed approach before contact (R3) ---------------------------
+            if (entry_req is not None and tool is not None and m.kind is MoveKind.RAPID
+                    and _entry.is_transition(plan.moves, idx)):
+                j = _entry.next_motion(plan.moves, idx)
+                if plan.moves[j].op_id == m.op_id:
+                    e = _entry.measure_entry(sec, tool, plan.moves, idx, entry_req, m.op_id)
+                    _entry.entry_findings(e, col.add)
             pos = m.end
         overcut.report(op, col)
         finish_op(cur_op)

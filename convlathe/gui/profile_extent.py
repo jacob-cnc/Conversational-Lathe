@@ -13,7 +13,7 @@
   face off) on the part before it is added.
 
 The resolved extent is highlighted by the section view whenever the
-toolpath is selected. R6's inspector can host this group as it stands.
+toolpath is selected. R6's inspector (profile_form.py) hosts both groups.
 """
 
 from __future__ import annotations
@@ -58,6 +58,8 @@ def _break_at(verts, k) -> Optional[str]:
 
 
 def build(form, lay, op) -> None:
+    """Profile extent group (R6's inspector places it under the geometry
+    line): range, status, shared breaks, Continue profile."""
     job = form.doc.job
     oid = op.id
     f = job.feature(op.feature_ids[0]) if op.feature_ids else None
@@ -134,48 +136,6 @@ def build(form, lay, op) -> None:
         status.setProperty("role", "muted")
     bl.addWidget(status)
 
-    # ---- finish extent -------------------------------------------------------------
-    fbox = QWidget()
-    fbox.setObjectName("finish_extent")
-    fv = QVBoxLayout(fbox)
-    fv.setContentsMargins(0, 0, 0, 0)
-    ff = QFormLayout()
-    fv.addLayout(ff)
-    fmode = QComboBox()
-    fmode.setObjectName("finish_extent_mode")
-    fmode.addItems([SAME, BETWEEN])
-    fmode.setCurrentIndex(0 if r.finish_same else 1)
-    ff.addRow("Finish extent", fmode)
-    fa = r.finish_start if r.finish_start is not None else a
-    fb = r.finish_end if r.finish_end is not None else b
-    lo, hi = min(a, b), max(a, b)
-    f_from = _combo("finish_from", vd, units, lo, max(lo, hi - 1), fa)
-    f_to = _combo("finish_to", vd, units, min(hi, lo + 1), hi, fb)
-    frng = QWidget()
-    fr = QFormLayout(frng)
-    fr.setContentsMargins(0, 0, 0, 0)
-    fr.addRow("Finish from", f_from)
-    fr.addRow("Finish to", f_to)
-    frng.setVisible(not r.finish_same)
-    fv.addWidget(frng)
-    fbox.setVisible(fin_on)
-    bl.addWidget(fbox)
-
-    def fmode_changed(i):
-        if i == 0:
-            form.doc.edit("Finish extent", lambda j: mx.set_extent(j, oid, None, None, finish=True))
-        else:
-            form.doc.edit("Finish extent", lambda j: mx.set_extent(j, oid, lo, hi, finish=True))
-
-    def frange_changed(_i=None):
-        s, e = f_from.currentData(), f_to.currentData()
-        if s is None or e is None or e <= s:
-            return
-        form.doc.edit("Finish extent", lambda j: mx.set_extent(j, oid, s, e, finish=True))
-    fmode.currentIndexChanged.connect(fmode_changed)
-    f_from.currentIndexChanged.connect(frange_changed)
-    f_to.currentIndexChanged.connect(frange_changed)
-
     # ---- shared breaks at the range ends (Q8) --------------------------------------
     if f.kind == "profile" and r.ok:
         fs, fe = (r.finish_start, r.finish_end) if fin_on else (a, b)
@@ -225,19 +185,22 @@ def build(form, lay, op) -> None:
     cbtn.setToolTip(why or "Prepare the next range on the same profile, from this end vertex to the last")
     ch.addWidget(cbtn)
     prev = QWidget()
-    ph = QHBoxLayout(prev)
-    ph.setContentsMargins(0, 0, 0, 0)
+    pv = QVBoxLayout(prev)
+    pv.setContentsMargins(0, 0, 0, 0)
     plab = QLabel()
     plab.setObjectName("continue_preview")
     plab.setWordWrap(True)
     plab.setProperty("role", "hint")
-    ph.addWidget(plab, 1)
+    pv.addWidget(plab)
+    ph = QHBoxLayout()
+    pv.addLayout(ph)
     ok = QPushButton("Add")
     ok.setObjectName("continue_accept")
     no = QPushButton("Cancel")
     no.setObjectName("continue_cancel")
     ph.addWidget(ok)
     ph.addWidget(no)
+    ph.addStretch(1)
     prev.setVisible(False)
     ch.addWidget(prev)
     bl.addWidget(cont)
@@ -272,6 +235,66 @@ def build(form, lay, op) -> None:
     no.clicked.connect(cancel)
     ok.clicked.connect(accept)
     form._continue = (show_preview, accept, cancel)
+
+
+
+def build_finish(form, lay, op) -> None:
+    """Finish extent (inside R6's Finishing section, so it is hidden with
+    finishing off): Same as profile, or a narrower range inside it."""
+    job = form.doc.job
+    oid = op.id
+    f = job.feature(op.feature_ids[0]) if op.feature_ids else None
+    vd = feature_vertices(f) if f is not None else None
+    if not vd or len(vd) < 2:
+        return
+    units = form.units
+    r = mx.resolve(op, job)
+    n = len(vd)
+    a = r.start if r.start is not None else 0
+    b = r.end if r.end is not None else n - 1
+    fin_on = bool(normalized(op)["finish"].get("enabled"))
+    # ---- finish extent -------------------------------------------------------------
+    fbox = QWidget()
+    fbox.setObjectName("profile_finish_extent")
+    fv = QVBoxLayout(fbox)
+    fv.setContentsMargins(0, 0, 0, 0)
+    ff = QFormLayout()
+    fv.addLayout(ff)
+    fmode = QComboBox()
+    fmode.setObjectName("finish_extent_mode")
+    fmode.addItems([SAME, BETWEEN])
+    fmode.setCurrentIndex(0 if r.finish_same else 1)
+    ff.addRow("Finish extent", fmode)
+    fa = r.finish_start if r.finish_start is not None else a
+    fb = r.finish_end if r.finish_end is not None else b
+    lo, hi = min(a, b), max(a, b)
+    f_from = _combo("finish_from", vd, units, lo, max(lo, hi - 1), fa)
+    f_to = _combo("finish_to", vd, units, min(hi, lo + 1), hi, fb)
+    frng = QWidget()
+    fr = QFormLayout(frng)
+    fr.setContentsMargins(0, 0, 0, 0)
+    fr.addRow("Finish from", f_from)
+    fr.addRow("Finish to", f_to)
+    frng.setVisible(not r.finish_same)
+    fv.addWidget(frng)
+    fbox.setVisible(fin_on)
+    lay.addWidget(fbox)
+
+    def fmode_changed(i):
+        if i == 0:
+            form.doc.edit("Finish extent", lambda j: mx.set_extent(j, oid, None, None, finish=True))
+        else:
+            form.doc.edit("Finish extent", lambda j: mx.set_extent(j, oid, lo, hi, finish=True))
+
+    def frange_changed(_i=None):
+        s, e = f_from.currentData(), f_to.currentData()
+        if s is None or e is None or e <= s:
+            return
+        form.doc.edit("Finish extent", lambda j: mx.set_extent(j, oid, s, e, finish=True))
+    fmode.currentIndexChanged.connect(fmode_changed)
+    f_from.currentIndexChanged.connect(frange_changed)
+    f_to.currentIndexChanged.connect(frange_changed)
+
 
 
 class _Hover:

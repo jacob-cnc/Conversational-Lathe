@@ -159,6 +159,90 @@ holder (§F 1 asks for the same visual priority there; the tool editor is R8's).
 
 Not verified on the machine or in a desktop session; offscreen tests only.
 
+## Rev 5 · R3 · Shared entry approach and entry checks (ux-review-5 "Face stock and feed approach", "Entry checks and acceptance cases")
+
+Programmed geometry only. No machine or application acceptance run is implied.
+
+| Item | Status | What changed |
+|---|---|---|
+| Machine defaults | done | `profiles.py` `defaults["approach"]`: X positioning .050″ radial (shown with the .100″ Ø equivalent), Z positioning .050″, feed approach .025″. Minimum .010″ = .254 mm (`plan/entry.py` `FEED_APPROACH_MIN_MM`); .253 mm is rejected. An older profile without approach settings takes these on import; explicit values are kept and validated (`ValueError`, never clamped). Drill, thread, Quick Moves, transfers and park keep the legacy `clear_*_mm` so no shared fallback changes them. |
+| Per-operation overrides | done | `op.params["approach"]` holds only overridden keys, in mm; the radial value is a radius, never halved. Legacy `clear_radial` / `clear_axial` still count as overrides. Validated at entry (GUI rejects and does not store), at generation (`APPROACH_INVALID` refuse) and on import. Profile stages inherit the parent's overrides. |
+| Advanced options → Approach | done | Collapsed group on Face, Rough, Contour, Finish, Groove, Part and Profile forms; summary shows active overrides; placeholders show the inherited machine value; physical direction in each label; **Reset to machine defaults**. |
+| Contact prediction | done | `plan/entry.py` `first_contact`: nose, insert body and end edge swept along the incoming path (arcs sampled) against the incoming section, each column's state taken to fill the column width. Holder contact stays a collision check of its own. |
+| Transition placement | done | `entry.enforce`, called by the job planner for each covered operation with its own incoming stock, tool and start pose (transfer included). Short entry: the end of the rapid route that brought the tool is converted to G1, path unchanged, re-measured until the requested cushion holds. Long entry on a straight feed: the rapid continues through known air to the requested distance. Never shortens the cushion; a route that is not known air is left as planned and reported. Chip-break peck returns keep their own rule. Target geometry, allowances and cut order are untouched (test). |
+| Count the cushion once | done | Transition = contact − (requested + sampling bound + rounding pad). Nose compensation adds no air; positioning clearance is not added to feed leads. |
+| Checks on the assembled plan | done | `check_plan` measures every covered rapid-to-feed entry: `ENTRY_SHORT` (refuse, requested and available shown, explicit override offered), `ENTRY_BELOW_MINIMUM` (refuse, no override helps), `APPROACH_UNVERIFIED` (warning, unknown space, distinct from `RAPID_INTO_MATERIAL`). Available = measured − (½ column + chord tolerance). |
+| Checks on posted moves | done | `entry.check_posted` replays the posted text (Q, units, G7, controller-comp leads) and re-measures: `POSTED_ENTRY_SHORT`, `POSTED_ENTRY_BELOW_MINIMUM`, `POSTED_APPROACH_UNVERIFIED`; a compensated entry that cannot be reconstructed gives `ENTRY_COMP_UNVERIFIED` with Computer compensation offered. Wired into Save & Generate (`gui/api.py`) and `convlathe post`. Placement checks four rounding shifts so grazing surfaces still hold after rounding. |
+| Acceptance cases | done | `tests/planners/test_entry_approach.py`: .016″ nose (.041″ / .026″ centre), .018″ short entry never reduced + explicit override, .009″ refused even at the minimum override, .254 accepted / .253 rejected, exact minimum after posting in in and mm, insert contacting before the nose, unknown front, OD + ID + face + finish + part planned and posted, cushion change keeps cuts, threads/drills unchanged. `tests/gui/test_approach_group.py`. |
+| Groove and part entries | done | Covered by the same enforcement and checks (groove peck returns excluded). |
+| Control compensation entries | partial | Not moved by placement; measured on the planned nose path and re-measured on the posted program when the replay reconstructs the nose; otherwise `ENTRY_COMP_UNVERIFIED`. |
+| Reorder / settings invalidation | partial | Entries are recomputed on every plan, so preview, findings and export follow upstream changes; no separate cache key was added. |
+
+## Rev 5 · R9 · Thread form and Target / Stock display (ux-review-5 §3 E, §F 4)
+
+Offscreen tests and screenshots only. No machine or desktop acceptance run is implied; thread phase and entry on the target stay unqualified (P1d).
+
+| Item | Status | What changed |
+|---|---|---|
+| Thread creation stays in the regular workflow | done | The thread feature page is now the thread form (`gui/thread_form.py`). A feature without a thread operation offers **Add thread operation** (OD/ID preset). Templates stay a starting point for a new job only. |
+| Search by designation, family, pitch or TPI | done | `threads/form_info.search` over the resolver's catalogue (`thread_data`), annotated from the OD template data: verified or provisional and the source, shown in the result and kept under the field after selection. A bare number is read as a pitch or TPI first. |
+| Never import a template's blank or replace its tools | done | `apply_match` sets designation, form, pitch and the class targets (major and PD midpoints, minor limits) only; Z limits, starts, the blank, other features, operations and tools are untouched (test). One undo step. Internal sizes take the nominal definition and are labelled provisional (templates cover OD only). |
+| Short first screen | done | Designation (search field) or custom dimensions (form, major Ø, pitch), OD/ID in the head, Start Z, End Z, starts, and the finishing operation's tool and rpm. Everything else under **Advanced** (form/pitch/major of a standard thread, class, PD target, minor limits, crest, internal, taper). **Custom dimensions / Restore standard** reuse the T7 conversions; the conflict bar is unchanged. |
+| Resolved values beneath | done | `form_info.summary` from the single resolution: pitch (TPI for inch sizes) and form, lead and starts, crest Ø, root Ø (final tool at the PD target; ⚠ with the reason when unresolved), approach Z, last full-depth Z (shallowest full-depth stroke of any start, from the plan; End Z until planned), relief status (linked / unresolved / independent / end outside), tool-derived tip form (flat or radius with the flank angle; "?" when assumed). Refreshed after each edit and each plan without rebuilding the form. |
+| Two-start phase | done | "0° · 180° at Z0" at the common datum the planner uses (`phase_datum_z`); the axial index (k × pitch) is in the tooltip and kept apart from the approach. Phase marked provisional until G33 multi-start is qualified. |
+| Approach beside the suggested correction | done | Approach field (blank = automatic, placeholder shows the planner's default `sync.default_approach`) on the thread form and on each thread operation's page. When the plan's strokes start inside the work or too close to reach thread speed, the row states the shortest entry and the distance needed and offers **Use <suggested>** (rounded up to .020 in / 0.5 mm). Codex's fixture (0.75 mm, 29.5°, 60 rpm, G33): deepest entry Z−0.351931, suggestion clears `SYNC_DISPLACEMENT_IN_WORK` (test). Only a plan for the current revision counts. |
+| Target / Stock at cursor / Overlay | done | `ThreadLayer.mode`; chip in the plot's top-left corner (shown while a thread is resolved) and View → Thread display; remembered (QSettings `thread_display`). Target: the designed section, labelled *Target* (plus "not cut yet" while the grooves hold stock). Stock at cursor: no teeth, the approximate hatch stays, label "planar sweep, helical flanks per start not modelled". Overlay: target outline over the stock at the cursor with the same limitation. |
+| Provisional phase and missing tool dimensions visible | done | The thread label is drawn at every zoom and in every mode (was only when zoomed in), with "phase provisional" and the section's notes (e.g. no threading tool). |
+| Cycle selector (Auto / Explicit / Native) | not mine | R1. |
+
+Small hooks outside R9's files: planner stats `accel_distance` and `default_approach` (no motion change), `ContextForm.plan_updated` called from `MainWindow._show_result`, inspect `--update-codes` also walks `examples/two-start.json` so the thread form gets codes.
+
+## Rev 5.2 · R1 Trust in dimensions and output (branch claude/project-thread-6fcr7h)
+
+| Item | Status | Where |
+|---|---|---|
+| §1.1 One output decision (preview available / checks pending / output blocked / ready to export / file written), bound to job revision, profile digest, program units | done | `convlathe/output.py`; `gui/api.py` `result.decision`; Save & Generate, Export, CLI `post` |
+| Post refusal never replaces a normal `.ngc`; draft text labelled; CLI `--draft` writes `<name>.draft.ngc` | done | `output.write_ngc`, `NgcPanel` DRAFT label, Review |
+| Failed replacement names the file still on disk | done | `output.WriteFailed` |
+| §1.2 Program IN · View MM badge, one-click return | done | toolbar `unitsBadge` |
+| Quick Entry drafts converted from their original unit; incomplete drafts keep it; cleared on job replacement; warning before discard | done | `gui/panels.QuickEntry`, `_confirm_discard` |
+| Setup selector labelled as program units | done | `gui/forms._job` |
+| One formatter for tree, tool sketch, readouts, generated names (user names untouched) | done | `units.display` |
+| §1.3 X roughing: Max/Min Z step (axial, no halving) along X, ΔØ along Z, normal step for Contour; direction-aware display table; saved jobs keep motion | done | `units.step_meaning`, `diametral_keys(..., params)`, `schema.op_schema`, setup sheet, form note with edge limit; ID "Rough bore by facing passes" preset |
+| §1.5 Pending edits visible outside the form; Generate commits, then Correct or Revert | done | `ContextForm.pending_items`, step strip hint |
+| Review/NGC marked previous revision after a committed edit; cross-highlight suspended until revisions match | done | `NgcPanel.mark_stale`, `ReviewPanel.mark_previous`, `_seek`, `_ngc_line` |
+| "3 operations · 1 needs a tool"; inherited Quick Moves tool named | done | `workspace.stage_summary`, tree |
+| §E Tri-state Auto / Explicit passes / Request native with result ("Auto → G33 · G76 not qualified") | done | `planners._common.cycle_request`, `stats["cycle_result"]`, form `cycleResult` |
+| Engineering: move undo merge keys / clean state into `model/service.py` | open | not started in R1; forms still coalesce through `svc._undo` |
+
+Fixed on the way: a stored `"native": "auto"` on a drill was truthy and requested native G83; now Auto. SectionView's viewport timer now calls a bound method (the stored `signal.emit` aborted the offscreen GUI suite once PyQt5 was installed).
+Implementation and machine behaviour remain unverified; no machine runs.
+
+## Rev 5.2 · R6 Quick turning and profile inspector (branch claude/project-thread-q5ykjo)
+
+| Item | Status | Where |
+|---|---|---|
+| A1 Two turning choices: OD Profile and ID Profile in the Add menu; separate rough / finish / contour presets kept for saved jobs, not offered | done | `gui/quick.PRESETS` (`listed=False`), `new_operation_from_preset` |
+| A1 inspector: geometry line, profile extent (read-only, R7 edits), Include front face + face fields, Roughing and Finishing sections | done | `gui/profile_form.py` |
+| Checkbox and T stay visible when a section is folded; separate fold arrow; fold state kept across rebuilds | done | `profile_form._Section` |
+| Stage off keeps its inputs and both allowances (Q4); controls of an off stage hidden | done | `profile_summary.set_stage` |
+| Rough only: resulting targets + **Zero X and Z** as one undo | done | `profile_zero_xz` button → `profile_op.zero_allowances` |
+| Both off: not runnable, **Disable toolpath** offered | done | `profile_disable` |
+| Step label follows method/direction: Max DOC (ΔØ) along Z, Max Z step along X, Step (normal) for Contour | done | `profile_form.rough_fields` |
+| Finish: cutting passes, final X (ΔØ) / Z cut, spring passes separate; impossible split flagged at the input | done | `FINISH_FIELDS`, `profile_summary.describe` (`finish_schedule` problems) |
+| Summary "T1 rough to Ø28.4 → T2 finish to Ø28", finish cut targets, stage order with tool changes, separate-finish reason | done | `profile_summary.summary_line`, `finish_targets_text` |
+| Finish face before profile roughing shown only when face, rough and finish are all on | done | `profile_face_first` |
+| Stock front Z Auto / measured and Material to remove (measured front only) | partial | Auto material is computed by the planner at generation; the inspector shows it only for a measured front |
+| Per-stage tool problems (kind, reach, min bore) | done | `profile_form._tool_hint` |
+| Tree: one row "OD Profile · T1 → T2", rough only / finish only; needs-a-tool per enabled stage | done | `profile_summary.tree_detail`, `quick.needs_tool` |
+| §3 A.1 Ø focused on entry, visible OD / ID toggle (Alt+O / Alt+I), Tab Ø → Z front → Z back → stock, Existing bore Ø for ID | done | `gui/panels.QuickEntry` |
+| Return advances while incomplete, then commits; Ctrl+Enter and the Add button from any field | done | `QuickEntry._return`, shortcuts |
+| §3 A.2 consequence line before commit; assumed new tool flagged; Options: stages, tool pair, direction | done | `quick.journal_preview`, Options disclosure (feeds/DOC edited in the inspector) |
+| §3 A.3 reversed Z: normalized pair + Swap; commit swaps the texts so fields match the feature | done | `QuickEntry.swap` |
+| §3 A.4 commit selects ONE profile linked to the new span; Edit rough / Edit finish / Add next diameter; one undo; second Return does not duplicate | done | `api.quick_profile`, `MainWindow.quick_turn`, `QuickEntry.committed` |
+| CLI journal command | open | `cli.py` still calls `api.quick_journal` (separate rough_turn + finish ops) |
+
+Offscreen tests only (`tests/gui/test_r6_profile_inspector.py`); not run in a desktop session or on the machine.
 ## Rev 5 · R7 · Vertex editing, profile extent UI, Continue profile (ux-review-5 §3 B, Q7, Q8, Q10)
 
 | Item | Status | Where |

@@ -451,9 +451,12 @@ def capture_sheet(win, outdir: str, settle=None) -> list:
     return written
 
 
-EXAMPLE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                       "examples", "bead-contour.json")
-PROFILE_EXAMPLE = os.path.join(os.path.dirname(EXAMPLE), "profile-od.json")   # rev 5 R7: profile + extent
+_EXAMPLES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                             "examples")
+EXAMPLE = os.path.join(_EXAMPLES_DIR, "bead-contour.json")
+# R9: the thread form and thread display only appear for a thread job;
+# R6: the OD Profile example names the profile inspector's controls
+EXAMPLES = (EXAMPLE, os.path.join(_EXAMPLES_DIR, "two-start.json"), os.path.join(_EXAMPLES_DIR, "profile-od.json"))
 
 
 def _window(settings_path: str):
@@ -476,7 +479,7 @@ def _update_codes_main() -> int:
     win.show()
     app.processEvents()
     names: dict = dict(assign_names(win))               # empty state: the start card
-    for example in (EXAMPLE, PROFILE_EXAMPLE):
+    for example in EXAMPLES:
         win.open_path(example)
         for _ in range(20):
             app.processEvents()
@@ -495,6 +498,7 @@ def _update_codes_main() -> int:
                 win.bottom.setCurrentIndex(i)
                 app.processEvents()
                 names.update(assign_names(win))
+        win.doc.svc._saved_digest = win.doc.svc._digest()     # next open: no discard prompt
     added = update_codes(names)
     print(f"{added} new code(s); {len(names)} elements; {CODES_FILE}", flush=True)
     os._exit(0)                                # skip a slow Qt teardown in a script

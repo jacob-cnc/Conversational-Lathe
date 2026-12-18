@@ -140,6 +140,7 @@ class SectionView(QGraphicsView):
     layer_toggled = pyqtSignal(str, bool)            # legend swatch click (rev 5 V1)
     vertex_picked = pyqtSignal(str, int)             # R7: (profile feature id, vertex row)
     arc_candidate_picked = pyqtSignal(object)        # R7: (ccw, large) of a To next candidate
+    thread_mode_changed = pyqtSignal(str)            # rev 5.2 §F 4: target | stock | overlay
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -199,6 +200,56 @@ class SectionView(QGraphicsView):
         self.threads = ThreadLayer(self)       # Preview D: axial thread sections
         from .vertex_layer import VertexLayer
         self.vertices = VertexLayer(self)      # R7: vertex dots, extents, arc candidates
+        self._make_thread_chip()
+
+    # ---- thread display (rev 5.2 §F 4) ------------------------------------------
+    def _make_thread_chip(self) -> None:
+        """Target / Stock at cursor / Overlay, in the plot's top-left corner;
+        shown only while the job has a resolved thread."""
+        from PyQt5.QtWidgets import QActionGroup, QMenu, QToolButton
+        from .thread_layer import MODE_LABELS, MODES
+        chip = QToolButton(self.viewport())
+        chip.setObjectName("thread_display")
+        chip.setPopupMode(QToolButton.InstantPopup)
+        chip.setToolTip("Thread display: the designed target, the stock at the playback cursor, "
+                        "or the target outline over that stock")
+        menu = QMenu(chip)
+        group = QActionGroup(menu)
+        self.thread_mode_actions = {}
+        for m in MODES:
+            a = menu.addAction(MODE_LABELS[m])
+            a.setCheckable(True)
+            a.setChecked(m == self.threads.mode)
+            group.addAction(a)
+            a.triggered.connect(lambda _on=False, m=m: self.set_thread_mode(m))
+            self.thread_mode_actions[m] = a
+        chip.setMenu(menu)
+        chip.move(10, 8)
+        chip.hide()
+        self.thread_chip = chip
+        self._chip_text()
+
+    def _chip_text(self) -> None:
+        from .thread_layer import MODE_LABELS
+        self.thread_chip.setText("Thread: " + MODE_LABELS[self.threads.mode] + " ▾")
+        self.thread_chip.adjustSize()
+        for m, a in self.thread_mode_actions.items():
+            a.setChecked(m == self.threads.mode)
+
+    def _sync_thread_chip(self) -> None:
+        self.thread_chip.setVisible(self.threads.enabled())
+
+    def set_thread_mode(self, mode: str) -> None:
+        old = self.threads.mode
+        self.threads.set_mode(mode)
+        self._chip_text()
+        if self.threads.mode == old:
+            return
+        self.threads.clear()
+        self.update_stock()                  # the approximate hatch mask depends on the mode
+        self.threads.draw()
+        self.viewport().update()
+        self.thread_mode_changed.emit(self.threads.mode)
 
     # ---- appearance -----------------------------------------------------------
     def _emit_viewport_changed(self) -> None:
@@ -385,6 +436,7 @@ class SectionView(QGraphicsView):
         self.threads.resolve(self.job)
         self._draw_zones(r_cap)
         self.threads.draw()
+        self._sync_thread_chip()
         # centre line and origin
         cl = QPen(QColor(t.axis), 0, Qt.DashDotLine)
         cl.setCosmetic(True)

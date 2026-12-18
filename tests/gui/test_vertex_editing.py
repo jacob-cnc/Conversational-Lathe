@@ -42,6 +42,7 @@ def window(tmp_path, monkeypatch):
     _APP.processEvents()
     yield w
     w.doc.svc._saved_digest = w.doc.svc._digest()
+    w.quick.clear_draft()                    # R1: otherwise the discard prompt waits offscreen
     w.close()
 
 
@@ -272,7 +273,7 @@ def test_finish_extent_hidden_when_finishing_off(window):
     window.select("op", op.id)
     _APP.processEvents()
     from PyQt5.QtWidgets import QWidget
-    assert not window.form.findChild(QWidget, "finish_extent").isVisible()
+    assert window.form.findChild(QWidget, "profile_finish_extent") is None
 
 
 def test_continue_profile_previews_then_adds_and_selects(window):

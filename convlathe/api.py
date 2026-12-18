@@ -21,11 +21,18 @@ def ensure_tool(job: Job, number: int, kind: str = "turn_od", **kw) -> ProjectTo
 
 def quick_journal(job: Job, d: float, z_front: float, z_back: float,
                   stock_d: Optional[float] = None, rough_tool: int = 1,
-                  finish_tool: Optional[int] = None, side: str = "od") -> dict:
+                  finish_tool: Optional[int] = None, side: str = "od", name_units=None) -> dict:
     """Q2 journal: finished Ø and two Z limits (mm). Adds a span feature, a
     local stock declaration when ``stock_d`` is given, and Turn (rough +
-    finish) on that span. Returns the created ids."""
-    feat = Feature(new_id("feat"), "span", name=f"{'Ø' if side == 'od' else 'Bore Ø'}{d:g}",
+    finish) on that span. Returns the created ids.
+
+    R1: the generated name is written with the shared formatter in
+    ``name_units`` (the units the operator typed in; default the program
+    units) and carries its unit, so "Ø1.25 in" never reads as millimetres."""
+    from .units import Kind, display
+    nu = Units.parse(name_units) if name_units is not None else job.units
+    feat = Feature(new_id("feat"), "span",
+                   name=f"{'Ø' if side == 'od' else 'Bore Ø'}{display(d, Kind.DIAMETER, nu)}",
                    side=side, params={"d": d, "z_front": z_front, "z_back": z_back})
     job.features.append(feat)
     if stock_d is not None:
@@ -46,6 +53,59 @@ def quick_journal(job: Job, d: float, z_front: float, z_back: float,
     job.operations += [rough, finish]
     job.revision += 1
     return {"feature": feat.id, "rough": rough.id, "finish": finish.id, "tools": [rt.id, ft.id]}
+
+
+def quick_profile(job: Job, d: float, z_front: float, z_back: float,
+                  stock_d: Optional[float] = None, side: str = "od", rough_tool: Optional[int] = 1,
+                  finish_tool: Optional[int] = None, rough: bool = True, finish: bool = True,
+                  direction: str = "z", name: str = "", name_units=None) -> dict:
+    """Quick Turning (UX review 5.2 §3 A): one diameter and two Z limits (mm)
+    become a straight span feature, an optional local stock declaration
+    (stock Ø for OD, existing bore Ø for ID) and ONE OD or ID Profile with
+    the rough and finish stages linked to it. Z limits are normalized
+    (front = larger Z). Tools that do not exist yet are added as assumed
+    template tools (``extra["template"]``). The generated name uses the
+    shared formatter in ``name_units`` (R1). Returns the created ids."""
+    from .units import Kind, display
+    zf, zb = max(z_front, z_back), min(z_front, z_back)
+    nu = Units.parse(name_units) if name_units is not None else job.units
+    label = f"{'Ø' if side == 'od' else 'Bore Ø'}{display(d, Kind.DIAMETER, nu)}"
+    feat = Feature(new_id("feat"), "span", name=label, side=side,
+                   params={"d": d, "z_front": zf, "z_back": zb})
+    job.features.append(feat)
+    stock_id = None
+    if stock_d is not None:
+        stock_id = new_id("stock")
+        job.setup.stock.append({"id": stock_id, "kind": side, "d": stock_d, "z_front": zf, "z_back": zb,
+                                **({"d_min": d} if side == "od" else {"d_max": d})})
+    kind = "turn_od" if side == "od" else "bore"
+    created = []
+
+    def tool(number, nose, desc):
+        if number is None:
+            return None
+        t = job.tool_by_number(number)
+        if t is None:
+            t = ensure_tool(job, number, kind, nose_radius=nose, description=desc)
+            t.extra = dict(t.extra or {}, template=True)
+            created.append(t.id)
+        return t
+    rt = tool(rough_tool, 0.8, "Rougher" if side == "od" else "Boring bar")
+    ft = tool(finish_tool, 0.4, "Finisher" if side == "od" else "Boring bar (finish)") if finish_tool else rt
+    from .model.profile_op import PROFILE_TYPE, new_params
+    prm = new_params(side)
+    prm["rough"].update({"enabled": bool(rough), "tool_id": rt.id if rt else None, "direction": direction})
+    prm["finish"].update({"enabled": bool(finish), "tool_id": ft.id if ft else None})
+    if stock_d is not None:
+        prm["rough"]["stock_d"] = stock_d
+    op = Operation(new_id("op"), PROFILE_TYPE,
+                   name=name or f"{'OD' if side == 'od' else 'ID'} Profile · {label}",
+                   tool_id=(rt.id if rt and rough else None) or (ft.id if ft else None),
+                   feature_ids=[feat.id], params=prm)
+    job.operations.append(op)
+    job.revision += 1
+    return {"feature": feat.id, "op": op.id, "stock": stock_id, "new_tools": created,
+            "tools": [rt.id if rt else None, ft.id if ft else None]}
 
 
 def add_profile(job: Job, feature_id: str, side: str = "od", rough_tool: Optional[int] = 1,

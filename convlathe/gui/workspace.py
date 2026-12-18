@@ -47,11 +47,33 @@ def step_status(job, result=None) -> Dict[str, str]:
     from .quick import needs_tool
     if job.operations and any(needs_tool(job, o) for o in job.operations):
         out["ops"] = "warn"
-    if result is not None and getattr(result, "post", None) is not None:
+    d = getattr(result, "decision", None) if result is not None else None
+    if d is not None and getattr(result, "post", None) is not None:
+        # R1: done only when the one output decision allows writing
+        out["review"] = "done" if d.can_write else "warn"
+    elif result is not None and getattr(result, "post", None) is not None and d is None:
         out["review"] = "done"
     elif result is not None and getattr(result, "errors", None):
         out["review"] = "warn"
     return out
+
+
+def stage_summary(job, pending: int = 0) -> str:
+    """"3 operations · 1 needs a tool" instead of a blanket "Ready to generate"."""
+    ops = [o for o in job.operations if o.enabled]
+    if not ops:
+        return ""
+    n = len(ops)
+    parts = [f"{n} operation{'s' if n != 1 else ''}"]
+    from .quick import needs_tool
+    need = sum(1 for o in job.operations if needs_tool(job, o))
+    if need:
+        parts.append(f"{need} need{'s' if need == 1 else ''} a tool")
+    if pending:
+        parts.append(f"{pending} unfinished entr{'y' if pending == 1 else 'ies'} in the form")
+    if not need and not pending:
+        parts.append("ready to generate")
+    return " · ".join(parts)
 
 
 def is_empty(job) -> bool:

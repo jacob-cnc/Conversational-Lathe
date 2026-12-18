@@ -28,7 +28,8 @@ from ..threads.g76 import g76_motion
 from ..threads.pd_target import tip_diameter, tool_flank_angle
 from ..threads.resolve import resolve_thread, thread_dims
 from ..threads import thread_data as td
-from ..threads.sync import check_starts, check_sync, path_k, start_offsets, start_phases
+from ..threads.sync import (check_starts, check_sync, default_approach, path_k, start_offsets,
+                             start_phases)
 from ..units import MM_PER_IN
 from ..validation.findings import Finding, Severity
 from .base import PlanContext, Planner, register
@@ -97,10 +98,11 @@ class ThreadPlanner(Planner):
         clear = float(p.get("clear_radial", prof.defaults.get("clear_radial_mm", 1.0)))
 
         sync = check_sync(lead, rpm, prof, dr_dz)
-        approach = float(p.get("approach", max(3 * lead, 1.5 * sync.accel_distance, 2.0)))
+        approach = float(p["approach"]) if p.get("approach") is not None else default_approach(lead, sync.accel_distance)
         res.spindle = {"rpm": rpm, "dir": "cw", "css": None}
         res.stats.update(lead=lead, pitch=t["pitch"], starts=t["starts"], depth=t["depth"],
                          source=t["source"], max_rpm=sync.max_rpm, approach=approach,
+                         accel_distance=sync.accel_distance,
                          phases=start_phases(t["starts"]))
         if sync.limiting_axis:
             axis = sync.limiting_axis.upper()
@@ -123,7 +125,8 @@ class ThreadPlanner(Planner):
         sched = depth_schedule(t["depth"], p.get("passes"), p.get("first_doc"))
         sched += [t["depth"]] * int(p.get("spring_passes", 1))
         angle = math.radians(float(p.get("infeed_angle", t["entry"])))
-        native = p.get("native", "auto")
+        from ._common import REQUEST_LABEL, cycle_request
+        native = cycle_request(p.get("native", "auto"))
         # TC-4: evidence counts only for this exact operation combination
         combo = {"units": getattr(ctx.job.units, "value", str(ctx.job.units)),
                  "side": "id" if internal else "od", "infeed": round(math.degrees(angle), 4),
@@ -141,6 +144,18 @@ class ThreadPlanner(Planner):
             use_g76 = taper == 0 and qual("g76")
             if use_g76 and t["starts"] > 1 and not qual("g33"):
                 use_g76 = False        # L4: G33 multi-start is proven before G76 equivalence
+        if native is True:
+            why = "requested" if use_g76 else ("taper: E/L cannot express it" if taper else "G76 not available")
+        elif native is False:
+            why = "explicit passes"
+        elif use_g76:
+            why = "G76 qualified"
+        else:
+            why = ("tapered thread" if taper else
+                   "multi-start waits for qualified G33" if t["starts"] > 1 and qual("g76") else
+                   "G76 not qualified")
+        res.stats["cycle_result"] = {"request": REQUEST_LABEL[native], "code": "G76" if use_g76 else "G33",
+                                     "reason": why}
         if native is True and taper:
             res.findings.append(Finding("THREAD_NATIVE_TAPER", Severity.INFO,
                                         "G76 E/L do not define a body taper; using explicit G33 passes",

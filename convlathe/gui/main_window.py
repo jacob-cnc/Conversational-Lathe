@@ -17,13 +17,14 @@ from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QFileDialog, Q
 from ..model.document import Feature, ProjectTool, new_id
 from ..profiles import INDUSTRY_ZX, get_profile
 from ..units import Kind, Units, from_internal
-from ..api import quick_journal
+from ..api import quick_profile
 from . import api, quick, theme
 from . import inspect as inspect_tool
 from .document import Document
 from .refine import INSPECT_DZ, INSPECT_MAX_WINDOW, SETUP, Refiner, StockWorker, auto_spacing, snap_window
 from .workspace import (PLAY_SPEED_DEFAULT, PLAY_SPEED_MAX, PLAY_SPEED_MIN, Collapsible, Drawer, EmptyCard,
-                        PinnedSketch, ReadoutRow, StepStrip, Toast, attach_overlay, is_empty, step_status)
+                        PinnedSketch, ReadoutRow, StepStrip, Toast, attach_overlay, is_empty, stage_summary,
+                        step_status)
 from . import layout as space
 from ..preview.timing import FRAME_MS, Player
 from .forms import ContextForm
@@ -80,6 +81,7 @@ class MainWindow(QMainWindow):
         self.result: Optional[api.GenerateResult] = None
         self.result_rev = -1
         self.post_rev = -1
+        self._pending_n = 0            # R1: incomplete local entries, shown outside the form
         self.sel = ("job", None)
         self._seq = None               # preview.sequence.Sequence: slider positions are its spans
         self._play_cur = None          # (span, fraction) or None for the overview
@@ -95,6 +97,7 @@ class MainWindow(QMainWindow):
         from .vertex_editor import VertexPrefs
         self.vertex_prefs = VertexPrefs(self.settings, self)     # rev 5 R7: Vertices / Show IDs
         self.form.prefs = self.vertex_prefs
+        self.form.profile_source = self._profile
         self.quick = QuickEntry()
         self.findings = FindingsPanel()
         self.touch = TouchTracker()          # UX21: quiet until edited or generated
@@ -105,6 +108,10 @@ class MainWindow(QMainWindow):
         self._build_actions()
         inspect_tool.install(self)            # F12 codes + Shift+F12 legend, as in the mill app
         self._connect()
+        self._pending_timer = QTimer(self)
+        self._pending_timer.setInterval(400)
+        self._pending_timer.timeout.connect(self._poll_pending)
+        self._pending_timer.start()
 
         # background preview: Regenerator plans on a worker thread and drops
         # stale results; the signal marshals the result to the Qt thread.
@@ -320,6 +327,20 @@ class MainWindow(QMainWindow):
             a.toggled.connect(lambda v, k=key: self.vertex_prefs.set(**{"dots" if k == "vertex_dots" else "ids": v}))
             lm.addAction(a)
             self.layer_actions[key] = a
+        # rev 5.2 §F 4: Target / Stock at cursor / Overlay for thread sections
+        from .thread_layer import MODE_LABELS, MODES
+        tm = vm.addMenu("&Thread display")
+        tg = QActionGroup(self)
+        self.thread_mode_actions = {}
+        for m in MODES:
+            a = QAction(MODE_LABELS[m], self, checkable=True)
+            tg.addAction(a)
+            tm.addAction(a)
+            a.triggered.connect(lambda _on=False, m=m: self.view.set_thread_mode(m))
+            self.thread_mode_actions[m] = a
+        self.view.thread_mode_changed.connect(self._thread_mode_changed)
+        self.view.set_thread_mode(str(self.settings.value("thread_display", "target")))
+        self.thread_mode_actions[self.view.threads.mode].setChecked(True)
         lay_m = vm.addMenu("La&yout")
         self.reset_layout_action = self._act("&Reset layout", self.reset_layout, None, lay_m)
         self.reset_layout_action.setToolTip("Fit the panels to this screen (rev 5 space budget)")
@@ -404,6 +425,15 @@ class MainWindow(QMainWindow):
             tb.addAction(a)
             self.unit_actions[u] = a
         self.unit_actions[Units.MM].setChecked(True)
+        # R1: Program/View badge, always visible; one click returns the view
+        # to the program units when they differ.
+        from PyQt5.QtWidgets import QToolButton
+        self.units_badge = QToolButton()
+        self.units_badge.setObjectName("unitsBadge")
+        self.units_badge.setAutoRaise(True)
+        self.units_badge.clicked.connect(lambda: self.override_units(self.doc.job.units))
+        tb.addWidget(self.units_badge)
+        self._update_units_badge()
 
         hm = mb.addMenu("&Help")
         self._act("Services status", self.show_services, None, hm)
@@ -434,6 +464,9 @@ class MainWindow(QMainWindow):
         self.view.vertex_picked.connect(self.form.focus_vertex)
         self.view.arc_candidate_picked.connect(self.form.choose_arc)
         self.quick.turn.connect(self.quick_turn)
+        self.quick.edit_stage.connect(self._quick_edit_stage)
+        self.quick.job_source = lambda: self.doc.job
+        self.quick_box.toggled.connect(self._quick_box_toggled)
         self.findings.focus_finding.connect(self._focus_finding)
         self.findings.acknowledge.connect(self._acknowledge)
         self.ngc.line_moves.connect(self._ngc_line)
@@ -638,9 +671,17 @@ class MainWindow(QMainWindow):
         self.form.show_item(*self.sel)
         self.view.job = job
         want = self.units_override or job.units      # G1: follow program units
+        if want == job.units:
+            self.units_override = None
         if want != self.units:
             self.set_units(want)
-        self.ngc.mark_stale(self.post_rev >= 0 and self.post_rev != job.revision)
+        else:
+            self._update_units_badge()
+        prev = self.post_rev >= 0 and self.post_rev != job.revision
+        self.ngc.mark_stale(prev, job.revision)          # R1: "previous revision" at once
+        self.review.mark_previous(job.revision)
+        if self.result_rev != job.revision:
+            self.form.set_cycle_results({})       # results of an older revision are not shown
         self._zones_cache.clear()
         self._stage = None
         self._update_chrome()
@@ -656,9 +697,29 @@ class MainWindow(QMainWindow):
         self.units_override = None if units == self.doc.job.units else units
         self.set_units(units)
 
+    def _update_units_badge(self) -> None:
+        prog, view = self.doc.job.units, self.units
+        b = getattr(self, "units_badge", None)
+        if b is None:
+            return
+        if prog is view:
+            b.setText(f"Program {prog.value.upper()}")
+            b.setToolTip("Program units set the exported G-code (Setup). View units change entry "
+                         "and display and follow the program units.")
+            b.setProperty("role", "")
+        else:
+            b.setText(f"Program {prog.value.upper()} · View {view.value.upper()}  ↩")
+            b.setToolTip(f"Program units set the exported G-code ({prog.value}). View units change "
+                         f"entry and display ({view.value}). Click to view in {prog.value} again.")
+            b.setProperty("role", "warn")
+        theme.repolish(b)
+
     def set_units(self, units: Units) -> None:
         self.units = units
         self.unit_actions[units].setChecked(True)
+        self._update_units_badge()
+        self.tree.set_units(units)
+        self.tree.populate(self.doc.job, keep=self.sel)
         self.form.set_units(units)
         self.quick.set_units(units)
         self.view.set_units(units)
@@ -667,10 +728,12 @@ class MainWindow(QMainWindow):
             self.findings.refresh_units()
 
     def _cursor(self, z: float, r: float) -> None:
+        from ..units import display
         u = self.units
-        dec = 4 if u is Units.INCH else 3
-        self.readout_row.set_readout(f"Z {from_internal(z, Kind.AXIAL, u):.{dec}f}   "
-                                     f"Ø {from_internal(abs(2 * r), Kind.DIAMETER, u):.{dec}f}  {u.value}")
+        # fixed digits so the readout does not jitter; the shared formatter
+        self.readout_row.set_readout(f"Z {display(z, Kind.AXIAL, u, unit=False, trim=False)}   "
+                                     f"Ø {display(abs(2 * r), Kind.DIAMETER, u, unit=False, trim=False)}"
+                                     f"  {u.value}")
 
     # ---- workspace (UX6, UX19, UX20) ---------------------------------------------
     def notify(self, text: str, ms: int = 5000, kind: str = "") -> None:
@@ -715,7 +778,7 @@ class MainWindow(QMainWindow):
                 self._step_menu("ops", at)
         elif key == "review":
             # shows the last review; Generate (F5) is the one command that runs it
-            self.drawer.show_tab(self.review if self.result and self.result.post else self.findings)
+            self.drawer.show_tab(self.review if self.result and self.result.can_write else self.findings)
             if not (self.result and self.result.post):
                 self.notify("Generate (F5) plans, checks and posts; the review appears here", 6000)
 
@@ -731,11 +794,15 @@ class MainWindow(QMainWindow):
         here = Path(__file__).resolve().parents[2] / "examples"
         return here if here.is_dir() and any(here.glob("*.json")) else None
 
+    def _quick_box_toggled(self, on: bool) -> None:
+        if on:
+            self.quick.focus_entry()          # rev 5 §3 A: Ø has focus on entry
+
     def _empty_action(self, key: str) -> None:
         if key == "quick":
             self.quick_box.set_open(True)
-            self.quick.d.setFocus()
-            self.notify("Enter Ø, Z front and Z back, then Turn OD", 6000)
+            self.quick.focus_entry()
+            self.notify("Enter Ø, Z front and Z back, then Return (Ctrl+Enter adds from any field)", 6000)
         elif key == "profile":
             self._tree_request("add_feature", "profile")
         elif key == "new":
@@ -752,7 +819,10 @@ class MainWindow(QMainWindow):
         nxt = next((k for k in ("setup", "part", "tools", "ops") if st[k] == "todo"), None)
         hints = {"setup": "Next: declare stock or a blank", "part": "Next: describe the part",
                  "tools": "Next: add a tool", "ops": "Next: add an operation"}
-        self.steps.set_status(st, hints.get(nxt, "Ready to generate" if job.operations else ""))
+        hint = hints.get(nxt) or stage_summary(job, getattr(self, "_pending_n", 0))
+        if nxt and getattr(self, "_pending_n", 0):
+            hint += f" · {self._pending_n} unfinished entr{'y' if self._pending_n == 1 else 'ies'} in the form"
+        self.steps.set_status(st, hint)
         self.empty_card.setVisible(is_empty(job))
         if self.empty_card.isVisible():
             self.empty_card.raise_()
@@ -780,17 +850,57 @@ class MainWindow(QMainWindow):
         m.exec_(gpos)
 
     # ---- edits from tree / quick entry ---------------------------------------
-    def quick_turn(self, d, zf, zb, stock, side) -> None:
+    def quick_turn(self, d, zf, zb, stock, side, **opts) -> Optional[str]:
+        """Quick Turning (rev 5 §3 A): one OD or ID Profile with rough and
+        finish on, linked to a new straight span, as ONE undoable edit.
+        ``opts`` (or the Quick Turning options) choose the stages, the tool
+        pair and the layer direction. Returns the new operation id."""
         problem = quick.check_journal(d, zf, zb, stock, side)
         if problem:
             self.quick.report(problem, ok=False)
+            return None
+        o = {**self.quick.options(), **opts}
+        stages = o.get("stages") or "both"
+        rt = o.get("rough_tool") or quick.turning_tool_number(self.doc.job, side)
+        ft = o.get("finish_tool") or None
+        label = "Quick turning: " + ("OD" if side == "od" else "ID") + " Profile"
+        ids = self.doc.edit(label, lambda j: quick_profile(
+            j, d, zf, zb, stock, side, rough_tool=rt, finish_tool=ft, rough=stages != "finish",
+            finish=stages != "rough", direction=o.get("direction") or "z", name_units=self.units))
+        op = self.doc.job.operation(ids["op"])
+        from ..model import profile_summary as ps
+        s = ps.describe(self.doc.job, op, self.units)
+        if s.rough_on and s.finish_on:
+            what = f"T{s.rough_t} rough and finish" if s.rough_t == s.finish_t else \
+                f"T{s.rough_t} rough, T{s.finish_t} finish"
+        else:
+            what = f"T{s.rough_t} rough only" if s.rough_on else f"T{s.finish_t} finish only"
+        text = f"Added {op.name} ({what})."
+        if ids["new_tools"]:
+            text += " " + ", ".join(f"T{self.doc.job.tool(t).number}" for t in ids["new_tools"]) + \
+                " was added as an assumed template: check it under Tools."
+        self.select("op", ids["op"], from_view=True)
+        self.quick_box.set_open(True)          # keep the follow-ups (Edit rough, Add next diameter) in view
+        self.quick.committed(ids["op"], text)
+        return ids["op"]
+
+    def _quick_edit_stage(self, key: str) -> None:
+        """Edit rough / Edit finish after Quick Turning: open that section only."""
+        oid = self.quick.last_op
+        if oid is None or self.doc.job.operation(oid) is None:
             return
-        tool = quick.turning_tool_number(self.doc.job, side)
-        ids = self.doc.edit("Turn OD" if side == "od" else "Bore ID",
-                            lambda j: quick_journal(j, d, max(zf, zb), min(zf, zb), stock,
-                                                    rough_tool=tool, side=side))
-        self.quick.report(f"Added {self.doc.job.feature(ids['feature']).name}: rough and finish with T{tool}")
-        self.select("op", ids["rough"], from_view=True)
+        opened = self.form.__dict__.setdefault("_profile_open", {})
+        opened[(oid, "rough")] = key == "rough"
+        opened[(oid, "finish")] = key == "finish"
+        self.select("op", oid, from_view=True)
+        self.form.refresh()
+        self.quick_box.set_open(False)
+        from .forms import ParamForm
+        pf = self.form.widget().findChild(ParamForm, f"profile_{key}_fields")
+        if pf is not None and pf.widgets:
+            w = pf.widgets.get("doc") or pf.widgets.get("passes") or next(iter(pf.widgets.values()))
+            self.form.ensureWidgetVisible(w)
+            w.setFocus()
 
     def _tree_request(self, action: str, payload) -> None:
         job = self.doc.job
@@ -931,7 +1041,42 @@ class MainWindow(QMainWindow):
         self._show_findings(res)
         self.findings.set_checking(False, r.seconds if not r.error else None)
 
+    def _ask_pending(self, items) -> str:
+        """Generate found entries kept locally: correct them or revert them.
+        Returns "correct" or "revert" (tests replace this)."""
+        names = "; ".join(d for _w, d in items[:3])
+        box = QMessageBox(QMessageBox.Warning, "Unfinished entries",
+                          f"{len(items)} entr{'y is' if len(items) == 1 else 'ies are'} incomplete and not part "
+                          f"of the job yet ({names}). The preview shows the last valid values.", parent=self)
+        fix = box.addButton("Correct it", QMessageBox.AcceptRole)
+        box.addButton("Revert and generate", QMessageBox.DestructiveRole)
+        box.setDefaultButton(fix)
+        box.exec_()
+        return "correct" if box.clickedButton() is fix else "revert"
+
+    def _resolve_pending(self) -> bool:
+        """R1: on Generate, commit outstanding edits; focus or revert the
+        incomplete ones. False = the operator chose to correct first."""
+        self.form.flush_pending()
+        items = self.form.pending_items()
+        if not items:
+            return True
+        if self._ask_pending(items) == "correct":
+            self.form.focus_pending()
+            self.notify("Finish or clear the highlighted entry, then Generate again", 6000, "warn")
+            return False
+        self.form.revert_pending()
+        return True
+
+    def _poll_pending(self) -> None:
+        n = len(self.form.pending_items())
+        if n != self._pending_n:
+            self._pending_n = n
+            self._update_chrome()
+
     def generate(self, want_post: bool = True) -> Optional[api.GenerateResult]:
+        if want_post and not self._resolve_pending():
+            return self.result if self.result_rev == self.doc.job.revision else None
         if want_post:
             self.touch.generated = True          # UX21: Generate shows every check
         job = self.doc.job
@@ -951,6 +1096,9 @@ class MainWindow(QMainWindow):
     def _show_result(self, res, want_post: bool) -> None:
         job = self.doc.job
         self.result, self.result_rev = res, job.revision
+        self.form.set_cycle_results({o.op_id: o.stats["cycle_result"] for o in getattr(res.plan, "ops", [])
+                                     if "cycle_result" in (getattr(o, "stats", None) or {})})
+        self.form.plan_updated()                  # R9: thread form entry check follows the plan
         self.view.set_data(job, res.plan, None)
         self._show_section_for(self.sel[1] if self.sel[0] == "op" else None)
         self._show_findings(res)
@@ -959,11 +1107,14 @@ class MainWindow(QMainWindow):
         if want_post:
             self.review.set_result(res, job, self._profile(), self.findings.review_findings)
             if res.post is not None:
+                # R1: a blocked post is shown as a labelled draft, never as the program
                 self.post_rev = job.revision
-                self.ngc.set_result(res.post)
-                self.bottom.setCurrentWidget(self.ngc)
+                self.ngc.set_result(res.post, draft=res.draft, decision=res.decision)
+                self.drawer.show_tab(self.findings if res.draft else self.ngc)
             else:
                 note = "; ".join(self._notes()) or "No program"
+                if res.decision is not None:
+                    note = res.decision.summary() + (f" · {note}" if self._notes() else "")
                 self.ngc.set_result(None, note=note)
                 self.drawer.show_tab(self.findings)       # a blocked output needs attention
         self._update_drawer_summary()
@@ -992,29 +1143,62 @@ class MainWindow(QMainWindow):
         self._update_drawer_summary()
 
     def save_and_generate(self) -> None:
+        """Save the editable job (always allowed, even while output is
+        blocked), then write the ``.ngc`` only if the one output decision for
+        this revision says ready (R1)."""
         if not self.file_save():
             return
         res = self.generate(want_post=True)
-        if res and res.post is not None:
-            ngc = self.doc.path.with_suffix(".ngc")
-            self._write_ngc(ngc, res.post.text)
+        ngc = self.doc.path.with_suffix(".ngc")
+        if res is None or not res.can_write:
+            self._not_written(res, ngc, f"Saved {self.doc.path.name}.")
+            return
+        if self._write_program(ngc, res):
             self.notify(f"Saved {self.doc.path.name} and {ngc.name}", 8000, "ok")
 
     def export_ngc(self) -> None:
-        if not self.result or self.result.post is None or self.post_rev != self.doc.job.revision:
-            self.generate(want_post=True)
-        if not self.result or self.result.post is None:
-            QMessageBox.information(self, "Export NGC", "No program: see Findings.")
+        job = self.doc.job
+        res = self.result
+        if res is None or res.decision is None or res.post is None or not res.decision.matches(
+                job, self._profile()) or self.post_rev != job.revision:
+            res = self.generate(want_post=True)
+        start = self.doc.path.with_suffix(".ngc") if self.doc.path else Path("program.ngc")
+        if res is None or not res.can_write:
+            self._not_written(res, start, "")
+            QMessageBox.information(self, "Export NGC", self._blocked_text(res, start))
             return
-        start = str(self.doc.path.with_suffix(".ngc")) if self.doc.path else "program.ngc"
-        path, _ = QFileDialog.getSaveFileName(self, "Export NGC", start, "NGC (*.ngc *.nc *.tap)")
+        path, _ = QFileDialog.getSaveFileName(self, "Export NGC", str(start), "NGC (*.ngc *.nc *.tap)")
         if path:
-            self._write_ngc(Path(path), self.result.post.text)
+            self._write_program(Path(path), res)
 
-    def _write_ngc(self, path: Path, text: str) -> None:
-        tmp = path.with_name("." + path.name + ".tmp")
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+    def _blocked_text(self, res, path: Path) -> str:
+        from convlathe.output import existing_program
+        d = getattr(res, "decision", None)
+        msg = (d.summary() if d is not None else "No program") + ". See Findings."
+        old = existing_program(path)
+        if old is not None:
+            rev = old.get("revision")
+            same = rev == self.doc.job.revision
+            msg += (f" {path.name} on disk is from revision {rev}" if rev is not None
+                    else f" {path.name} on disk is from an unknown revision")
+            msg += " (current)." if same else f"; the job is at revision {self.doc.job.revision}."
+        return msg
+
+    def _not_written(self, res, path: Path, prefix: str) -> None:
+        self.notify((prefix + " Program not written: " if prefix else "Program not written: ")
+                    + self._blocked_text(res, path), 10000, "warn")
+
+    def _write_program(self, path: Path, res) -> bool:
+        from convlathe.output import OutputRefused, WriteFailed, write_ngc
+        try:
+            res.decision = write_ngc(res.decision, res.post.text, path, job=self.doc.job,
+                                     profile=self._profile())
+        except (OutputRefused, WriteFailed) as exc:
+            QMessageBox.warning(self, "NGC not written", str(exc))
+            self.notify(str(exc), 10000, "error")
+            return False
+        self.review.set_result(res, self.doc.job, self._profile(), self.findings.review_findings)
+        return True
 
     # ---- playback -------------------------------------------------------------
     def _setup_playback(self, plan) -> None:
@@ -1076,7 +1260,10 @@ class MainWindow(QMainWindow):
         self.view.set_playback(span, fraction)
         if prev is None or seq.spans[prev[0]].parent_id != sp.parent_id:
             cyc = seq.cycle_parents.get(sp.parent_id) if sp.parent_id else None
-            self.ngc.show_move(sp.parent_id, cycle=cyc)
+            if self.post_rev == self.doc.job.revision:   # R1: ids of another revision may collide
+                self.ngc.show_move(sp.parent_id, cycle=cyc)
+            else:
+                self.ngc.show_move(None)
         u = self.units
         p = sp.point_at(fraction)
         dec = 4 if u is Units.INCH else 3           # §F 2: one precision for pointer and tool
@@ -1233,6 +1420,12 @@ class MainWindow(QMainWindow):
         self.view.update_stock(refined=(zones, win, dz, (key[3], key[4], key[5])),
                                refine_note=f"section {dz:g} mm")
 
+    def _thread_mode_changed(self, mode: str) -> None:
+        a = self.thread_mode_actions.get(mode)
+        if a is not None:
+            a.setChecked(True)
+        self.settings.setValue("thread_display", mode)
+
     def _set_play_speed(self, percent: int) -> None:
         if getattr(self, "_player", None) is not None:
             self._player.set_speed(percent)          # rebase: the tool stays put
@@ -1295,6 +1488,11 @@ class MainWindow(QMainWindow):
         seq = self._seq
         if not self.result or seq is None:
             return
+        if self.post_rev != self.doc.job.revision:
+            # R1: an old line and a new pass can share an id; no cross-highlight
+            if move_ids:
+                self.notify("This NGC is from a previous revision. Generate (F5) to link it again.", 5000, "warn")
+            return
         for mid in move_ids:
             i = seq.first_span_of(mid)
             if i is not None:
@@ -1314,9 +1512,17 @@ class MainWindow(QMainWindow):
 
     # ---- file -----------------------------------------------------------------
     def _confirm_discard(self) -> bool:
+        draft = self.quick.has_draft()
         if not self.doc.dirty:
+            if draft:     # R1: warn before leaving unfinished entry behind
+                r = QMessageBox.question(self, "Unfinished entry",
+                                         "Quick entry has values that were not added to the job. "
+                                         "Discard them?", QMessageBox.Discard | QMessageBox.Cancel,
+                                         QMessageBox.Cancel)
+                return r == QMessageBox.Discard
             return True
-        r = QMessageBox.question(self, "Unsaved changes", "Save changes to the current job?",
+        r = QMessageBox.question(self, "Unsaved changes", "Save changes to the current job?"
+                                 + ("\nQuick entry values not yet added will be cleared." if draft else ""),
                                  QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
         if r == QMessageBox.Save:
             return self.file_save()
@@ -1386,6 +1592,7 @@ class MainWindow(QMainWindow):
         self._known_ids = set()
         self.sel = ("job", None)
         self.units_override = None
+        self.quick.clear_draft()             # R1: the draft belonged to the replaced job
         self.result, self.post_rev = None, -1
         self.ngc.set_result(None)
         self.review.set_result(None, None, None)

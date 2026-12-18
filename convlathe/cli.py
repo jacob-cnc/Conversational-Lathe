@@ -29,23 +29,42 @@ def cmd_plan(a):
 
 
 def cmd_post(a):
+    """R1: the CLI obeys the same output decision as the GUI. Blocked output
+    (plan or post refusal, unacknowledged finding) is never written as the
+    normal program; ``--draft`` writes the labelled text to ``<name>.draft.ngc``."""
+    from .output import OutputRefused, WriteFailed, decide, write_ngc
+    from .replay.cycles import check_native_cycles
     from .validation.findings import blocking
     job = io.load(a.job)
-    plan = plan_job(job)
-    block = blocking(plan.findings, set(job.acknowledged))
-    if block and not a.draft:
-        for f in block:
-            print(f"BLOCKED {f.code}: {f.message}", file=sys.stderr)
-        return 2
-    res = _post(job, plan, a.units)
-    from .replay.cycles import check_native_cycles
-    for f in list(res.findings) + check_native_cycles(plan, res):
-        print(f"[{f.severity.value:11}] {f.code}: {f.message}")
+    profile = get_profile(job.machine)
+    plan = plan_job(job, profile)
+    findings = list(plan.findings)
+    res = None
+    if not blocking(findings, set(job.acknowledged)) or a.draft:
+        res = _post(job, plan, a.units)
+        from .plan.entry import check_posted          # R3: entries re-measured on the posted moves
+        findings += list(res.findings) + check_native_cycles(plan, res) + check_posted(plan, job, profile, res)[0]
+    d = decide(job, profile, a.units, plan=plan, findings=findings, post=res)
+    for f in findings:
+        if f not in d.reasons:
+            print(f"[{f.severity.value:11}] {f.code}: {f.message}")
+    for f in d.reasons:
+        print(f"BLOCKED {f.code}: {f.message}", file=sys.stderr)
     out = a.output or a.job.rsplit(".", 1)[0] + ".ngc"
-    with open(out, "w", encoding="ascii", newline="\n") as fh:
-        fh.write(res.text)
-    print(f"wrote {out} ({res.units.value}, sha256 {res.digest[:12]})")
-    return 0
+    try:
+        if d.can_write:
+            d = write_ngc(d, res.text, out, job=job, profile=profile, units=a.units)
+            print(f"wrote {out} ({res.units.value}, sha256 {res.digest[:12]})")
+            return 0
+        print(f"not written: {d.summary()}", file=sys.stderr)
+        if a.draft and res is not None:
+            from .output import draft_path
+            write_ngc(d, res.text, out, draft=True)
+            print(f"wrote draft {draft_path(out)} (review only, not for machining)")
+    except (OutputRefused, WriteFailed) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    return 2
 
 
 def cmd_journal(a):
@@ -53,7 +72,7 @@ def cmd_journal(a):
     job = new_job(a.units, a.name)
     k = 25.4 if a.units == "in" else 1.0
     quick_journal(job, a.d * k, a.z_front * k, a.z_back * k,
-                  a.stock * k if a.stock else None, finish_tool=a.finish_tool)
+                  a.stock * k if a.stock else None, finish_tool=a.finish_tool, name_units=a.units)
     io.save(job, a.output)
     print(f"wrote {a.output}")
     return 0
@@ -137,7 +156,7 @@ def main(argv=None):
     p.add_argument("job")
     p.add_argument("-o", "--output")
     p.add_argument("--units", choices=["mm", "in"])
-    p.add_argument("--draft", action="store_true", help="post despite blocking findings (review only)")
+    p.add_argument("--draft", action="store_true", help="when output is blocked, write the labelled draft to <name>.draft.ngc (review only)")
     p.set_defaults(fn=cmd_post)
     p = sub.add_parser("journal", help="create a journal job from four values")
     p.add_argument("d", type=float)
