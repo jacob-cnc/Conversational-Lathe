@@ -144,3 +144,27 @@ def test_tool_swap_at_fixed_pd_recomputes_root_and_flags_saved_value():
     relief = next(f for f in job.features if f.kind == "groove")
     assert relief_floor(job, relief) == pytest.approx(after - 0.10)   # relief follows the root (T3)
     assert not [f for f in plan.findings if "OVERCUT" in f.code or f.severity.value == "refuse"]
+
+
+def test_rounded_tip_swap_updates_sheet_and_survives_reopen(tmp_path):
+    """T7 verification: two rounded tips at a fixed PD; the planner, the target
+    and the setup sheet follow the current tool, and a saved-and-reopened job
+    keeps validating against the current root, not the saved one."""
+    from convlathe.model import io
+    from convlathe.review.setup_sheet import setup_sheet_html
+    job = tt.build("metric/m12x1-75-4h")
+    tool = next(t for t in job.tools if t.kind == "thread_od")
+    roots = []
+    for r in (0.15, 0.30):
+        tool.extra["tip_radius"] = r
+        plan = plan_job(job)
+        roots.append(_thread(plan).stats["d_root"])
+        assert roots[-1] == pytest.approx(_target_root(job), abs=1e-9)
+        assert f"{roots[-1]:.3f}" in setup_sheet_html(job, plan=plan)
+        assert not [f for f in plan.findings if "OVERCUT" in f.code or f.severity.value == "refuse"]
+    assert roots[1] - roots[0] == pytest.approx(2 * 0.15 * (1 / math.sin(math.radians(30)) - 1))
+    path = tmp_path / "m12.json"
+    io.save(job, path)
+    again = io.load(path)
+    assert _target_root(again) == pytest.approx(roots[1], abs=1e-9)     # current, not the saved d_root
+    assert any(f.code == "THREAD_ROOT_STALE" for f in plan_job(again).findings)
