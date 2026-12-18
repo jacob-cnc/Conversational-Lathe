@@ -6,6 +6,8 @@ A tool is modelled as a few components placed relative to the nose centre
 * ``nose``   the nose disk (removes material);
 * ``edge``   the insert or blade body above the nose (removes material, so a
   pass never leaves a phantom ring above the nose disk);
+* ``end_edge`` the trailing end (minor) edge of turning tools (removes
+  material; ``assumed`` when its length or angle is an estimate);
 * ``holder`` the holder or bar beyond the insert. It never removes material:
   material it meets is a collision. When the tool record gives no holder
   geometry, a conservative column above the insert is assumed and every
@@ -156,7 +158,10 @@ def _end_edge(tool, nr, L, sgn, extra) -> Component:
     trail = -1.0 if tz > 0 else 1.0
     rise = E * math.tan(ang)
     pts = [(0.0, -nr), (E, -nr + rise), (E, L), (0.0, L)]
-    return Component("edge", True, poly=[(trail * z, sgn * r) for z, r in pts], assumed=em.assumed)
+    # its own name so findings can say which part of the insert cut; assumed
+    # when the edge length or mounting angle is an estimate (UX-B1)
+    return Component("end_edge", True, poly=[(trail * z, sgn * r) for z, r in pts],
+                     assumed=bool(em.assumed))
 
 
 def _rel_strip(z0, z1, d0, d1, sgn) -> List[Pt]:

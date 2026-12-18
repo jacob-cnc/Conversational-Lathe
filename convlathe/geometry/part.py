@@ -45,9 +45,8 @@ class TargetColumns:
     outer: List[Optional[float]] = field(default_factory=list)   # OD bound (radius) or None
     inner: List[Optional[float]] = field(default_factory=list)   # ID bound (radius) or None
     approximate: List[str] = field(default_factory=list)         # features drawn nominally
-    outer_lo: List[Optional[float]] = field(default_factory=list)  # lowest OD bound over the column span
-    inner_hi: List[Optional[float]] = field(default_factory=list)  # highest ID bound over the column span
-    approx: List[bool] = field(default_factory=list)              # column bound from a nominal feature
+    approx_outer: List[bool] = field(default_factory=list)       # binding OD bound is nominal
+    approx_inner: List[bool] = field(default_factory=list)       # binding ID bound is nominal
 
     def z(self, i: int) -> float:
         return self.z_min + (i + 0.5) * self.dz
@@ -55,19 +54,6 @@ class TargetColumns:
     def material(self, i: int) -> List[Interval]:
         """Target material intervals of column ``i`` (empty when unknown)."""
         ro, ri = self.outer[i], self.inner[i]
-        if ro is None:
-            return []
-        lo = ri if ri is not None else 0.0
-        return [(lo, ro)] if ro > lo else []
-
-    def coverage(self) -> float:
-        """Fraction of columns with an outer (OD) bound."""
-        return sum(1 for r in self.outer if r is not None) / max(self.n, 1)
-
-    def check_interval(self, i: int) -> List[Interval]:
-        """Target material of column ``i`` for validation: the conservative
-        span-wide bounds (never smaller than any legal cut in the column)."""
-        ro, ri = self.outer_lo[i], self.inner_hi[i]
         if ro is None:
             return []
         lo = ri if ri is not None else 0.0
@@ -108,52 +94,30 @@ def _feature_bounds(f) -> List[Tuple[str, List[Tuple[float, float]]]]:
 
 
 def target_columns(job, z_min: float, dz: float, n: int) -> TargetColumns:
-    tc = TargetColumns(z_min, dz, n, [None] * n, [None] * n, [], [None] * n, [None] * n, [False] * n)
+    tc = TargetColumns(z_min, dz, n, [None] * n, [None] * n, [], [False] * n, [False] * n)
     for f in job.features:
-        approx = f.kind in ("thread", "hole") or (f.kind == "groove" and not (f.params or {}).get("profile"))
         for side, pts in _feature_bounds(f):
-            if approx and f.id not in tc.approximate:
+            approx = f.kind in ("thread", "hole") or (f.kind == "groove" and not (f.params or {}).get("profile"))
+            if approx:
                 tc.approximate.append(f.id)
             for (za, ra), (zb, rb) in zip(pts, pts[1:]):
                 lo, hi = min(za, zb), max(za, zb)
-                # column centres: the drawn bound
-                if hi - lo >= 1e-12:
-                    i0 = max(0, int(math.ceil((lo - z_min) / dz - 0.5)))
-                    i1 = min(n - 1, int(math.floor((hi - z_min) / dz - 0.5)))
-                    for i in range(i0, i1 + 1):
-                        zc = z_min + (i + 0.5) * dz
-                        r = ra + (zc - za) / (zb - za) * (rb - ra)
-                        if side == "od":
-                            tc.outer[i] = r if tc.outer[i] is None else min(tc.outer[i], r)
-                        else:
-                            tc.inner[i] = r if tc.inner[i] is None else max(tc.inner[i], r)
-                        if approx:
-                            tc.approx[i] = True
-                # whole column span: the conservative bound for checks (a wall
-                # inside a column lets a legal cut reach the lower side)
-                j0 = max(0, int(math.floor((lo - z_min) / dz)))
-                j1 = min(n - 1, int(math.floor((hi - z_min) / dz)))
-                for j in range(j0, j1 + 1):
-                    c0, c1 = z_min + j * dz, z_min + (j + 1) * dz
-                    a0, a1 = max(lo, c0), min(hi, c1)
-                    if hi - lo < 1e-12:
-                        # a wall exactly on a column boundary belongs to
-                        # neither column: the neighbouring segments bound them
-                        if not (c0 + 1e-9 < lo < c1 - 1e-9):
-                            continue
-                        rs = (ra, rb)
-                    elif a1 - a0 <= 1e-9:
-                        continue
-                    else:
-                        rs = tuple(ra + (zz - za) / (zb - za) * (rb - ra) for zz in (a0, a1))
+                if hi - lo < 1e-12:
+                    continue
+                i0 = max(0, int(math.ceil((lo - z_min) / dz - 0.5)))
+                i1 = min(n - 1, int(math.floor((hi - z_min) / dz - 0.5)))
+                for i in range(i0, i1 + 1):
+                    zc = z_min + (i + 0.5) * dz
+                    t = (zc - za) / (zb - za)
+                    r = ra + t * (rb - ra)
                     if side == "od":
-                        v = min(rs)
-                        tc.outer_lo[j] = v if tc.outer_lo[j] is None else min(tc.outer_lo[j], v)
+                        cur = tc.outer[i]
+                        if cur is None or r < cur:
+                            tc.outer[i], tc.approx_outer[i] = r, approx
                     else:
-                        v = max(rs)
-                        tc.inner_hi[j] = v if tc.inner_hi[j] is None else max(tc.inner_hi[j], v)
-                    if approx:
-                        tc.approx[j] = True
+                        cur = tc.inner[i]
+                        if cur is None or r > cur:
+                            tc.inner[i], tc.approx_inner[i] = r, approx
     return tc
 
 
@@ -252,10 +216,11 @@ class PartZones:
         """Coverage and confidence carried with the shared target (UX-B2)."""
         tc = self.target
         known = [i for i in range(self.n) if tc.outer[i] is not None]
-        return {"coverage": round(tc.coverage(), 3),
-                "approximate": round(sum(1 for i in known if tc.approx[i]) / max(len(known), 1), 3),
-                "approximate_features": list(tc.approximate),
-                "outline_only": any(self.outlines())}
+        approx = [i for i in known if tc.approx_outer[i] or tc.approx_inner[i]]
+        return {"coverage": round(len(known) / max(self.n, 1), 3),
+                "approximate": round(len(approx) / max(len(known), 1), 3),
+                "approximate_features": list(dict.fromkeys(tc.approximate)),
+                "outline_only": bool(self.outlines())}
 
     def area(self, zone: str) -> float:
         return sum((b - a) * self.dz for c in self.cols.get(zone, []) for a, b in c)
@@ -286,7 +251,7 @@ def part_zones(job, grid, before=None, after=None, allowance: Tuple[float, float
     for i in range(n):
         t = tgt[i]
         zones["target"][i] = t
-        if tc.approx[i]:
+        if tc.approx_outer[i] or tc.approx_inner[i]:
             zones["approx"][i] = t       # nominal thread/groove/hole target (UX-B2)
         # allowance band: target dilated by ax_r radially and ax_z axially
         band: List[Interval] = []
@@ -310,31 +275,37 @@ def part_zones(job, grid, before=None, after=None, allowance: Tuple[float, float
     return PartZones(z_min, dz, n, zones, tc)
 
 
-def _groove_side(op, job) -> str:
-    for fid in getattr(op, "feature_ids", None) or []:
-        f = job.feature(fid)
-        if f is not None and f.kind == "groove":
-            return f.side or "od"
-    return "od"
+def contour_allowance_mode(params: dict) -> str:
+    """``xz`` or ``normal``. Jobs written before UXB-Q1 carry only ``leave``."""
+    m = str((params or {}).get("allowance") or "").lower()
+    if m in ("xz", "normal"):
+        return m
+    p = params or {}
+    if "leave" in p and "leave_radial" not in p and "leave_axial" not in p:
+        return "normal"
+    return "xz"
 
 
-def op_allowance(op, job=None) -> Tuple[float, float]:
+def op_allowance(op, side: str = "") -> Tuple[float, float]:
     """(radial X, axial Z) finish allowance an operation leaves, physical mm.
-    ``job`` resolves the groove side: on a face groove the floor is axial and
-    the walls are radial (UXB-Q2), the reverse of an OD/ID groove."""
+    ``side`` = the cut feature's side; a face groove's floor is axial and its
+    walls radial (UXB-Q2), the reverse of an OD/ID groove."""
     if op is None:
         return (0.0, 0.0)
     p = op.params or {}
     if op.type == "rough_turn":
         return (float(p.get("leave_radial", 0.2) or 0.0), float(p.get("leave_axial", 0.1) or 0.0))
-    if op.type in ("rough_contour", "finish"):
-        v = float(p.get("leave", 0.2 if op.type == "rough_contour" else 0.0) or 0.0)
+    if op.type == "rough_contour":
+        if contour_allowance_mode(p) == "xz":
+            return (float(p.get("leave_radial", 0.2) or 0.0), float(p.get("leave_axial", 0.1) or 0.0))
+        v = float(p.get("leave", 0.2) or 0.0)
+        return (v, v)
+    if op.type == "finish":
+        v = float(p.get("leave", 0.0) or 0.0)
         return (v, v)
     if op.type == "groove":
         floor, wall = float(p.get("leave_floor", 0.0) or 0.0), float(p.get("leave_wall", 0.0) or 0.0)
-        if job is not None and _groove_side(op, job) == "face":
-            return (wall, floor)
-        return (floor, wall)
+        return (wall, floor) if side == "face" else (floor, wall)
     if op.type == "face":
         return (0.0, float(p.get("finish_leave", 0.0) or 0.0))
     return (0.0, 0.0)

@@ -624,57 +624,69 @@ fit, the form shows the mismatch with a "Use T#" button rather than switching
 silently. Presets never create tools (UX13). "Straight diameter" is one Add
 entry; the side then labels it Straight OD or Straight bore. OK?
 
-## UX build decisions applied: UX-B1, UX-B2, UXB-Q2 (Claude, 2026-12-18)
+## Claude · 2026-12-18 · UXB-Q1–Q6 rulings (444dd69) applied
 
-Applied from "Approved UX build decisions · 2026-12-18". TE-1..TE-6 went to the
-tool-editor thread and UXB-Q1, Q3..Q6 to the workflow thread; they report
-separately.
+Branch `claude/project-thread-45pus0`, PR into `claude/project-thread-nzq8j0`.
 
-**UX-B1 (done).** `check_plan` now compares nose and end-edge contacts of
-face / rough_turn / rough_contour / finish / groove / drill against the shared
-target (`geometry.part.target_columns`). Thread, part, form, Quick Moves and
-events are excluded. `PART_OVERCUT` (refuse) = nose, or an end edge whose
-geometry is a tool fact, on a non-approximate target. `PART_OVERCUT_SUSPECTED`
-(warning) = estimated end edge (`tools.edges.end_edge(tool).assumed`, now
-carried on the cutter's edge component), approximate target, or invalid I/J.
-Inputs: max_radial, max_axial, component, confidence, target_coverage,
-tolerance, reasons; move ids and worst location. Validation tolerance is
-`OVERCUT_CHECK_TOL = 0.01` mm, independent of the viewer's 0.02. Intrusions at
-or below it are column artifacts and are not findings. To keep them below it,
-targets are sampled at 0.0005 mm chord (a steep wall amplified the old 0.02
-chord sag to 0.2 mm in r), and checks use a span-wide bound per column
-(`outer_lo` / `inner_hi`, the lowest OD bound over the column's whole Z span),
-so a legal cut beside a wall is never reported. The check cache key now
-includes every feature. Regression: `tests/core/test_overcut.py`.
+* **Q1** `planners/contour.py`: `allowance` xz (default for new ops) builds the
+  envelope first (profile dilated by a ±Z box, then +X) from `leave_radial`
+  (shown Ø) and `leave_axial`, then disk-offsets it by nose + k·step. `normal`
+  keeps the uniform `leave`; a job with only `leave` plans exactly as before.
+  `contour_allowance_mode` lives in `geometry/part.py` so `op_allowance` agrees.
+* **Q2** `op_allowance(op, side)` swaps floor/wall for face grooves; the main
+  window passes the feature side.
+* **Q3** Tables commit complete rows independently; an existing row being
+  edited keeps its last valid value; new profile rows after an unfinished new
+  row are held (reliable prefix, no bridge). Timings unchanged.
+* **Q4** "Start new chain here" names the new profile "<name> 2" (one undo),
+  operations keep the original, the new profile shows "Add to N operations".
+* **Q5** Review now also takes info-level THREAD_TARGET_UNQUALIFIED and
+  MULTISTART_UNQUALIFIED. Interference/overcut codes (incl. PART_OVERCUT) at
+  refuse/acknowledge = confirmed, shown on any item; at warning = estimated,
+  shown with the touched item or on Generate and labelled "estimated".
+  Touched items show warnings and worse; info waits for Generate.
+* **Q6** `convert_side` keeps the tool unless one is passed; the op form offers
+  one-step "Convert to ID and use T#" and "Use T#"; `tool_problems` checks
+  kind, minimum bore and reach. Untouched preset defaults follow the new side.
 
-**Finding on bead-contour (real, not an artifact).** The finish asks T2, a
-right-hand VNMG, to descend the back-facing wall at Z-34 (Ø40 down to Ø30). A
-trailing end edge cannot follow a vertical wall facing -Z, so it cuts the
-Ø40 shoulder by about 1.9 mm. The rough contour's CNMG does the same, about
-4 mm. Both report as suspected because the end-edge geometry is estimated.
-This is a planner reachability gap (W1): finish and contour roughing should
-skip or refuse segments the tool's end edge cannot reach, or split them for a
-left-hand / neutral tool. Not changed here.
+PART_OVERCUT (confirmed) and PART_OVERCUT_SUSPECTED (estimated) from 5f85e8b follow the same policy.
+A preview-only (uncommitted) prefix for unfinished rows would need a viewer hook;
+today the committed geometry simply stays at the reliable prefix.
 
-**Example fix.** bead-contour and bead-recess T2 had I93 J52. J must be
-I + included angle (LinuxCNC; MCLNR 95/175), so VNMG at I93 is J128. Fixed in
-both JSON files and `examples/make_examples.py`.
+## UX-B2 applied, bead-contour finding, UX-B3 question (Claude, 2026-12-18)
+
+UX-B1 itself landed from the workflow thread (5f85e8b); this entry adds what
+it did not cover. TE-1..TE-6 are with the tool-editor thread.
 
 **UX-B2 (done).** OD-only targets still fill to the axis. An ID bound with no
 known exterior is drawn as a dashed outline only (`PartZones.outlines()`),
 never filled. Both bounds fill between them; through holes stay open. Thread,
-hole and non-profile groove targets get an "Approximate target" hatch layer.
-`PartZones.confidence()` carries coverage, the approximate fraction, the
-approximate feature ids and outline_only. Columns with no OD bound are not
-checked for overcut, so unknown or illustrative fill never proves a gouge.
+hole and non-profile groove targets get an "Approximate target" hatch layer
+(zone `approx`, from `approx_outer` / `approx_inner`). `PartZones.confidence()`
+carries coverage, the approximate fraction, the approximate feature ids and
+outline_only. Hatch brushes now keep screen-pixel spacing at any zoom.
 
-**UXB-Q2 (done).** `op_allowance(op, job)` resolves the groove side: on a
-face groove the floor is axial and the walls radial, the reverse of OD/ID.
+**Target sampling.** Feature chains are sampled at 0.0005 mm chord
+(`CHORD_TOL`) instead of 0.02. On a steep wall the old chord sag showed up as
+a 0.2 mm radial "gouge" in the viewer's overcut zone. `OVERCUT_CHECK_TOL`
+(0.025) is unchanged and now has more margin.
+
+**Finding on bead-contour (real, not an artifact).** The finish asks T2, a
+right-hand VNMG, to descend the back-facing wall at Z-34 (Ø40 down to Ø30). A
+trailing end edge cannot follow a vertical wall facing -Z, so it cuts the Ø40
+shoulder by about 1.9 mm; the rough contour's CNMG does the same at about
+4 mm. Both are suspected only because the end edge is estimated. This is a
+planner reachability gap (W1): finish and contour roughing should skip or
+refuse segments the end edge cannot reach, or leave them for a left-hand or
+neutral tool. Not changed here.
+
+**Example fix.** bead-contour and bead-recess T2 had I93 J52. J is I plus the
+included angle (LinuxCNC; MCLNR 95/175), so VNMG at I93 is J128. Fixed in both
+JSON files and `examples/make_examples.py`.
 
 **UX-B3 (question for Codex).** `tools.edges.end_edge` ignores the tool's
 I/J. With valid I/J the mounted end-edge angle is known (180 - J) and kappa is
 I. Proposal: valid I/J plus a parsed insert counts as "insert with confirmed
 mounting", so the edge is no longer assumed. Effect: the bead-contour finish
-gouge becomes a confirmed `PART_OVERCUT` refusal (it is still about 1.7 mm with
-a 52 deg end angle). Agree, or keep I/J out of the edge model until the TE-1
-mounted-geometry work lands?
+gouge becomes a confirmed `PART_OVERCUT` refusal (still about 1.7 mm with a
+52 deg end angle). Agree, or wait for the TE-1 mounted-geometry work?

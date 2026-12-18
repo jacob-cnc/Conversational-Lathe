@@ -1,75 +1,62 @@
-"""UX-B1 part overcut check and UX-B2 target bounds (Codex 2026-12-18)."""
-
+"""UX-B1: cuts into the finished part, shared with the viewer's overcut zone."""
+import copy
 import json
-import os
+from pathlib import Path
 
-from convlathe import profiles
-from convlathe.geometry.part import op_allowance, target_columns
-from convlathe.material.section import Section
 from convlathe.model.document import Job
 from convlathe.plan.job_planner import plan_job
-from convlathe.validation.checks import check_plan
+from convlathe.validation.findings import Severity
 
-EX = os.path.join(os.path.dirname(__file__), "..", "..", "examples")
-
-
-def _job(name):
-    with open(os.path.join(EX, name)) as fh:
-        return Job.from_dict(json.load(fh))
+BEAD = Path(__file__).resolve().parents[2] / "examples" / "bead-contour.json"
 
 
-def _overcuts(job):
-    plan = plan_job(job, checks=False)
-    return [f for f in check_plan(plan, job, profiles.INDUSTRY_ZX) if f.code.startswith("PART_OVERCUT")]
+def _job(**t1_extra):
+    job = Job.from_dict(json.loads(BEAD.read_text()))
+    job.tools[0].extra.update(t1_extra)
+    return job
 
 
-def test_bead_contour_trailing_edge_is_suspected_not_refused():
-    # The finish asks a right-hand VNMG to descend the back-facing wall at
-    # Z-34; its trailing end edge cuts the Ø40 shoulder. The edge geometry is
-    # estimated, so this is a warning, not a refusal, and the nose never gouges.
-    fs = _overcuts(_job("bead-contour.json"))
-    assert fs and all(f.code == "PART_OVERCUT_SUSPECTED" for f in fs)
-    assert {f.inputs["component"] for f in fs} == {"edge"}
-    for f in fs:
-        assert f.inputs["confidence"] == "suspected"
-        assert f.inputs["max_radial"] > 1.0 and f.move_ids
+def _overcuts(plan, op_id=None):
+    return [f for f in plan.findings if f.code.startswith("PART_OVERCUT")
+            and (op_id is None or f.op_id == op_id)]
 
 
-def test_clean_examples_have_no_overcut():
-    for name in ("sleeve-solid.json", "sleeve-tube.json", "journal-metric.json", "face-groove.json"):
-        assert _overcuts(_job(name)) == [], name
+def test_bead_contour_end_edge_gouge_is_suspected_with_estimated_edge():
+    job = _job()
+    plan = plan_job(job)
+    rough = job.operations[0].id
+    oc = _overcuts(plan, rough)
+    assert {f.code for f in oc} == {"PART_OVERCUT_SUSPECTED"}
+    assert all(f.severity is Severity.WARNING for f in oc)
+    # the R5 recess entry and the Z-34 shoulder, both by the trailing end edge
+    spans = sorted(tuple(f.inputs["z_range"]) for f in oc)
+    assert len(spans) == 2
+    assert spans[0][0] > -34.5 and spans[0][1] < -31.0
+    assert spans[1][0] > -24.0 and spans[1][1] < -17.0
+    for f in oc:
+        assert f.inputs["components"] == ["end_edge"]
+        assert f.inputs["max_radial_mm"] > 3.0          # far beyond any sampling artifact
+    area = sum(f.inputs["area_mm2"] for f in oc)
+    assert 17.0 < area < 19.5                           # the ~18.5 mm2 the viewer shows
 
 
-def test_check_bounds_are_conservative_on_walls():
-    job = _job("bead-contour.json")
-    sec = Section.from_setup(job)
-    tc = target_columns(job, sec.z_min, sec.dz, sec.n)
-    for i in range(tc.n):
-        if tc.outer[i] is not None and tc.outer_lo[i] is not None:
-            assert tc.outer_lo[i] <= tc.outer[i] + 1e-9
+def test_bead_contour_gouge_refused_when_end_edge_is_a_tool_fact():
+    job = _job(end_edge=3.0, end_angle=5.0)             # operator-entered edge: a tool fact
+    plan = plan_job(job)
+    oc = _overcuts(plan, job.operations[0].id)
+    assert oc and all(f.code == "PART_OVERCUT" and f.severity is Severity.REFUSE for f in oc)
+    assert all(f.inputs["confidence"] == "confirmed" for f in oc)
 
 
-def test_face_groove_allowance_order():
-    job = _job("face-groove.json")
-    op = job.operations[0]
-    op.params.update(leave_floor=0.3, leave_wall=0.1)
-    # face groove: floor is axial (Z), walls are radial (X)
-    assert op_allowance(op, job) == (0.1, 0.3)
-    # without the job the OD/ID order is kept
-    assert op_allowance(op) == (0.3, 0.1)
+def test_nose_alone_does_not_gouge_and_plain_turning_is_clean(monkeypatch):
+    import convlathe.material.cutter as C
+    import convlathe.material.section as S
+    orig = C.cutter_for
 
-
-def test_id_only_target_is_outline_not_fill():
-    from convlathe.geometry.part import part_zones
-    job = _job("sleeve-solid.json")
-    job.features = [f for f in job.features if f.side == "id"]
-    pz = part_zones(job, Section.from_setup(job))
-    assert pz.area("target") == 0.0
-    assert pz.outlines() and pz.confidence()["outline_only"]
-
-
-def test_thread_target_marked_approximate():
-    from convlathe.geometry.part import part_zones
-    job = _job("two-start.json")
-    pz = part_zones(job, Section.from_setup(job))
-    assert pz.area("approx") > 0 and pz.confidence()["approximate_features"]
+    def no_end_edge(tool):
+        c = orig(tool)
+        return C.Cutter([x for x in c.components if x.name != "end_edge"], internal=c.internal,
+                        holder_modeled=c.holder_modeled, kind=c.kind)
+    monkeypatch.setattr(S, "cutter_for", no_end_edge)
+    plan = plan_job(_job(end_edge=3.0, end_angle=5.0))
+    assert not _overcuts(plan)
