@@ -27,6 +27,12 @@ def start_offsets(pitch: float, starts: int) -> List[float]:
     return [k * pitch for k in range(max(1, starts))]
 
 
+def default_approach(lead: float, accel: float) -> float:
+    """Automatic approach distance ahead of the thread start (mm): the
+    planner's default, shown by the thread form beside a typed value."""
+    return max(3.0 * lead, 1.5 * accel, 2.0)
+
+
 def start_phases(starts: int) -> List[float]:
     return [360.0 * k / max(1, starts) for k in range(max(1, starts))]
 
