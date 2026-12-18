@@ -118,3 +118,21 @@ session or operator trial yet, so sizes remain Codex's starting points.
 
 Not done here: the persistent editor drawing still dashes the estimated
 holder (§F 1 asks for the same visual priority there; the tool editor is R8's).
+
+## Rev 5 · R4 · Manual events, Custom G-code, Quick Moves (ux-review-5 §1 item 4, §D)
+
+| Item | Status | Where |
+|---|---|---|
+| Stop string bug: presets stored `"event": "stop"` beside its text and the planner refused it (`EVENT_TYPE`) | done | `planners/manual.event_record` reads typed records and the old flat form; presets now write `{"event": {"type": ...}}`. Regression `test_legacy_stop_string_posts_m0` |
+| Typed forms for stop, optional stop, inspection, operator message, dwell, coolant, spindle, comment, work offset | done | `gui/manual_forms.build_event`; changing the type is one undo step. New `message` type posts `(MSG, …)` with no stop |
+| Stops and custom blocks on the Manual menu, one-line tree summary | done | `gui/quick.PRESETS` (Events family folded into Manual), `quick.manual_summary` |
+| Custom G-code: editor, source-unit badge, conversion review, per-word flags | done | `CustomBlockEditor`; `blocks.convert_block` returns `words` (converted / kept / unresolved per word) |
+| Never reinterpret an untagged block | done | planner no longer defaults `units` from the current job; untagged blocks post as written with `CUSTOM_UNITS_UNTAGGED`. The unit changes only through "Written in …" (retag) or "Rewrite the text in …" (convert + retag) |
+| Unmodelled effects marked in playback | done | planner sets `event["motion"]` from the text; section view draws a fixed-size marker per manual event, custom blocks with motion dashed in the warning colour with "not modelled"; inspection now pauses playback |
+| Quick Moves table (Motion, Mode, Z, X Ø, Feed, More) | done | `MoveTable`: number-pad motion codes 0–4, mode carries forward, blank cells inherit and show the inherited value faint, selected row shows resolved start → end and length, paste = one undo, raw JSON under Advanced in mm |
+| One resolution for table and planner | done | `planners/manual.resolve_moves` |
+| Inherited tool named instead of "no tool" | done | tree "inherits T1"; step strip no longer flags a Quick Moves block that inherits a tool |
+| Quick Moves transfer finding kept as regression | kept | `tests/planners/test_quick_moves_entry.py` unchanged and passing |
+| Detach pass ("Edit this pass") | not started | later milestone per brief |
+
+Not verified on the machine or in a desktop session; offscreen tests only.

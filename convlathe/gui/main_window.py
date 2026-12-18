@@ -91,6 +91,7 @@ class MainWindow(QMainWindow):
         self.tree.set_op_types(self.services.planner_types())
         self.view = SectionView()
         self.form = ContextForm(self.doc)
+        self.form.plan_source = lambda: self.result.plan if getattr(self, "result", None) else None
         self.quick = QuickEntry()
         self.findings = FindingsPanel()
         self.touch = TouchTracker()          # UX21: quiet until edited or generated
@@ -1230,7 +1231,9 @@ class MainWindow(QMainWindow):
             if stop is not None:
                 # §F 3: the stop reason beside Play until resumed
                 out = f"T{before} → " if before is not None and before != stop.tool else ""
-                what = {"tool_change": f"Change {out}T{stop.tool}", "first_tool": f"First tool T{stop.tool}"}
+                what = {"tool_change": f"Change {out}T{stop.tool}", "first_tool": f"First tool T{stop.tool}",
+                        "stop": "Program stop (M0)", "optional_stop": "Optional stop (M1)",
+                        "inspection": "Inspection stop"}
                 self.readout_row.set_paused("Paused · " + what.get(stop.type, stop.type.replace("_", " ")))
 
     def step_move(self, delta: int) -> None:

@@ -628,6 +628,7 @@ class ContextForm(QScrollArea):
         self.pin = None                # workspace.PinnedSketch above the scroll area (rev 5 Q1)
         self._keep_once = False        # UX2: our own live edit, don't rebuild under the cursor
         self._last_merge = None        # (merge token, revision) of the last coalesced edit
+        self.plan_source = None        # callable -> latest Plan (Quick Moves start), set by the window
 
     def live_edit(self, label: str, fn, merge=None, keep: bool = True) -> None:
         """One document edit from a live field or table.
@@ -862,6 +863,11 @@ class ContextForm(QScrollArea):
         head.edited.connect(head_edit)
         lay.addWidget(head)
         self._tool_check(lay, job, op)
+        if op.type in ("event", "quick_moves"):
+            # rev 5 R4: typed manual forms instead of raw parameters
+            from . import manual_forms
+            (manual_forms.build_event if op.type == "event" else manual_forms.build_quick_moves)(self, lay, op)
+            return
 
         feats = QGroupBox("Cuts features")
         fl = QVBoxLayout(feats)

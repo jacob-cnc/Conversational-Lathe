@@ -154,7 +154,16 @@ class JobTree(QTreeWidget):
             st = self.op_state.get(o.id)
             glyph = "⊘ off" if not o.enabled else STATE_GLYPH.get(st, "")
             tno = f"T{t.number}" if t else "no T"
-            info = quick.op_label(o) + " · " + (f"T{t.number}" if t else "no tool") + ("" if o.enabled else " · off")
+            if o.type in ("event", "quick_moves"):       # rev 5 R4: one-line manual summary
+                info = quick.op_label(o) + " · " + quick.manual_summary(job, o)
+                if o.type == "event":
+                    tno = ""
+                elif not t:
+                    it_ = quick.inherited_tool(job, o)
+                    tno = f"(T{it_.number})" if it_ else "no T"
+            else:
+                info = quick.op_label(o) + " · " + (f"T{t.number}" if t else "no tool")
+            info += "" if o.enabled else " · off"
             name = f"{n}. {o.name or quick.op_label(o)}"
             it = self._row(g_ops, name, info + (f" · {glyph}" if glyph and o.enabled else ""),
                            f"{name}  {tno}" + (f"  {glyph}" if glyph else ""))
