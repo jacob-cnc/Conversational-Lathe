@@ -49,12 +49,17 @@ equivalence check or tolerance to get green.
   path for all operations. Move undo merge keys, labels and clean-state into
   `model/service.py` (forms/document stop touching private stacks).
 
-## N6 · Material precision study (separate proposal; report before changing)
-* Assess the ≤.001 mm target for motion-critical stock boundaries and contact
-  decisions vs today's .05 mm columns (+ half-column and .005 mm chord terms
-  in entry.py). Compare exact boundaries / local refinement against a fine
-  reference: sub-column features at several grid alignments, shallow tapers,
-  arcs, near-tangent entries, long jobs. Report worst boundary and contact
-  errors, changed motion decisions, regeneration time and memory. Prototype
-  behind a flag; do not change the global grid until Jacob/Codex choose.
-  Write the report to docs/build/precision-study.md.
+## N6 · Computational accuracy ≤ 0.001 mm (approved requirement, f730ec8)
+* `docs/build/contracts.md#computational-accuracy` is binding: ≤ 1 µm absolute
+  error for remaining stock boundaries, rough and intermediate finish
+  envelopes, compensated paths and predicted distance to first contact,
+  across all approximation steps. Implementation choice is ours (exact
+  boundaries, local refinement, finer grid); display refinement never
+  changes planning. Today: .05 mm columns + half-column and .005 mm chord
+  terms in `plan/entry.py`.
+* Evidence vs analytic or finer references: thin features between samples at
+  several alignments, shallow tapers, arcs, grazing contact, long parts. Report
+  worst errors, changed motion decisions, regeneration time and memory in
+  `docs/build/precision-study.md`; flag unresolved cases.
+* Coordinate with N2/N3 (they consume the stock model and entry bounds): N6
+  owns `material/section.py` and the uncertainty terms in `plan/entry.py`.
