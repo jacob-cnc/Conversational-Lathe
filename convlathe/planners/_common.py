@@ -166,22 +166,22 @@ class MoveBuilder:
         self.pass_id = self.n_pass
         return self.pass_id
 
-    def _mv(self, kind, w, u, purpose, feed=None, center=None):
+    def _mv(self, kind, w, u, purpose, feed=None, center=None, tag=None):
         if self.pos is not None and abs(self.pos[0] - w) < 1e-6 and abs(self.pos[1] - u) < 1e-6 \
                 and kind in (MoveKind.RAPID, MoveKind.FEED):
             return
         m = Move(kind, self.f.out(w, u), purpose, feed=feed,
                  center=self.f.out(*center) if center else None,
                  op_id=self.op_id, pass_id=self.pass_id,
-                 removes=kind is not MoveKind.RAPID, comp=self.comp)
+                 removes=kind is not MoveKind.RAPID, comp=self.comp, tag=tag)
         self.moves.append(m)
         self.pos = (w, u)
 
-    def rapid(self, w, u, purpose=Purpose.LINK):
-        self._mv(MoveKind.RAPID, w, u, purpose)
+    def rapid(self, w, u, purpose=Purpose.LINK, tag=None):
+        self._mv(MoveKind.RAPID, w, u, purpose, tag=tag)
 
-    def feed(self, w, u, feed, purpose=Purpose.CUT):
-        self._mv(MoveKind.FEED, w, u, purpose, feed=feed)
+    def feed(self, w, u, feed, purpose=Purpose.CUT, tag=None):
+        self._mv(MoveKind.FEED, w, u, purpose, feed=feed, tag=tag)
 
     def event(self, ev: dict, purpose=Purpose.EVENT):
         self.moves.append(Move(MoveKind.EVENT, None, purpose, op_id=self.op_id,

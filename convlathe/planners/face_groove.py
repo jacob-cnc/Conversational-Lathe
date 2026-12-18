@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 from typing import List
 
-from ..plan.moves import Move, MoveKind, OpResult, Purpose
+from ..plan.moves import CHIP_BREAK, Move, MoveKind, OpResult, Purpose
 from ._common import clearances, info, p, pf, refuse, warn
 
 
@@ -83,9 +83,9 @@ def plan_face_groove(op, ctx, tool, feat, res: OpResult) -> OpResult:
     z_bot = z_floor + lf
     moves: List[Move] = []
 
-    def mv(kind, z_end, r_lo, purpose, pid, f=None):
+    def mv(kind, z_end, r_lo, purpose, pid, f=None, tag=None):
         moves.append(Move(kind, fb.plan_point(z_end, r_lo), purpose, feed=f, op_id=op.id, pass_id=pid,
-                          removes=kind is not MoveKind.RAPID, comp="computer"))
+                          removes=kind is not MoveKind.RAPID, comp="computer", tag=tag))
 
     mv(MoveKind.RAPID, z_top + clr_z, los[0], Purpose.APPROACH, 0)
     for i, r in enumerate(los):
@@ -100,7 +100,7 @@ def plan_face_groove(op, ctx, tool, feat, res: OpResult) -> OpResult:
                 mv(MoveKind.FEED, nxt, r, Purpose.CUT, i, feed)
                 if nxt <= z_bot + 1e-9:
                     break
-                mv(MoveKind.RAPID, nxt + cb, r, Purpose.LINK, i)
+                mv(MoveKind.RAPID, nxt + cb, r, Purpose.LINK, i, tag=CHIP_BREAK)
                 cur = nxt
         mv(MoveKind.RAPID, z_top + clr_z, r, Purpose.EXIT, i)
     if tool.lateral and (lw > 0 or lf > 0) and p(op, "finish", True):
