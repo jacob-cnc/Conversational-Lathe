@@ -68,13 +68,23 @@ def cmd_post(a):
 
 
 def cmd_journal(a):
-    from .api import new_job, quick_journal
+    """Quick Turning from the command line: the same creator as the desktop
+    Quick Turning bar (api.quick_turning), so both make ONE OD/ID Profile."""
+    from .api import new_job, quick_turning
     job = new_job(a.units, a.name)
     k = 25.4 if a.units == "in" else 1.0
-    quick_journal(job, a.d * k, a.z_front * k, a.z_back * k,
-                  a.stock * k if a.stock else None, finish_tool=a.finish_tool, name_units=a.units)
+    try:
+        ids = quick_turning(job, a.d * k, a.z_front * k, a.z_back * k,
+                            a.stock * k if a.stock else None, side=a.side, stages=a.stages,
+                            rough_tool=a.rough_tool, finish_tool=a.finish_tool,
+                            direction=a.direction, name_units=a.units)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     io.save(job, a.output)
     print(f"wrote {a.output}")
+    for tid in ids["new_tools"]:
+        print(f"T{job.tool(tid).number} was added as an assumed template: check it before machining")
     return 0
 
 
@@ -158,13 +168,17 @@ def main(argv=None):
     p.add_argument("--units", choices=["mm", "in"])
     p.add_argument("--draft", action="store_true", help="when output is blocked, write the labelled draft to <name>.draft.ngc (review only)")
     p.set_defaults(fn=cmd_post)
-    p = sub.add_parser("journal", help="create a journal job from four values")
+    p = sub.add_parser("journal", help="Quick Turning job (one OD/ID Profile) from Ø, Z front, Z back")
     p.add_argument("d", type=float)
     p.add_argument("z_front", type=float)
     p.add_argument("z_back", type=float)
     p.add_argument("--stock", type=float)
     p.add_argument("--units", default="mm", choices=["mm", "in"])
-    p.add_argument("--finish-tool", type=int)
+    p.add_argument("--side", default="od", choices=["od", "id"])
+    p.add_argument("--stages", default="both", choices=["both", "rough", "finish"])
+    p.add_argument("--rough-tool", type=int, help="default: first turning/boring tool, else T1")
+    p.add_argument("--finish-tool", type=int, help="default: the rough tool")
+    p.add_argument("--direction", default="z", choices=["z", "x"], help="roughing layers")
     p.add_argument("--name", default="Journal")
     p.add_argument("-o", "--output", default="journal.json")
     p.set_defaults(fn=cmd_journal)

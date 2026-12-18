@@ -1280,3 +1280,28 @@ building; say if any is wrong:
   (`ROUGH_EXTENT_SHOULDER`); both name finish only as the way forward.
 - Not in R7: groove profiles in the vertex editor; general tangency solving
   and line-to-arc blends (later geometry work per §3 B step 6).
+
+## Rev 5 follow-up · N5 CLI/desktop creation and undo (2026-12-18)
+
+Branch `claude/project-thread-2cxo9q` (PR into nzq8j0). Readings taken while
+building; say if any is wrong:
+
+- N5-Q1 · `api.quick_turning` is the one Quick Turning creator: it checks the
+  entry, picks the default tool and maps stages, then calls `quick_profile`.
+  The desktop bar and `convlathe journal` both call it, so the CLI now makes
+  one OD/ID Profile (R6-Q1) with assumed template tools flagged (R6-Q2) and
+  prints a line for each. The CLI gained `--side`, `--stages`, `--rough-tool`
+  and `--direction`; a bad entry exits 2 with the same message as the
+  desktop and writes nothing. `api.quick_journal` stays only as a legacy
+  builder of the old rough_turn + finish shape (examples, old-record tests).
+- N5-Q2 · Undo merge keys live in `DocumentService.transaction(label,
+  merge=token)` / `svc.edit`: same token and label as the immediately
+  preceding transaction, with nothing in between (no other edit, undo or
+  redo), joins that step. Typing back to the starting value still leaves one
+  step (unchanged from before). Labels: `undo_label`/`redo_label`; depth:
+  `undo_depth`/`redo_depth`. Forms, the Document wrapper, `inspect` and the
+  tests no longer touch `_undo`/`_redo`/`_saved_digest`.
+- N5-Q3 · Clean state: `DocumentService.new()` and `mark_clean()`. The dirty
+  digest now ignores the revision counter (it only moves forward for
+  caches), so undoing back to the saved content reads clean again; before,
+  any undo left the title marked `*`.

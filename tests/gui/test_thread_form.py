@@ -21,7 +21,7 @@ def window(tmp_path, monkeypatch):
     w = MainWindow(settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat))
     w.resize(1600, 1000)
     yield w
-    w.doc.svc._saved_digest = w.doc.svc._digest()
+    w.doc.mark_clean()
     w.close()
     app.processEvents()
 
@@ -54,11 +54,11 @@ def test_search_applies_designation_only(window):
     search.textEdited.emit("m12x1.25")
     assert not results.isHidden() and "M12x1.25" in results.item(0).text()
     assert "provisional" in results.item(0).text()
-    n_undo = len(w.doc.svc._undo)
+    n_undo = w.doc.svc.undo_depth
     search.returnPressed.emit()
     p = w.doc.job.feature(feat.id).params
     assert p["designation"] == "M12x1.25" and p["pitch"] == pytest.approx(1.25)
-    assert len(w.doc.svc._undo) == n_undo + 1          # one undo step
+    assert w.doc.svc.undo_depth == n_undo + 1          # one undo step
     assert [t.to_dict() for t in w.doc.job.tools] == tools
     assert [o.to_dict() for o in w.doc.job.operations] == ops
     if blank is not None:

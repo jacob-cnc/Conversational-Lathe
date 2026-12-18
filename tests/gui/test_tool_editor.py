@@ -110,5 +110,5 @@ def test_editor_in_window(tmp_path, monkeypatch):
         q.activated.emit(q.currentIndex())
         assert w.doc.job.tool(bore.id).orientation == 0     # explicit Q0, not Auto
     finally:
-        w.doc.svc._saved_digest = w.doc.svc._digest()
+        w.doc.mark_clean()
         w.close()
