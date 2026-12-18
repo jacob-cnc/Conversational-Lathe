@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QFileDialog, Q
 from ..model.document import Feature, ProjectTool, new_id
 from ..profiles import INDUSTRY_ZX, get_profile
 from ..units import Kind, Units, from_internal
-from ..api import quick_journal
+from ..api import quick_profile
 from . import api, quick, theme
 from . import inspect as inspect_tool
 from .document import Document
@@ -440,6 +440,9 @@ class MainWindow(QMainWindow):
         self.view.context_requested.connect(self._view_menu)
         self.view.layer_toggled.connect(self._legend_layer)
         self.quick.turn.connect(self.quick_turn)
+        self.quick.edit_stage.connect(self._quick_edit_stage)
+        self.quick.job_source = lambda: self.doc.job
+        self.quick_box.toggled.connect(self._quick_box_toggled)
         self.findings.focus_finding.connect(self._focus_finding)
         self.findings.acknowledge.connect(self._acknowledge)
         self.ngc.line_moves.connect(self._ngc_line)
@@ -756,11 +759,15 @@ class MainWindow(QMainWindow):
         here = Path(__file__).resolve().parents[2] / "examples"
         return here if here.is_dir() and any(here.glob("*.json")) else None
 
+    def _quick_box_toggled(self, on: bool) -> None:
+        if on:
+            self.quick.focus_entry()          # rev 5 §3 A: Ø has focus on entry
+
     def _empty_action(self, key: str) -> None:
         if key == "quick":
             self.quick_box.set_open(True)
-            self.quick.d.setFocus()
-            self.notify("Enter Ø, Z front and Z back, then Turn OD", 6000)
+            self.quick.focus_entry()
+            self.notify("Enter Ø, Z front and Z back, then Return (Ctrl+Enter adds from any field)", 6000)
         elif key == "profile":
             self._tree_request("add_feature", "profile")
         elif key == "new":
@@ -807,18 +814,57 @@ class MainWindow(QMainWindow):
         m.exec_(gpos)
 
     # ---- edits from tree / quick entry ---------------------------------------
-    def quick_turn(self, d, zf, zb, stock, side) -> None:
+    def quick_turn(self, d, zf, zb, stock, side, **opts) -> Optional[str]:
+        """Quick Turning (rev 5 §3 A): one OD or ID Profile with rough and
+        finish on, linked to a new straight span, as ONE undoable edit.
+        ``opts`` (or the Quick Turning options) choose the stages, the tool
+        pair and the layer direction. Returns the new operation id."""
         problem = quick.check_journal(d, zf, zb, stock, side)
         if problem:
             self.quick.report(problem, ok=False)
+            return None
+        o = {**self.quick.options(), **opts}
+        stages = o.get("stages") or "both"
+        rt = o.get("rough_tool") or quick.turning_tool_number(self.doc.job, side)
+        ft = o.get("finish_tool") or None
+        label = "Quick turning: " + ("OD" if side == "od" else "ID") + " Profile"
+        ids = self.doc.edit(label, lambda j: quick_profile(
+            j, d, zf, zb, stock, side, rough_tool=rt, finish_tool=ft, rough=stages != "finish",
+            finish=stages != "rough", direction=o.get("direction") or "z", name_units=self.units))
+        op = self.doc.job.operation(ids["op"])
+        from ..model import profile_summary as ps
+        s = ps.describe(self.doc.job, op, self.units)
+        if s.rough_on and s.finish_on:
+            what = f"T{s.rough_t} rough and finish" if s.rough_t == s.finish_t else \
+                f"T{s.rough_t} rough, T{s.finish_t} finish"
+        else:
+            what = f"T{s.rough_t} rough only" if s.rough_on else f"T{s.finish_t} finish only"
+        text = f"Added {op.name} ({what})."
+        if ids["new_tools"]:
+            text += " " + ", ".join(f"T{self.doc.job.tool(t).number}" for t in ids["new_tools"]) + \
+                " was added as an assumed template: check it under Tools."
+        self.select("op", ids["op"], from_view=True)
+        self.quick_box.set_open(True)          # keep the follow-ups (Edit rough, Add next diameter) in view
+        self.quick.committed(ids["op"], text)
+        return ids["op"]
+
+    def _quick_edit_stage(self, key: str) -> None:
+        """Edit rough / Edit finish after Quick Turning: open that section only."""
+        oid = self.quick.last_op
+        if oid is None or self.doc.job.operation(oid) is None:
             return
-        tool = quick.turning_tool_number(self.doc.job, side)
-        ids = self.doc.edit("Turn OD" if side == "od" else "Bore ID",
-                            lambda j: quick_journal(j, d, max(zf, zb), min(zf, zb), stock,
-                                                    rough_tool=tool, side=side,
-                                                    name_units=self.units))
-        self.quick.report(f"Added {self.doc.job.feature(ids['feature']).name}: rough and finish with T{tool}")
-        self.select("op", ids["rough"], from_view=True)
+        opened = self.form.__dict__.setdefault("_profile_open", {})
+        opened[(oid, "rough")] = key == "rough"
+        opened[(oid, "finish")] = key == "finish"
+        self.select("op", oid, from_view=True)
+        self.form.refresh()
+        self.quick_box.set_open(False)
+        from .forms import ParamForm
+        pf = self.form.widget().findChild(ParamForm, f"profile_{key}_fields")
+        if pf is not None and pf.widgets:
+            w = pf.widgets.get("doc") or pf.widgets.get("passes") or next(iter(pf.widgets.values()))
+            self.form.ensureWidgetVisible(w)
+            w.setFocus()
 
     def _tree_request(self, action: str, payload) -> None:
         job = self.doc.job

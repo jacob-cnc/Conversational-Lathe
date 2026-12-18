@@ -1223,3 +1223,22 @@ Built on `claude/project-thread-6fcr7h` (see docs/build/decisions-applied.md "Re
 * **R1-Q3 · Pending entries on Generate.** Generate commits debounced fields, then offers *Correct it* (focus, no generation) or *Revert and generate*. No "generate with last valid values" option.
 * **R1-Q4 · Cycle result timing.** The "Auto → G33 · reason" line is shown only for the current revision; after any edit it reads "Generate to see which cycle is used".
 * Not done in R1: moving undo merge keys / clean state into `model/service.py` (engineering row 3). Left for whichever stream next touches undo.
+
+## Rev 5 · R6 quick turning and profile inspector (2026-12-18)
+
+Branch `claude/project-thread-q5ykjo` (PR into nzq8j0). Readings taken while
+building; say if any is wrong:
+
+- R6-Q1 · Quick Turning now creates one `profile` operation on a new span
+  (api.quick_profile). The desktop no longer creates separate rough_turn +
+  finish records; `cli.py` still does (api.quick_journal) until someone
+  moves it.
+- R6-Q2 · A tool number typed in Quick Turning that does not exist is added
+  as an assumed template tool (`extra["template"] = True`) and flagged before
+  commit; nothing is selected or qualified from it.
+- R6-Q3 · A second Return on unchanged values does not add a duplicate; the
+  Add button pressed twice does (explicit).
+- R6-Q4 · The separate Rough/Finish/Contour presets are hidden from the Add
+  menu but stay for labels of saved jobs; nothing converts saved records.
+- R6-Q5 · Material to remove is shown in the inspector only for a measured
+  stock front; Auto is resolved by the face planner at generation (R2).

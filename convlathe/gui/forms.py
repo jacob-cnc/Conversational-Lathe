@@ -650,7 +650,7 @@ def _fit_narrow(body) -> None:
     entry, so a 280-340 px inspector does not scroll sideways."""
     for cb in body.findChildren(QComboBox):
         cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        cb.setMinimumContentsLength(8)
+        cb.setMinimumContentsLength(int(cb.property("minChars") or 8))
 
 
 class ContextForm(QScrollArea):
@@ -969,6 +969,11 @@ class ContextForm(QScrollArea):
                     f"{pre.family if pre else 'Operation'} · {quick.op_label(op)}"
                     + (f" · {OP_LABELS.get(op.type, op.type)} planner" if pre and pre.label != OP_LABELS.get(op.type) else ""))
         oid = op.id
+        if op.type == "profile":
+            # rev 5 R6: one toolpath with Roughing and Finishing sections
+            from . import profile_form
+            profile_form.build(self, lay, op)
+            return
         head = ParamForm()
         tools = [""] + [f"T{t.number} {t.description or t.kind}" for t in job.tools]
         cur = job.tool(op.tool_id)
@@ -1086,6 +1091,9 @@ class ContextForm(QScrollArea):
                            + "Advanced options · " + entry.summary(s, self.units.value))
         head.setObjectName("approach_toggle")
         head.setProperty("inspectKey", head_key)
+        from PyQt5.QtWidgets import QSizePolicy
+        head.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)   # narrow inspector: clip, full text in tip
+        head.setToolTip(head.text()[2:])
         head.setFlat(True)
         head.setCheckable(True)
         head.setChecked(bool(getattr(self, "_approach_open", False)))
@@ -1106,6 +1114,8 @@ class ContextForm(QScrollArea):
                         "entries; drill pecks, threads, Quick Moves and custom blocks keep their own rules.")]
         form = ParamForm()
         form.build(fields, dict(s.overridden), self.units)
+        for lab in form.findChildren(QLabel):      # long labels wrap in a 280 px inspector (R6)
+            lab.setWordWrap(True)
         for f in fields:
             w = form.widgets.get(f.key)
             if isinstance(w, QLineEdit):
@@ -1113,6 +1123,7 @@ class ContextForm(QScrollArea):
         bl.addWidget(form)
         dia = QLabel(f"X clearance on diameter: {fmt_display(s.x_position_diameter_mm, Kind.DIAMETER, self.units)} {u}")
         dia.setObjectName("approach_diameter")
+        dia.setWordWrap(True)
         dia.setProperty("role", "hint")
         bl.addWidget(dia)
         status = QLabel("")

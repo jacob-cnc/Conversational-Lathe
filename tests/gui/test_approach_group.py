@@ -41,7 +41,7 @@ def test_approach_group_overrides_and_reset(window):
     from convlathe.units import Units
     w = window
     w.quick_turn(28.0, 0.0, -40.0, 32.0, "od")
-    op = next(o for o in w.doc.job.operations if o.type == "rough_turn")
+    op = next(o for o in w.doc.job.operations if o.type == "profile")    # R6: Quick Turning makes a profile
     w.form.set_units(Units.INCH)
     w.select("op", op.id, from_view=True)
     toggle = w.form.widget().findChild(QPushButton, "approach_toggle")

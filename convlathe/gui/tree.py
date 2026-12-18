@@ -167,6 +167,10 @@ class JobTree(QTreeWidget):
                 elif not t:
                     it_ = quick.inherited_tool(job, o)
                     tno = f"(T{it_.number})" if it_ else "no T"
+            elif o.type == "profile":                     # rev 5 R6: stage tools on one row
+                from ..model.profile_summary import tree_detail
+                info = tree_detail(job, o)
+                tno = info.split(" · ")[-1]
             else:
                 info = quick.op_label(o) + " · " + (f"T{t.number}" if t else "no tool")
             info += "" if o.enabled else " · off"
