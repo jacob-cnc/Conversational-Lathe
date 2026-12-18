@@ -169,11 +169,29 @@ def build(form, lay: QVBoxLayout, t) -> None:
             if value is None:
                 return
 
+            from . import tool_search as ts
+            cur = doc.job.tool(tid)
+            if cur is not None and value == cur.number:
+                return
+            used = {x.number for x in doc.job.tools if x.id != tid}
+            from .op_header import confirm, inform
+            if value in used:
+                inform(form, "Tool number",
+                       f"T{value} is already used in this job. T{ts.next_free(used | {cur.number})} is free.")
+                form.refresh()
+                return
+            # R8 (§3 C): preview the affected operations; offsets stay in the controller
+            preview = ts.renumber_preview(doc.job, tid, value)
+            if ts.ops_using(doc.job, tid):
+                if not confirm(form, "Renumber tool", preview + "\n\nRenumber?"):
+                    form.refresh()
+                    return
+
             def fn(tool):
-                if any(x.number == value and x.id != tid for x in doc.job.tools):
-                    raise ValueError(f"T{value} is already used")
                 tool.number = value
-            commit("Tool number", fn)
+            commit(f"Renumber T{cur.number} → T{value}" if cur is not None else "Tool number", fn)
+            if not ts.ops_using(doc.job, tid) and hasattr(form.window(), "notify"):
+                form.window().notify(preview, 6000)
             return
         if key == "face_ref":
             def fn(tool):

@@ -92,6 +92,8 @@ class MainWindow(QMainWindow):
         self.view = SectionView()
         self.form = ContextForm(self.doc)
         self.form.plan_source = lambda: self.result.plan if getattr(self, "result", None) else None
+        self.form.select_item = lambda kind, ident: self.select(kind, ident, from_view=True)   # R8 links
+        self.form.settings = self.settings
         self.quick = QuickEntry()
         self.findings = FindingsPanel()
         self.touch = TouchTracker()          # UX21: quiet until edited or generated
@@ -412,6 +414,7 @@ class MainWindow(QMainWindow):
         self.quick.turn.connect(self.quick_turn)
         self.findings.focus_finding.connect(self._focus_finding)
         self.findings.acknowledge.connect(self._acknowledge)
+        self.findings.fix_requested.connect(self.run_fix)
         self.ngc.line_moves.connect(self._ngc_line)
         self.slider.valueChanged.connect(self._slider)
         self.play_btn.toggled.connect(self._play_toggled)
@@ -769,6 +772,14 @@ class MainWindow(QMainWindow):
             self.select("feature", fid, from_view=True)
         elif action == "add_tool":
             tid = new_id("tool")
+            if isinstance(payload, dict) and isinstance(payload.get("number"), int):
+                # R8 (§3 C): "Library T1 is occupied. Add this copy as T6?"
+                from .op_header import ask_number
+                n = ask_number(self, payload, {t.number for t in job.tools})
+                if n is None:
+                    return
+                if n != payload["number"]:
+                    payload = {**payload, "number": n, "library_number": payload["number"]}
 
             def fn(j):
                 from .tool_editor import new_tool_from_payload
@@ -807,15 +818,67 @@ class MainWindow(QMainWindow):
                 for o in j.operations:
                     o.feature_ids = [x for x in o.feature_ids if x != ident]
         elif kind == "tool":
+            # R8 (§3 C): an in-use tool offers Replace in N operations /
+            # Leave unassigned / Cancel, applied as one undoable edit
+            from . import tool_search as ts
+            users = ts.ops_using(job, ident)
+            rep = None
+            if users:
+                answer = self.ask_tool_delete(ident)
+                if answer is None:
+                    return
+                rep = answer
+            old_t = job.tool(ident)
+            new_t = job.tool(rep) if rep else None
+
             def fn(j):
-                j.tools = [t for t in j.tools if t.id != ident]
-                for o in j.operations:
-                    if o.tool_id == ident:
-                        o.tool_id = None
+                ts.replace_tool(j, ident, rep or None)
+            label = f"Delete T{old_t.number}" if old_t else "Delete tool"
+            if users:
+                label += (f", T{new_t.number} in {len(users)} operation{'s' if len(users) != 1 else ''}"
+                          if new_t else f", {len(users)} left unassigned")
+            self.doc.edit(label, fn)
+            return
         else:
             def fn(j):
                 j.operations = [o for o in j.operations if o.id != ident]
         self.doc.edit(f"Delete {kind}", fn)
+
+    def ask_tool_delete(self, ident: str):
+        """Replacement tool id, "" to leave the operations unassigned, or None
+        to cancel. ``self.tool_delete_answer`` (tests) answers instead."""
+        from . import tool_search as ts
+        job = self.doc.job
+        users = ts.ops_using(job, ident)
+        old = job.tool(ident)
+        rep = ts.replacement_for(job, ident)
+        hook = getattr(self, "tool_delete_answer", None)
+        if hook is not None:
+            return hook(old, users, rep)
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            return rep.id if rep is not None else ""      # headless: never block on a dialog
+        n = len(users)
+        names = ", ".join(o.name or o.type for o in users)
+        box = QMessageBox(QMessageBox.Question, "Delete tool",
+                          f"T{old.number} is used by {n} operation{'s' if n != 1 else ''}: {names}.", parent=self)
+        others = [t for t in sorted(job.tools, key=lambda t: t.number) if t.id != ident]
+        replace = box.addButton(f"Replace with T{rep.number} in {n} operation{'s' if n != 1 else ''}",
+                                QMessageBox.AcceptRole) if rep is not None else None
+        choose = box.addButton("Replace with…", QMessageBox.ActionRole) if others else None
+        leave = box.addButton("Leave unassigned", QMessageBox.DestructiveRole)
+        box.addButton(QMessageBox.Cancel)
+        box.exec_()
+        b = box.clickedButton()
+        if replace is not None and b is replace:
+            return rep.id
+        if choose is not None and b is choose:
+            from PyQt5.QtWidgets import QInputDialog
+            labels = [f"T{t.number}  {t.description or t.kind}" for t in others]
+            pick, ok = QInputDialog.getItem(self, "Replace tool", f"Use instead of T{old.number}:", labels, 0, False)
+            return others[labels.index(pick)].id if ok else None
+        if b is leave:
+            return ""
+        return None
 
     def _duplicate(self, kind, ident) -> None:
         nid = new_id({"op": "op", "feature": "feat", "tool": "tool"}[kind])
@@ -835,6 +898,63 @@ class MainWindow(QMainWindow):
                 j.tools.append(type(src).from_dict({**src.to_dict(), "id": nid, "number": n}))
         self.doc.edit(f"Duplicate {kind}", fn)
         self.select(kind, nid, from_view=True)
+
+    # ---- R8 (§3 G): finding fix rows ----------------------------------------------
+    def focus_field(self, key: Optional[str]) -> bool:
+        """Put keyboard focus on the inspector field ``key`` (objectName f:key)."""
+        if not key:
+            return False
+        from PyQt5.QtWidgets import QWidget
+        body = self.form.widget()
+        w = body.findChild(QWidget, "f:" + key) if body is not None else None
+        if w is None:
+            return False
+        self.form.ensureWidgetVisible(w)
+        w.setFocus()
+        return True
+
+    def run_fix(self, action: str, payload) -> None:
+        """Run a finding fix. The view is left where it is; after the edit the
+        findings list moves to the next unresolved cause."""
+        job = self.doc.job
+        if action == "edit_op":
+            oid, key = payload
+            self.select("op", oid, from_view=True)
+            self.focus_field(key)
+        elif action == "choose_tool":
+            oid, query = payload
+            self.select("op", oid, from_view=True)
+            from .op_header import open_picker
+            open_picker(self.form, oid, query, accept=getattr(self, "picker_answer", None))
+        elif action == "edit_tool" and job.tool(payload):
+            self.select("tool", payload, from_view=True)
+        elif action == "edit_feature" and job.feature(payload):
+            self.select("feature", payload, from_view=True)
+        elif action == "edit_stock":
+            self.select("job", None, from_view=True)
+            self.focus_field("d_outer")
+        elif action == "compare_tools":
+            self.compare_tools()
+
+    def compare_tools(self) -> list:
+        """Job T numbers against the machine library (advisory, read offline)."""
+        from .finding_fixes import tool_comparison
+        from .tool_editor import machine_library
+        try:
+            src = machine_library(self.settings, self.doc.job.machine or "industry-zx")
+        except Exception:
+            src = None
+        rows = tool_comparison(self.doc.job, src)
+        self.last_tool_comparison = rows
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            return rows
+        head = f"Compared with {src.label}." if src is not None else "No machine library found."
+        lines = [f"T{r.number}: {r.status}" + (" · " + "; ".join(r.differences) if r.differences else "")
+                 + f"\n    job: {r.job}" + (f"\n    library: {r.library}" if r.library else "") for r in rows]
+        QMessageBox.information(self, "Compare T numbers",
+                                head + "\n\n" + ("\n".join(lines) or "No tools in this job.")
+                                + "\n\nAdvisory: generation is not blocked; offsets stay in the controller.")
+        return rows
 
     def _acknowledge(self, key: str) -> None:
         def fn(j):

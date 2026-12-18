@@ -152,6 +152,27 @@ FEATURE_SCHEMAS = {
     "profile": [],   # vertex table, handled by the form itself
 }
 
+# Rev 5 R8 (§3 C): a groove shows the applicable set once. Radial grooves
+# (OD/ID) use Z reference + edge, width and floor/top Ø; face grooves use the
+# face Z, depth and the Ø band. Hidden keys keep their values.
+GROOVE_FACE_KEYS = ("z_face", "depth", "d_inner", "d_outer")
+GROOVE_RADIAL_KEYS = ("z_ref", "ref_edge", "width", "d_floor", "d_top")
+
+
+def feature_schema(kind: str, side: str = "") -> List[F]:
+    """Fields shown for a feature of ``kind`` on ``side``."""
+    fields = FEATURE_SCHEMAS.get(kind, [])
+    if kind != "groove":
+        return fields
+    keep = GROOVE_FACE_KEYS if side == "face" else GROOVE_RADIAL_KEYS
+    out = []
+    for f in fields:
+        if f.key in keep:
+            label = f.label.replace(" (face groove)", "")
+            out.append(F(f.key, label, f.kind, f.widget, choices=f.choices, labels=f.labels, tip=f.tip)
+                       if label != f.label else f)
+    return out
+
 FEATURE_KINDS = ("span", "profile", "face", "groove", "thread", "hole")
 
 # UX11: display names only; the stored kind stays "span" so jobs load.

@@ -117,6 +117,7 @@ class FindingsPanel(QWidget):
 
     focus_finding = pyqtSignal(object)          # Finding
     acknowledge = pyqtSignal(str)               # finding key
+    fix_requested = pyqtSignal(str, object)     # R8: finding_fixes.Fix action, payload
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -135,6 +136,26 @@ class FindingsPanel(QWidget):
         self.detail.setProperty("role", "muted")
         self.detail.hide()
         lay.addWidget(self.detail)
+        # R8 (§3 G): the selected finding's fixes as visible buttons
+        self.fix_row = QWidget()
+        self.fix_row.setObjectName("finding_fix_row")
+        fr = QHBoxLayout(self.fix_row)
+        fr.setContentsMargins(0, 0, 0, 0)
+        self.fix_label = QLabel("Fix:")
+        self.fix_label.setProperty("role", "muted")
+        fr.addWidget(self.fix_label)
+        self.fix_buttons: List[QPushButton] = []
+        for i in range(3):
+            b = QPushButton("")
+            b.setObjectName(f"finding_fix_{i}")
+            b.clicked.connect(lambda _=False, i=i: self._run_fix(i))
+            fr.addWidget(b)
+            self.fix_buttons.append(b)
+        fr.addStretch(1)
+        self.fix_row.hide()
+        lay.addWidget(self.fix_row)
+        self._fixes: List = []
+        self._fixing: Optional[str] = None      # cause being fixed; next unresolved follows
         self.compact = False
         self.hint = QLabel("")
         self.hint.setProperty("role", "hint")
@@ -176,6 +197,15 @@ class FindingsPanel(QWidget):
             it.setText(0, it.data(0, COMPACT))
             it.setForeground(0, QColor(sev_color(f.severity.value)))
         it.setForeground(1, QColor(sev_color(f.severity.value)))
+        if f.key in acked:
+            # R8: an acknowledgment is tied to the finding's inputs; shown apart
+            from . import theme
+            font = it.font(0)
+            font.setItalic(True)
+            for c in range(4):
+                it.setFont(c, font)
+                it.setForeground(c, QColor(theme.current().muted))
+            it.setText(1, f.severity.value + " · acknowledged")
         it.setToolTip(0, f"{f.code}: {f.message}" + ("\nActions: " + ", ".join(f.actions) if f.actions else ""))
         it.setData(0, Qt.UserRole, f)
         return it
@@ -231,6 +261,58 @@ class FindingsPanel(QWidget):
             summary += "   · qualification status in Review"
         self._summary = summary
         self.status.setText(self._summary + self._check_note)
+        self._show_fixes(None)
+        if self._fixing is not None:
+            self.select_next_unresolved(self._fixing)
+            self._fixing = None
+
+    # ---- R8 fix row ---------------------------------------------------------
+    def _items(self):
+        stack = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
+        out = []
+        while stack:
+            it = stack.pop(0)
+            out.append(it)
+            stack = [it.child(c) for c in range(it.childCount())] + stack
+        return out
+
+    def select_next_unresolved(self, fixed_code: Optional[str] = None):
+        """After an edit, move to the next unresolved cause (a different cause
+        than the one just fixed when it is still listed) without moving the
+        view. Returns the finding selected, or None."""
+        if self._last is None:
+            return None
+        job = self._last[1]
+        acked = set(job.acknowledged)
+        cands = [it for it in self._items() if it.data(0, Qt.UserRole) is not None]
+        open_ = [it for it in cands if it.data(0, Qt.UserRole).key not in acked
+                 and it.data(0, Qt.UserRole).severity.value in ("refuse", "acknowledge", "warning")]
+        pick = next((it for it in open_ if it.data(0, Qt.UserRole).code != fixed_code), None) \
+            or (open_[0] if open_ else None)
+        if pick is None:
+            return None
+        self.tree.setCurrentItem(pick)
+        f = pick.data(0, Qt.UserRole)
+        self._describe(f)
+        return f
+
+    def _show_fixes(self, f) -> None:
+        from .finding_fixes import fixes
+        self._fixes = fixes(f, self._last[1]) if (f is not None and self._last is not None) else []
+        for b, x in zip(self.fix_buttons, self._fixes + [None] * 3):
+            b.setVisible(x is not None)
+            if x is not None:
+                b.setText(x.label)
+        self.fix_row.setVisible(bool(self._fixes))
+
+    def _run_fix(self, i: int) -> None:
+        if i >= len(self._fixes):
+            return
+        it = self.tree.currentItem()
+        f = it.data(0, Qt.UserRole) if it is not None else None
+        self._fixing = f.code if f is not None else None
+        x = self._fixes[i]
+        self.fix_requested.emit(x.action, x.payload)
 
     def set_compact(self, on: bool) -> None:
         on = bool(on)
@@ -306,6 +388,11 @@ class FindingsPanel(QWidget):
 
     def _clicked(self, it, _col) -> None:
         f = it.data(0, Qt.UserRole)
+        self._describe(f)
+        if f:
+            self.focus_finding.emit(f)
+
+    def _describe(self, f) -> None:
         self.ack_btn.setEnabled(bool(f) and f.severity.value == "acknowledge")
         if f:
             loc = self._loc(f)
@@ -314,8 +401,7 @@ class FindingsPanel(QWidget):
         else:
             self.detail.setText("")
         self.detail.setVisible(self.compact and bool(self.detail.text()))
-        if f:
-            self.focus_finding.emit(f)
+        self._show_fixes(f or None)
 
     def _ack(self) -> None:
         it = self.tree.currentItem()
