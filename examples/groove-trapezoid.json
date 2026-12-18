@@ -1,0 +1,89 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "Profile groove \u00b7 15\u00b0 trapezoid",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 0,
+  "setup": {
+    "start_pose": null,
+    "held_side": "chuck",
+    "blank": {
+      "d_outer": 44.0,
+      "d_inner": 0.0,
+      "z_front": 0.5,
+      "z_back": -60.0
+    },
+    "park": null,
+    "work_offset": "G54",
+    "stock": []
+  },
+  "features": [
+    {
+      "provenance": null,
+      "name": "Trapezoid 12 mm",
+      "side": "od",
+      "id": "feat_534d6cadde",
+      "kind": "groove",
+      "params": {
+        "z_ref": -10.0,
+        "ref_edge": "front",
+        "width": 12.0,
+        "d_floor": 30.0,
+        "wall_angle": 15.0,
+        "floor_corner": {
+          "type": "fillet",
+          "radius": 1.0
+        }
+      }
+    }
+  ],
+  "tools": [
+    {
+      "profile": null,
+      "source": "project",
+      "insert": "",
+      "description": "3 mm grooving blade",
+      "lateral": true,
+      "min_bore": null,
+      "kind": "groove_od",
+      "orientation": null,
+      "number": 2,
+      "reach": null,
+      "nose_radius": 0.2,
+      "point_angle": null,
+      "id": "tool_02f029fbfb",
+      "width": 3.0,
+      "diameter": null,
+      "hand": "right",
+      "back_angle": null,
+      "front_angle": null
+    }
+  ],
+  "operations": [
+    {
+      "enabled": true,
+      "name": "Profile groove",
+      "tool_id": "tool_02f029fbfb",
+      "feature_ids": [
+        "feat_534d6cadde"
+      ],
+      "params": {
+        "strategy": "plunge",
+        "finish": true,
+        "feed": 0.05,
+        "rpm": 500
+      },
+      "id": "op_84a8135d98",
+      "overrides": {},
+      "type": "groove",
+      "preset": "groove_profile"
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

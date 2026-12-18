@@ -17,7 +17,12 @@
   "ngc.info": 7,
   "ngc.text": 8,
   "ngc.text.gutter": 9,
-  "findings.detail": 10
+  "findings.detail": 10,
+  "findings.fix_buttons0": 11,
+  "findings.fix_buttons1": 12,
+  "findings.fix_buttons2": 13,
+  "findings.fix_label": 14,
+  "findings.fix_row": 15
  },
  "I": {
   "form": 1,
@@ -190,7 +195,15 @@
   "form.field_passes": 168,
   "form.field_rpm": 169,
   "form.field_rpm_2": 170,
-  "form.field_spring": 171
+  "form.field_spring": 171,
+  "form.b_choose": 172,
+  "form.b_edit": 173,
+  "form.box_what_it": 174,
+  "form.box_what_it.b_1_8_2": 175,
+  "form.box_what_it.b_profile_od": 176,
+  "form.box_what_it.b_unnamed": 177,
+  "form.box_what_it.combo_no_compatible_feature": 178,
+  "form.box_what_it.combo_no_compatible_feature.view_unnamed": 179
  },
  "P": {
   "playback": 1,
@@ -289,6 +302,23 @@
   "main.inspector": 24,
   "main.quick_box": 25,
   "main.quick_box.head": 26,
-  "main.units_badge": 27
+  "main.units_badge": 27,
+  "main.help": 28,
+  "main.help.back_btn": 29,
+  "main.help.expand": 30,
+  "main.help.fwd_btn": 31,
+  "main.help.home_btn": 32,
+  "main.help.list": 33,
+  "main.help.pin": 34,
+  "main.help.search": 35,
+  "main.help.search.b_unnamed": 36,
+  "main.help.view": 37,
+  "main.sheet": 38,
+  "main.sheet.open_btn": 39,
+  "main.sheet.print_btn": 40,
+  "main.sheet.save_btn": 41,
+  "main.sheet.state": 42,
+  "main.sheet.view": 43,
+  "main.sheet.where": 44
  }
 }

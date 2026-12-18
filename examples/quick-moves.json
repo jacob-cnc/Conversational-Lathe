@@ -1,0 +1,80 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "Quick Moves \u00b7 feed first",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 0,
+  "setup": {
+    "start_pose": {
+      "z": 5.0,
+      "d": 38.0
+    },
+    "held_side": "chuck",
+    "blank": null,
+    "park": null,
+    "work_offset": "G54",
+    "stock": []
+  },
+  "features": [],
+  "tools": [
+    {
+      "profile": null,
+      "source": "project",
+      "insert": "CNMG",
+      "description": "CNMG rougher",
+      "lateral": false,
+      "min_bore": null,
+      "kind": "turn_od",
+      "orientation": 2,
+      "number": 1,
+      "reach": null,
+      "nose_radius": 0.8,
+      "point_angle": null,
+      "id": "tool_204089f1ae",
+      "width": null,
+      "diameter": null,
+      "hand": "right",
+      "back_angle": null,
+      "front_angle": null
+    }
+  ],
+  "operations": [
+    {
+      "enabled": true,
+      "name": "Quick moves",
+      "tool_id": "tool_204089f1ae",
+      "feature_ids": [],
+      "params": {
+        "rpm": 300,
+        "feed": 0.15,
+        "from": {
+          "z": 5.0,
+          "d": 38.0
+        },
+        "moves": [
+          {
+            "kind": "feed",
+            "z": -10.0,
+            "d": 38.0
+          },
+          {
+            "kind": "rapid",
+            "z": 5.0,
+            "d": 42.0
+          }
+        ]
+      },
+      "id": "op_937a62c710",
+      "overrides": {},
+      "type": "quick_moves",
+      "preset": "quick_moves"
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

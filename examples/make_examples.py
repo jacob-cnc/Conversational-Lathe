@@ -179,11 +179,126 @@ def profile_id():
     return j
 
 
+# ---- rev 5 R8: Help examples (each also appears in Templates) ------------------
+
+def _bar(name: str, d: float = 44.0, length: float = 60.0):
+    j = new_job("mm", name)
+    j.setup.blank = {"d_outer": d, "d_inner": 0.0, "z_front": 0.5, "z_back": -length}
+    return j
+
+
+def groove_od():
+    """8 mm OD groove with a 3 mm lateral blade, staggered plunges."""
+    j = _bar("OD groove · 8 mm wide, staggered")
+    g = Feature(new_id("feat"), "groove", "Groove 8 mm", "od",
+                params={"z_ref": -10.0, "ref_edge": "front", "width": 8.0, "d_floor": 24.0, "d_top": 44.0})
+    j.features.append(g)
+    t = ensure_tool(j, 2, "groove_od", nose_radius=0.2, width=3.0, lateral=True, description="3 mm grooving blade")
+    j.operations.append(Operation(new_id("op"), "groove", "OD groove", tool_id=t.id, feature_ids=[g.id],
+                                  params={"strategy": "staggered", "leave_wall": 0.1, "leave_floor": 0.1,
+                                          "finish": True, "feed": 0.05, "rpm": 500},
+                                  extra={"preset": "groove_od"}))
+    return j
+
+
+def groove_trapezoid():
+    """15° trapezoid profile groove, filleted floor corners, lateral finish."""
+    j = _bar("Profile groove · 15° trapezoid")
+    g = Feature(new_id("feat"), "groove", "Trapezoid 12 mm", "od",
+                params={"z_ref": -10.0, "ref_edge": "front", "width": 12.0, "d_floor": 30.0, "wall_angle": 15.0,
+                        "floor_corner": {"type": "fillet", "radius": 1.0}})
+    j.features.append(g)
+    t = ensure_tool(j, 2, "groove_od", nose_radius=0.2, width=3.0, lateral=True, description="3 mm grooving blade")
+    j.operations.append(Operation(new_id("op"), "groove", "Profile groove", tool_id=t.id, feature_ids=[g.id],
+                                  params={"strategy": "plunge", "finish": True, "feed": 0.05, "rpm": 500},
+                                  extra={"preset": "groove_profile"}))
+    return j
+
+
+def drilling():
+    """Centre drill, then Ø10 peck drill (full retract) and chip-break, from a solid bar."""
+    j = _bar("Drilling · centre, peck and chip-break", 40.0)
+    c = ensure_tool(j, 6, "drill", nose_radius=0.0, description="Ø6 centre drill", diameter=6.0, point_angle=90.0)
+    d = ensure_tool(j, 4, "drill", nose_radius=0.0, description="Ø10 drill", diameter=10.0, point_angle=118.0)
+    j.operations += [
+        Operation(new_id("op"), "drill", "Centre drill", tool_id=c.id,
+                  params={"diameter": 6.0, "z_start": 2.0, "depth": 3.0, "feed": 0.05, "rpm": 1000, "native": False},
+                  extra={"preset": "drill_center"}),
+        Operation(new_id("op"), "drill", "Peck drill Ø10 (full retract)", tool_id=d.id,
+                  params={"diameter": 10.0, "z_start": 2.0, "depth": 30.0, "peck": 6.0, "retract": "full",
+                          "feed": 0.08, "rpm": 600, "native": False}, extra={"preset": "drill_peck"}),
+        Operation(new_id("op"), "drill", "Chip-break deepen to 35", tool_id=d.id, enabled=False,
+                  params={"diameter": 10.0, "z_start": 2.0, "depth": 35.0, "peck": 3.0, "retract": "chip_break",
+                          "feed": 0.08, "rpm": 600, "native": False}, extra={"preset": "drill_chip_break"}),
+    ]
+    return j
+
+
+def part_off():
+    """Part off at the finished face Z-30; a disabled copy leaves a Ø3 web."""
+    j = _bar("Part off · finished face Z-30", 40.0)
+    t = ensure_tool(j, 5, "part", nose_radius=0.1, description="3 mm parting blade", width=3.0)
+    j.operations += [
+        Operation(new_id("op"), "part", "Part off", tool_id=t.id,
+                  params={"z": -30.0, "datum": "finished_face", "d_stop": 0.0, "feed": 0.05, "rpm": 400,
+                          "separation_pause": True}, extra={"preset": "part"}),
+        Operation(new_id("op"), "part", "Part to a Ø3 web", tool_id=t.id, enabled=False,
+                  params={"z": -30.0, "datum": "finished_face", "d_stop": 3.0, "feed": 0.05, "rpm": 400},
+                  extra={"preset": "part"}),
+    ]
+    return j
+
+
+def quick_moves():
+    """Quick Moves from Z+5 Ø38: one feed to Z-10 with T1 (Codex feed-first case)."""
+    j = new_job("mm", "Quick Moves · feed first")
+    j.setup.start_pose = {"z": 5.0, "d": 38.0}
+    t = ensure_tool(j, 1, "turn_od", nose_radius=0.8, orientation=2, insert="CNMG", description="CNMG rougher")
+    j.operations.append(Operation(new_id("op"), "quick_moves", "Quick moves", tool_id=t.id,
+                                  params={"rpm": 300, "feed": 0.15, "from": {"z": 5.0, "d": 38.0},
+                                          "moves": [{"kind": "feed", "z": -10.0, "d": 38.0},
+                                                    {"kind": "rapid", "z": 5.0, "d": 42.0}]},
+                                  extra={"preset": "quick_moves"}))
+    return j
+
+
+def events_custom():
+    """Journal with an inspection stop, a message, a dwell and a short custom block."""
+    j = journal()
+    j.name = "Events · inspection stop and custom G-code"
+    ops = [
+        Operation(new_id("op"), "event", "Inspection stop", params={"event": {"type": "inspection",
+                                                                              "text": "Measure Ø28 before finishing"}},
+                  extra={"preset": "event_inspection"}),
+        Operation(new_id("op"), "event", "Operator message", params={"event": {"type": "message",
+                                                                               "text": "Finishing pass next"}},
+                  extra={"preset": "event_message"}),
+        Operation(new_id("op"), "event", "Dwell", params={"event": {"type": "dwell", "seconds": 1.0}},
+                  extra={"preset": "event_dwell"}),
+        Operation(new_id("op"), "event", "Custom G-code", params={"event": {"type": "custom", "units": "mm",
+                                                                            "text": "G4 P0.5"}},
+                  extra={"preset": "event_custom"}),
+    ]
+    j.operations[1:1] = ops            # between rough and finish
+    return j
+
+
+R8_EXAMPLES = [("groove-od", groove_od), ("groove-trapezoid", groove_trapezoid), ("drilling", drilling),
+               ("part-off", part_off), ("quick-moves", quick_moves), ("events-custom", events_custom)]
+
+
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["--r8"]:                # only the R8 help examples
+        for name, fn in R8_EXAMPLES:
+            io.save(fn(), HERE / f"{name}.json")
+            print("wrote", name)
+        raise SystemExit
     for name, job in [("journal-metric", journal()), ("sleeve-tube", sleeve(False)),
                       ("sleeve-solid", sleeve(True)), ("npt-half-inch", npt_thread()),
                       ("two-start", two_start()), ("face-groove", face_groove()), ("bead-recess", bead_recess()),
                       ("bead-contour", bead_contour()), ("profile-od", profile_od()),
-                      ("profile-od-early-face", profile_od_early_face()), ("profile-id", profile_id())]:
+                      ("profile-od-early-face", profile_od_early_face()), ("profile-id", profile_id())] \
+            + [(n, fn()) for n, fn in R8_EXAMPLES]:
         io.save(job, HERE / f"{name}.json")
         print("wrote", name)

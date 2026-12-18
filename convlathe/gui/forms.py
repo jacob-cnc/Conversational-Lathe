@@ -937,8 +937,12 @@ class ContextForm(QScrollArea):
             self._thread_conflict_bar(lay, fid, panel.advanced, panel.primary)
             schema = [F(k, k) for k in thread_form.KNOWN_KEYS]
         elif schema:
+            from .schema import feature_schema
             pf = ParamForm()
-            pf.build(schema, f.params, self.units)
+            pf.build(feature_schema(f.kind, f.side), f.params, self.units)   # R8: applicable set once
+            if f.kind == "groove" and f.side != "face":
+                from .op_header import BladeRefSketch
+                lay.addWidget(BladeRefSketch(f.params.get("ref_edge") or "front"))
             pf.edited.connect(lambda k, v: self._param_edit(pf, f"Feature {k}", lambda j: _set_param(j.feature(fid).params, k, v)))
             lay.addWidget(pf)
         extra = {k: v for k, v in unknown_keys(schema, f.params).items() if not (f.kind == "profile" and k == "vertices")}
@@ -975,58 +979,35 @@ class ContextForm(QScrollArea):
             profile_form.build(self, lay, op)
             return
         head = ParamForm()
-        tools = [""] + [f"T{t.number} {t.description or t.kind}" for t in job.tools]
-        cur = job.tool(op.tool_id)
-        head.build([F("name", "Name", widget="text"), F("enabled", "Enabled", widget="bool"),
-                    F("tool", "Tool", widget="choice", choices=tuple(tools[1:]))],
-                   {"name": op.name, "enabled": op.enabled,
-                    "tool": f"T{cur.number} {cur.description or cur.kind}" if cur else None}, self.units)
+        head.build([F("name", "Name", widget="text"), F("enabled", "Enabled", widget="bool")],
+                   {"name": op.name, "enabled": op.enabled}, self.units)
 
         def head_edit(key, value):
             def fn(j):
                 o = j.operation(oid)
-                if key == "tool":
-                    o.tool_id = None
-                    if value:
-                        idx = tools.index(value) - 1
-                        o.tool_id = j.tools[idx].id if 0 <= idx < len(j.tools) else None
-                elif key == "enabled":
+                if key == "enabled":
                     o.enabled = bool(value)
                 else:
                     o.name = value or ""
             self._param_edit(head, f"Operation {key}", fn)
         head.edited.connect(head_edit)
         lay.addWidget(head)
-        self._tool_check(lay, job, op)
+        # rev 5 R8 (§3 C): What it cuts · Tool · Strategy
+        from . import op_header
+        op_header.build(self, lay, op)
+        if op.type != "event":
+            self._tool_check(lay, job, op)
         if op.type in ("event", "quick_moves"):
             # rev 5 R4: typed manual forms instead of raw parameters
             from . import manual_forms
             (manual_forms.build_event if op.type == "event" else manual_forms.build_quick_moves)(self, lay, op)
             return
 
-        feats = QGroupBox("Cuts features")
-        fl = QVBoxLayout(feats)
-        lw = QListWidget()
-        lw.setMaximumHeight(110)
-        for f in job.features:
-            it = QListWidgetItem(f"{f.name or feature_label(f.kind, f.side)} ({f.side.upper()})")
-            it.setData(Qt.UserRole, f.id)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked if f.id in op.feature_ids else Qt.Unchecked)
-            lw.addItem(it)
-
-        def feats_changed(_item):
-            ids = [lw.item(i).data(Qt.UserRole) for i in range(lw.count()) if lw.item(i).checkState() == Qt.Checked]
-            self.doc.edit("Operation features", lambda j: setattr(j.operation(oid), "feature_ids", ids))
-        lw.itemChanged.connect(feats_changed)
-        fl.addWidget(lw)
-        lay.addWidget(feats)
-
         f0 = job.feature(op.feature_ids[0]) if op.feature_ids else None
         schema = op_schema(op.type, f0.side if f0 is not None else "", op.params)
         pf = ParamForm()
         pf.build(schema, op.params, self.units)
-        step_note = _step_note(op, cur, self.units)
+        step_note = _step_note(op, job.tool(op.tool_id), self.units)
 
         def param_edit(k, v):
             if k == "side" and op.type in ("rough_turn", "finish", "rough_contour") and v in ("od", "id"):

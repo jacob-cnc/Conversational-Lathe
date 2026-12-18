@@ -94,12 +94,18 @@ class MainWindow(QMainWindow):
         self.view = SectionView()
         self.form = ContextForm(self.doc)
         self.form.plan_source = lambda: self.result.plan if getattr(self, "result", None) else None
+        self.form.select_item = lambda kind, ident: self.select(kind, ident, from_view=True)   # R8 links
+        self.form.settings = self.settings
         self.form.profile_source = self._profile
         self.quick = QuickEntry()
         self.findings = FindingsPanel()
         self.touch = TouchTracker()          # UX21: quiet until edited or generated
         self._known_ids: set = set()
         self.review = ReviewPanel(self.services)
+        from .setup_sheet_panel import SetupSheetPanel
+        self.sheet = SetupSheetPanel()           # R8 (§3 G): setup sheet beside Review
+        self._sheet_src = None                   # (result, job snapshot) the sheet describes
+        self._written_mtime = {}                 # program path -> mtime after our last write
         self.ngc = NgcPanel()
         self._build_layout()
         self._build_actions()
@@ -191,6 +197,12 @@ class MainWindow(QMainWindow):
         self.bottom.addTab(self.findings, "Findings")
         self.bottom.addTab(self.ngc, "NGC")
         self.bottom.addTab(self.review, "Review")     # moves to the step strip (UX19)
+        self.bottom.addTab(self.sheet, "Setup Sheet")
+        from .help_panel import HelpPanel
+        self.help = HelpPanel()                  # R8 (§3 H): permanent Info/Help tab
+        self.bottom.addTab(self.help, "Help")
+        self._help_origin = None                 # (selection, field key) F1 came from
+        self._help_saved_h = None                # drawer height before Expand
         self.drawer = Drawer(self.bottom)
         self.drawer.opened.connect(self._drawer_opened)
         self.drawer.summary_clicked.connect(self._drawer_summary_clicked)
@@ -424,6 +436,10 @@ class MainWindow(QMainWindow):
         self._update_units_badge()
 
         hm = mb.addMenu("&Help")
+        self.help_action = self._act("Help for the focused field\tF1", self.help_for_focus, None, hm)
+        self.help_action.setShortcut(QKeySequence.HelpContents)
+        self.help_action.setShortcutContext(Qt.ApplicationShortcut)
+        self._act("Help contents", lambda: self.show_help(None), None, hm)
         self._act("Services status", self.show_services, None, hm)
         self._rebuild_recent()
 
@@ -445,6 +461,13 @@ class MainWindow(QMainWindow):
         self.quick_box.toggled.connect(self._quick_box_toggled)
         self.findings.focus_finding.connect(self._focus_finding)
         self.findings.acknowledge.connect(self._acknowledge)
+        self.findings.fix_requested.connect(self.run_fix)
+        self.help.open_example.connect(lambda p: self.open_templates(("example", p)))
+        self.help.goto_field.connect(self._help_goto_field)
+        self.help.expand_requested.connect(self._help_expand)
+        app = QApplication.instance()
+        if app is not None:
+            app.focusChanged.connect(self._help_follow_focus)
         self.ngc.line_moves.connect(self._ngc_line)
         self.slider.valueChanged.connect(self._slider)
         self.play_btn.toggled.connect(self._play_toggled)
@@ -632,6 +655,7 @@ class MainWindow(QMainWindow):
             self.touch.edited(*self.sel)
             self.touch.edited_new(self._known_ids, job)
         self._known_ids = ids
+        self.sheet.note_revision(job.revision)
         self.tree.populate(job, keep=self.sel)
         self.form.show_item(*self.sel)
         self.view.job = job
@@ -879,6 +903,14 @@ class MainWindow(QMainWindow):
             self.select("feature", fid, from_view=True)
         elif action == "add_tool":
             tid = new_id("tool")
+            if isinstance(payload, dict) and isinstance(payload.get("number"), int):
+                # R8 (§3 C): "Library T1 is occupied. Add this copy as T6?"
+                from .op_header import ask_number
+                n = ask_number(self, payload, {t.number for t in job.tools})
+                if n is None:
+                    return
+                if n != payload["number"]:
+                    payload = {**payload, "number": n, "library_number": payload["number"]}
 
             def fn(j):
                 from .tool_editor import new_tool_from_payload
@@ -917,15 +949,67 @@ class MainWindow(QMainWindow):
                 for o in j.operations:
                     o.feature_ids = [x for x in o.feature_ids if x != ident]
         elif kind == "tool":
+            # R8 (§3 C): an in-use tool offers Replace in N operations /
+            # Leave unassigned / Cancel, applied as one undoable edit
+            from . import tool_search as ts
+            users = ts.ops_using(job, ident)
+            rep = None
+            if users:
+                answer = self.ask_tool_delete(ident)
+                if answer is None:
+                    return
+                rep = answer
+            old_t = job.tool(ident)
+            new_t = job.tool(rep) if rep else None
+
             def fn(j):
-                j.tools = [t for t in j.tools if t.id != ident]
-                for o in j.operations:
-                    if o.tool_id == ident:
-                        o.tool_id = None
+                ts.replace_tool(j, ident, rep or None)
+            label = f"Delete T{old_t.number}" if old_t else "Delete tool"
+            if users:
+                label += (f", T{new_t.number} in {len(users)} operation{'s' if len(users) != 1 else ''}"
+                          if new_t else f", {len(users)} left unassigned")
+            self.doc.edit(label, fn)
+            return
         else:
             def fn(j):
                 j.operations = [o for o in j.operations if o.id != ident]
         self.doc.edit(f"Delete {kind}", fn)
+
+    def ask_tool_delete(self, ident: str):
+        """Replacement tool id, "" to leave the operations unassigned, or None
+        to cancel. ``self.tool_delete_answer`` (tests) answers instead."""
+        from . import tool_search as ts
+        job = self.doc.job
+        users = ts.ops_using(job, ident)
+        old = job.tool(ident)
+        rep = ts.replacement_for(job, ident)
+        hook = getattr(self, "tool_delete_answer", None)
+        if hook is not None:
+            return hook(old, users, rep)
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            return rep.id if rep is not None else ""      # headless: never block on a dialog
+        n = len(users)
+        names = ", ".join(o.name or o.type for o in users)
+        box = QMessageBox(QMessageBox.Question, "Delete tool",
+                          f"T{old.number} is used by {n} operation{'s' if n != 1 else ''}: {names}.", parent=self)
+        others = [t for t in sorted(job.tools, key=lambda t: t.number) if t.id != ident]
+        replace = box.addButton(f"Replace with T{rep.number} in {n} operation{'s' if n != 1 else ''}",
+                                QMessageBox.AcceptRole) if rep is not None else None
+        choose = box.addButton("Replace with…", QMessageBox.ActionRole) if others else None
+        leave = box.addButton("Leave unassigned", QMessageBox.DestructiveRole)
+        box.addButton(QMessageBox.Cancel)
+        box.exec_()
+        b = box.clickedButton()
+        if replace is not None and b is replace:
+            return rep.id
+        if choose is not None and b is choose:
+            from PyQt5.QtWidgets import QInputDialog
+            labels = [f"T{t.number}  {t.description or t.kind}" for t in others]
+            pick, ok = QInputDialog.getItem(self, "Replace tool", f"Use instead of T{old.number}:", labels, 0, False)
+            return others[labels.index(pick)].id if ok else None
+        if b is leave:
+            return ""
+        return None
 
     def _duplicate(self, kind, ident) -> None:
         nid = new_id({"op": "op", "feature": "feat", "tool": "tool"}[kind])
@@ -945,6 +1029,134 @@ class MainWindow(QMainWindow):
                 j.tools.append(type(src).from_dict({**src.to_dict(), "id": nid, "number": n}))
         self.doc.edit(f"Duplicate {kind}", fn)
         self.select(kind, nid, from_view=True)
+
+    # ---- R8 (§3 G): finding fix rows ----------------------------------------------
+    def focus_field(self, key: Optional[str]) -> bool:
+        """Put keyboard focus on the inspector field ``key`` (objectName f:key)."""
+        if not key:
+            return False
+        from PyQt5.QtWidgets import QWidget
+        body = self.form.widget()
+        w = body.findChild(QWidget, "f:" + key) if body is not None else None
+        if w is None:
+            return False
+        self.form.ensureWidgetVisible(w)
+        w.setFocus()
+        return True
+
+    def run_fix(self, action: str, payload) -> None:
+        """Run a finding fix. The view is left where it is; after the edit the
+        findings list moves to the next unresolved cause."""
+        job = self.doc.job
+        if action == "edit_op":
+            oid, key = payload
+            self.select("op", oid, from_view=True)
+            self.focus_field(key)
+        elif action == "choose_tool":
+            oid, query = payload
+            self.select("op", oid, from_view=True)
+            from .op_header import open_picker
+            open_picker(self.form, oid, query, accept=getattr(self, "picker_answer", None))
+        elif action == "edit_tool" and job.tool(payload):
+            self.select("tool", payload, from_view=True)
+        elif action == "edit_feature" and job.feature(payload):
+            self.select("feature", payload, from_view=True)
+        elif action == "edit_stock":
+            self.select("job", None, from_view=True)
+            self.focus_field("d_outer")
+        elif action == "compare_tools":
+            self.compare_tools()
+
+    # ---- R8 (§3 H): Info/Help ------------------------------------------------------
+    def _help_context(self, w=None):
+        """(topic id, field key, field text) for widget ``w`` (default: the
+        focused one): a findings row by its code, an inspector field by its
+        key and the selected operation, else the selected operation."""
+        from .. import help as catalog
+        from . import quick
+        w = w if w is not None else QApplication.focusWidget()
+        if w is not None and (w is self.findings.tree or self.findings.isAncestorOf(w)):
+            it = self.findings.tree.currentItem()
+            f = it.data(0, Qt.UserRole) if it is not None else None
+            if f is not None:
+                t = catalog.for_code(f.code)
+                return (t.id if t else None), None, ""
+        job = self.doc.job
+        op = job.operation(self.sel[1]) if self.sel[0] == "op" else None
+        preset = (op.extra or {}).get("preset", "") if op is not None else ""
+        name = w.objectName() if w is not None else ""
+        if name.startswith("f:") and self.form.isAncestorOf(w):
+            key = name[2:]
+            t, text = catalog.for_field(key, op.type if op else "", preset)
+            return (t.id if t else None), key, text
+        if op is not None:
+            t = catalog.for_operation(op.type, preset)
+            return (t.id if t else None), None, ""
+        return None, None, ""
+
+    def help_for_focus(self) -> None:
+        """F1: the topic for the focused field or finding, opened in the Help
+        tab without changing the job."""
+        tid, key, text = self._help_context()
+        self._help_origin = (self.sel, key) if key else None
+        self.show_help(tid, key, text)
+
+    def show_help(self, tid=None, key=None, text: str = "") -> None:
+        if not self.drawer.is_open():
+            self.drawer.set_open(True)
+        self.drawer.show_tab(self.help)
+        if tid:
+            self.help.show_topic(tid, key, text)
+        else:
+            self.help.show_contents()
+
+    def _help_follow_focus(self, _old, new) -> None:
+        if new is None or self.bottom.currentWidget() is not self.help or self.help.pin.isChecked():
+            return
+        if not new.objectName().startswith("f:") or not self.form.isAncestorOf(new):
+            return
+        tid, key, text = self._help_context(new)
+        if self.help.follow(tid, key, text):
+            self._help_origin = (self.sel, key)
+
+    def _help_goto_field(self, key: str) -> None:
+        """'Back to the field': reselect the item F1 came from, focus the field."""
+        if self._help_origin is not None and self._help_origin[1] == key and self.sel != self._help_origin[0]:
+            self.select(*self._help_origin[0], from_view=True)
+        self.focus_field(key)
+
+    def _help_expand(self, on: bool) -> None:
+        """Reading view: a tall drawer; the previous size comes back after."""
+        if on:
+            self._help_saved_h = self._drawer_h
+            total = sum(self.vsplit.sizes()) or self.vsplit.height()
+            self._drawer_h = max(self._drawer_h, int(total * 0.75))
+            self.drawer.set_open(True)
+            self.drawer.show_tab(self.help)
+        elif self._help_saved_h is not None:
+            self._drawer_h = self._help_saved_h
+            self._help_saved_h = None
+        self._fit_drawer()
+
+    def compare_tools(self) -> list:
+        """Job T numbers against the machine library (advisory, read offline)."""
+        from .finding_fixes import tool_comparison
+        from .tool_editor import machine_library
+        try:
+            src = machine_library(self.settings, self.doc.job.machine or "industry-zx")
+        except Exception:
+            src = None
+        rows = tool_comparison(self.doc.job, src)
+        self.last_tool_comparison = rows
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            return rows
+        head = f"Compared with {src.label}." if src is not None else "No machine library found."
+        lines = [f"T{r.number}: {r.status}" + (" · " + "; ".join(r.differences) if r.differences else "")
+                 + f"\n    job: {r.job}" + (f"\n    library: {r.library}" if r.library else "") for r in rows]
+        QMessageBox.information(self, "Compare T numbers",
+                                head + "\n\n" + ("\n".join(lines) or "No tools in this job.")
+                                + "\n\nAdvisory: generation is not blocked; offsets stay in the controller.")
+        return rows
 
     def _acknowledge(self, key: str) -> None:
         def fn(j):
@@ -1070,6 +1282,8 @@ class MainWindow(QMainWindow):
         self._update_chrome()
         if want_post:
             self.review.set_result(res, job, self._profile(), self.findings.review_findings)
+            self._sheet_src = (res, copy.deepcopy(job))
+            self._update_sheet()
             if res.post is not None:
                 # R1: a blocked post is shown as a labelled draft, never as the program
                 self.post_rev = job.revision
@@ -1154,6 +1368,11 @@ class MainWindow(QMainWindow):
 
     def _write_program(self, path: Path, res) -> bool:
         from convlathe.output import OutputRefused, WriteFailed, write_ngc
+        q = self.overwrite_question(path)
+        if q:
+            from .op_header import confirm
+            if not confirm(self, "Replace program", q):
+                return False
         try:
             res.decision = write_ngc(res.decision, res.post.text, path, job=self.doc.job,
                                      profile=self._profile())
@@ -1162,7 +1381,48 @@ class MainWindow(QMainWindow):
             self.notify(str(exc), 10000, "error")
             return False
         self.review.set_result(res, self.doc.job, self._profile(), self.findings.review_findings)
+        self._written_mtime[str(path)] = self._mtime(path)
+        if self._sheet_src is not None and self._sheet_src[0] is res:
+            self._update_sheet()
         return True
+
+    @staticmethod
+    def _mtime(path) -> Optional[float]:
+        try:
+            return Path(path).stat().st_mtime
+        except OSError:
+            return None
+
+    def overwrite_question(self, path: Path) -> str:
+        """R8 (§3 G): a question when the destination changed on disk since
+        this window wrote it, or looks like another job's program; '' for
+        routine regeneration (frictionless)."""
+        from convlathe.output import existing_program
+        old = existing_program(path)
+        if old is None:
+            return ""
+        key = str(path)
+        if key in self._written_mtime:
+            if self._written_mtime[key] is not None and old["mtime"] != self._written_mtime[key]:
+                return f"{path.name} was changed outside this program since it was written. Replace it?"
+            return ""
+        mine = self.doc.path is not None and Path(path).stem == self.doc.path.stem
+        if not mine:
+            return f"{path.name} looks like another job's program. Replace it?"
+        return ""
+
+    def _update_sheet(self) -> None:
+        if self._sheet_src is None:
+            self.sheet.set_result(None, None, None)
+            return
+        res, job = self._sheet_src
+        try:
+            from .tool_editor import machine_library
+            src = machine_library(self.settings, job.machine or "industry-zx")
+        except Exception:
+            src = None
+        self.sheet.set_result(res, job, self._profile(), res.findings, src, self.doc.path,
+                              current_revision=self.doc.job.revision)
 
     # ---- playback -------------------------------------------------------------
     def _setup_playback(self, plan) -> None:
@@ -1560,6 +1820,8 @@ class MainWindow(QMainWindow):
         self.result, self.post_rev = None, -1
         self.ngc.set_result(None)
         self.review.set_result(None, None, None)
+        self._sheet_src = None
+        self.sheet.set_result(None, None, None)
         self.view._fitted = False
         self._on_doc_changed()
         self.touch.reset()                   # loading is not an edit
