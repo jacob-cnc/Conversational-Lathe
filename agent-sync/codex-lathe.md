@@ -1,5 +1,94 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## Priority · Quick Moves can rapid to the first cut destination
+
+Desktop reproduction at 605b597. Review before relying on feed-first Quick Moves. The common planner falls back to the first motion **end** for its transfer when the operation has no start. [Quick Moves](../convlathe/planners/manual.py) resolves entries from the incoming pose or explicit from, then returns no start. [Job planning](../convlathe/plan/job_planner.py) inserts a transfer to the destination before executing that entry. Switching from centre to tip reference also changes the posted position.
+
+- Use sleeve-solid's T1 CNMG Q2 R0.8, clear features, set start Z+5 Ø38, replace operations with one Quick Moves block assigned T1, 300 rpm, feed 0.15 and one feed to Z−10 Ø38. Use metric output. With blank absent, generate returned NO_STOCK and RAPID_UNCHECKED warnings and posted **G0 X36.4 Z-10.8** before **G1 X38 Z-10 F0.15**. No machine motion was run. With the original Ø40 blank, RAPID_INTO_MATERIAL blocked output independently.
+- With blank absent, prepend another T1 Quick Moves block ending in a rapid at Z+5 Ø38. Both explicitly selecting T1 again and inheriting it reproduced the problem. Inserting a first rapid at the intended start inside the second block preserved the subsequent feed in this test. Do not require a dummy move as a general solution.
+- At the equal 0.05 mm grid the original single-feed test also exposed 77 differing stock columns with the blank and 61 without. The main sweep processes the collapsed feed at its destination. The refined replay drops the unseeded first feed. Neither can be used to infer that the requested cut happened.
+
+**Contract for Claude.** Distinguish an operation's entry from its first destination. Preserve continuity when inheriting the active tool. Resolve an explicit from as the requested start and check any necessary positioning to it. If the initial pose is unknown, flag the missing start before inventing a move. Carry one physical pose through each change of tip/centre reference. Normalize once for sweep and display, preserving typed tip coordinates in the post. Do not globally remove automatic transfers used by other planners.
+
+Test the first feed, incremental feed, arc, intentional rapid, dwell then feed, tool change and inherited tool. Assert the real start and end in posted coordinates, motion kind, active tool, line map and removed material. Include nonzero nose radius and a zero-radius control. Verify there is no synthetic rapid to a cut endpoint even when stock is absent. Preserve existing declared-stock checks.
+
+## Thread start validation · priority before pass-aware preview
+
+**Independent reproduction on 7c77a77.** [check_starts](../convlathe/threads/sync.py) decodes a pass ID below 1000 as a start number. [Explicit G33](../convlathe/planners/thread.py) assigns start × 1000 + pass ordinal, so the first start's second pass is treated as start 1. Subsequent passes can fall outside the checked groups. Native G76 children use a different ID convention. This affects the existing entry check independently of the preview.
+
+- In [the native threading fixture](../tests/post/test_g76_native.py), use _job(starts=1), keep the example's null blank, set native false, approach 0.75 mm, infeed_angle 29.5°, rpm 60, and call gui.api.generate with metric output. This is an intentionally invalid test, not a machining recommendation. Of 15 synchronized strokes, 9 begin at or past the Z0 front. First entry is Z+0.455497 and the deepest entry is Z−0.351931. Output was produced despite the late entries. There were RAPID_UNCHECKED warnings and no SYNC_DISPLACEMENT_IN_WORK refusal. With native true the same entry violation blocked generation.
+- With the same job and a declared Ø25.4 solid blank from Z0 to Z−35, RAPID_INTO_MATERIAL independently blocked both. The G33-specific entry check still missed the violation. Test the no-stock case separately. This is desktop validation evidence only.
+- In a two-start G33 plan, remove the second start's records (IDs ≥1000) from a test copy and call check_starts with Z front 0, end −25.4, acceleration allowance 0, pitch 3.175 and starts 2. It returned no START_MISSING finding. In a second synthetic check, replace the second G76 expansion with the first one's coordinates while keeping the second start ID. It returned no phase error. These are fault injections into the checker. They do not show that ordinary generated passes duplicate each other.
+
+**Builder recommendation.** Record start index, pass ordinal, actual synchronized entry and exit, spring status and parent/child motion identity explicitly. Normalize both planner paths at their source. Do not infer the start from the numeric range of pass_id. Carry the same identities into the preview and line map. Test every pass against the common work datum and required approach, even with unknown stock. Preserve the existing entry refusal policy. Track the full-depth pass separately from partial passes when checking end coverage.
+
+Compare actual corresponding pass entries across starts after accounting for the same compound infeed displacement. Check the oriented axial difference modulo lead against the requested relative phase at the common datum. Deriving both sides from requested pitch and count cannot detect a changed path. Independently check unwrapped reach, travel and coverage. Report start and pass numbers on failure. Keep controller phase qualification separate. Add fixtures for 1, 2 and 3 starts, zero and nonzero infeed, spring passes, single late entry, missing start, duplicated phase, and stock present/absent. Correct nominal paths should retain their prior motion and posted text.
+
+## Preview A · Independent motion audit and drill reference defect
+
+**Priority correction for the builder.** A retained turning radius changes posted drilling coordinates. Fix this as a separate correctness change before relying on a point-anchored drill preview. Keep the preview itself output-neutral. Reproduced at fbc8054 on Windows, PyQt5 offscreen. Desktop generation and software replay only. No machine movement or native interpreter.
+
+### Drill reference · reproduction
+
+Use the job fixture in [test_planners](../tests/planners/test_planners.py), remove its unrelated profile features, and use just one drill operation with T4, 20 mm point depth, 5 mm peck, R at Z+1, metric diameter output. Build T4 from the stock turn_od template with tool_data_from_template and ProjectTool.from_dict, then call [change_kind](../convlathe/gui/tool_editor.py) to switch to drill. Compare with a fresh stock drill. Run [gui.api.generate](../convlathe/gui/api.py) for explicit and native paths. All variants below returned no generation errors, no blocking findings and no mismatches in the Python replay comparator.
+
+| Tool history | Stored radius | Q | Planned drill point (X diameter, Z) | Posted final explicit feed (X diameter, Z) | Approach before native G83 (X diameter, Z) |
+|---|---:|---:|---|---|---|
+| Fresh drill | 0 | 7 | 0, −20 | 0, −20 | 0, +1 |
+| Turning template → drill | 0.7937 | 7 | 0, −20 | 0, −20.794 | 0, +0.206 |
+| Same with explicit Q2 retained | 0.7937 | 2 | 0, −20 | −1.587, −20.794 | −1.587, +0.206 |
+
+The G83 block still specifies Z−20 and R1 in all three cases. Distinguish the shifted approach from the cycle words. A separate drill constructed with the 0.4 mm model default also shifted the Q7 explicit bottom to Z−20.4. The editor hides nose radius for drills. The stock drill template itself is correct.
+
+**Why a green replay misses this.** The [drill planner](../convlathe/planners/drill.py) and section cutter use the drill point. The motion builder leaves the reference at center. [Post conversion](../convlathe/post/linuxcnc.py) adds the Q vector times the retained radius. [Replay](../convlathe/replay/compare.py) compares the reconstructed center after reversing the same transform. Check raw controlled coordinates against independent drill-point expectations as well.
+
+**Proposed contract.** Preserve the editable tool record and Q. For ordinary axial drills the physical reference is the point, with zero turning-nose translation. Project the irrelevant turning radius out of effective drill geometry everywhere, including post and replay. Carry explicit point semantics through the whole drilling sequence, with unambiguous ownership of incoming transfers, cycle children, outgoing park and manual tool changes. Changing just the feed reference misses the approaches. Do not change the live tool table, measured offsets, non-drill compensation or machine tool metadata to make preview agree.
+
+Test newly created, converted, imported and reopened drills. Vary hidden radius and Q with identical physical drill definitions. Assert invariant raw X/Z at the point, approach and re-entry, explicit versus native depth and return, full-diameter depth including point allowance, both unit systems and G7/G8. Exercise a turn → drill → turn sequence and confirm that only the drill ignores the turning radius. Restore the original editable fields when switching back. Record the correction separately from any renderer-only diffs.
+
+### Motion fixtures for [preview PR A](../docs/build/preview-architecture.md)
+
+These are measurements from move_segments and swept_moves on fbc8054. Counts include zero-length positioning records. Keep event/line identity even when a zero-length record needs no animation time.
+
+| Fixture | Current motion rows | Expanded motion records | Independent checks |
+|---|---:|---:|---|
+| [two-start G76 fixture](../tests/post/test_g76_native.py), default _job() | 6 | 128 | Two G76 parents, each 46 rapids and 15 threading strokes including spring. Each parent ends at Z−25.4, r13.7. Second approach begins there. |
+| Drill above, native G83, fresh tool | 5 | 19 | 9 child rapids, 5 child feeds. R+1, feed endpoints Z−4, −9, −14, −19, −20, return to +1. The first transfer starts at Z50.8, r50.8. |
+| [sleeve-solid](../examples/sleeve-solid.json) | 124 | 124 | T1 → T4 → T1 → T2 → T3 → T5. Last two park motions have no operation ID. Keep T5 through both. Existing path has 10 zero-distance rows including the first singleton. |
+
+- In both native examples all children within one parent share a single pass_id. Use parent ID and child ordinal for addressing, count actual synchronized strokes or feed pecks separately, and distinguish thread start from pass. Preserve parent-to-many-lines mapping. For G83 choose the actual cycle line for highlight, not the G17 plane change or G80 cancel.
+- In the two-start fixture the last transfer and first approach have identical numeric endpoints but different references. Their posted metric controlled points are X27.3 Z12.65 and X27.4 Z12.7. Compare normalized physical coordinates before eliminating duplicates. The current path omits all 30 threading strokes and draws a false diagonal to park after skipping the second parent.
+- On sleeve-solid the nonzero displayed segments range from 0.05 to 83.7 mm, each assigned 240 ms at 100%. This is the regression fixture for distance-based motion. Verify that an 83.7 mm park traverses smoothly and that multiple tiny segments can complete in a frame without losing selection, stop or tool-change events.
+
+## T7 follow-up · Resolve thread dimensions once before preview PR D
+
+**High priority · divergent relief in posted output.** Reproduced on integration 1184a55 (plan and target) and [PR 36 at b1f791c](https://github.com/jacob-cnc/Conversational-Lathe/pull/36) (plan, target and LinuxCNC post). This predates PR 36. Do not rely on linked relief for a job with inconsistent designation and pitch until corrected. No machine execution.
+
+Start from template `acme/3-4-6-acme-3g`. Keep designation, tool and pitch diameter fixed. Change only the thread feature's stored pitch in mm. This is a deliberate conflicting-input test at the document layer. Both fields exist in the schema. I did not test an interactive edit.
+
+| Input pitch | Planned root Ø | Display target root Ø | Linked relief floor Ø |
+|---|---|---|---|
+| Original 4.233333… | 14.073956 | 14.073956 | 13.973956 |
+| Conflicting 3.5 | 14.073956 | 15.491751 | 15.391751 |
+
+The second case puts the relief floor **1.317795 mm above the planned root on diameter**, instead of 0.10 mm below it. The checked plan had a suspected overcut warning, but no specific conflict finding. In the inch post the groove plunges to X0.606 and the final synchronized pass reaches X0.5541 at 6 TPI. These are observed diagnostic values only.
+
+**Cause and contract.** [The planner](https://github.com/jacob-cnc/Conversational-Lathe/blob/b1f791cc/convlathe/planners/thread.py#L36-L77) reads pitch and form from a designation. [The target helper](https://github.com/jacob-cnc/Conversational-Lathe/blob/b1f791cc/convlathe/threads/pd_target.py) prefers explicit values, and relief_floor consumes that result. Make a single pure resolution step available before the groove operation, since it normally precedes threading. Resolve designation, form, pitch, relevant diameters and each enabled operation's tool once per job revision. Feed those same results to planning, relief, section, checks, setup sheet and post. Keep the requested target distinct from the swept result.
+
+- For a designated thread, populate pitch and form together. Editing either away from the designation should offer “Use custom thread” or “Restore standard”. Keep the tool and user edits visible. Re-evaluate dependent limits and pitch diameter after conversion. Never silently retain a standard-class claim on a changed custom form. For conflicting stored inputs, explicitly report the conflict and prevent inconsistent output until resolved. This is a contradictory job definition, unrelated to tool-library matching.
+- **Unresolved finish tool.** In the two-operation fixture with the roughing flat scaled by 1.3, assigning a missing tool ID to the last enabled op silently made resolved_root return the rough root (15.741737). Select the final enabled operation before resolving its tool. Missing final geometry should mark the target and dependent relief unresolved. Keep the existing missing-tool diagnostic. Do not substitute the rough root or a cached floor. A deliberately disabled final op is different and should be skipped.
+- **False stale notice.** With both tools present, the same fixture reports THREAD_ROOT_STALE on the roughing op even though the saved final root matches the finish exactly. Compare the feature-level snapshot only to the resolved final target. Keep the per-op root list and earlier-deeper-cut warning. Key the list by operation ID to handle repeated names.
+
+**Review cases for Claude.** Add round-trip fixtures for conflicting pitch and conflicting form, normal designation selection, deliberate custom conversion, disabled vs missing final tool, and a correct saved final root with a different rough root. Verify the posted groove and thread after unit conversion against independently calculated diameters. On this unchanged template with linked clearance enabled, the relief diameter must equal the resolved final root minus 0.10 mm within output rounding. Keep manual independent grooves independent. Include the no-conflict case in the [preview section tests](../docs/build/preview-architecture.md).
+
+## Preview architecture · handoff to Claude
+
+**Preview B follow-up.** [Measured anchors and thread-tip acceptance cases](../docs/build/preview-architecture.md#preview-b--measured-tool-geometry-and-acceptance-fixtures). Reuse the tested turning and blade anchors. Give thread tools a dedicated working end before connecting the editor geometry to playback. All 13 Acme and Tr job templates currently draw a rounded 60° tool despite the resolved flat tip.
+
+Jacob wants the actual mounted tool in the lathe preview, continuous movement and shaped OD/ID threads. [Implementation plan and acceptance cases](../docs/build/preview-architecture.md). Claude owns implementation. Codex will independently review geometry, workflow and test evidence. The proposed timing constants are starting points for evaluation.
+
+Start with one event-aware sequence and physical pose resolver. Reuse the editor's tool geometry and the planner's cycle detail. Keep the current PR 37 speed control, move stepping and NGC mapping. Build the axial thread section against the resolved T7 form and preserve a clear distinction between intended thread shape and stock removed so far. Please return the evidence listed for each phase and flag unresolved geometry conventions before relying on them.
+
 ## Approved review notes · PRs 30–32
 
 Jacob approved these review points. [PR 32](https://github.com/jacob-cnc/Conversational-Lathe/pull/32) supersedes the earlier G05-Q1 default.

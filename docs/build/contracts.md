@@ -113,8 +113,9 @@ workstream's branch.
   `top_corner` on the usual `z_ref`/`ref_edge`/`width` (top opening) and
   `d_floor`. Op params: `leave` (disk offset, default 0.1 with finish),
   `step`, `strategy`, `peck`, `retract`, `finish`, `finish_feed`,
-  `residual_tol` (0.02), `accept_partial`. Codes: `PROFILE_UNREACHABLE`
-  (refuse), `PROFILE_PARTIAL`, `PROFILE_STEPPED`, `PROFILE_INVALID`.
+  `residual_tol` (0.02), `intent` (partial default | rough | cleanup |
+  rough_finish | complete). Codes: `PROFILE_UNREACHABLE` (refuse, only
+  with `intent: complete`), `PROFILE_PARTIAL`, `PROFILE_STEPPED`, `PROFILE_INVALID`.
   `feature_chain` returns the profile chain for display.
 * `convlathe.controller` (stdlib, no CAM metadata needed):
   `check_readiness(text, table, setup=None, start_line=1, loaded_tool=None)

@@ -9,11 +9,12 @@
    "hand": "right",
    "insert": "CNMG432",
    "nose_radius": 0.7937,
-   "front_angle": 95.0,
-   "back_angle": 175.0,
+   "front_angle": 85.0,
+   "back_angle": 5.0,
    "extra": {
     "style": "MCLNR",
-    "kappa": 95.0
+    "kappa": 95.0,
+    "angle_convention": "axis"
    }
   },
   {
@@ -22,13 +23,14 @@
    "hand": "right",
    "insert": "CCMT21.51",
    "nose_radius": 0.3969,
-   "front_angle": 265.0,
-   "back_angle": 185.0,
+   "front_angle": 275.0,
+   "back_angle": 355.0,
    "reach": 50.0,
    "min_bore": 16.0,
    "extra": {
     "style": "S-SCLCR",
-    "kappa": 95.0
+    "kappa": 95.0,
+    "angle_convention": "axis"
    }
   },
   {
@@ -105,10 +107,11 @@
    "hand": "right",
    "insert": "16ER AG60",
    "nose_radius": 0.05,
-   "front_angle": 60.0,
-   "back_angle": 120.0,
+   "front_angle": 120.0,
+   "back_angle": 60.0,
    "extra": {
-    "style": "ER-60"
+    "style": "ER-60",
+    "angle_convention": "axis"
    }
   },
   {
@@ -117,12 +120,13 @@
    "hand": "right",
    "insert": "16IR AG60",
    "nose_radius": 0.05,
-   "front_angle": 300.0,
-   "back_angle": 240.0,
+   "front_angle": 240.0,
+   "back_angle": 300.0,
    "reach": 30.0,
    "min_bore": 18.0,
    "extra": {
-    "style": "IR-60"
+    "style": "IR-60",
+    "angle_convention": "axis"
    }
   },
   {
@@ -143,12 +147,13 @@
    "hand": "right",
    "insert": "16ER 1.5ISO",
    "nose_radius": 0.05,
-   "front_angle": 60.0,
-   "back_angle": 120.0,
+   "front_angle": 120.0,
+   "back_angle": 60.0,
    "extra": {
     "style": "ER-60-FULL",
     "thread_form": "iso_metric",
-    "pitch": 1.5
+    "pitch": 1.5,
+    "angle_convention": "axis"
    }
   },
   {
@@ -157,12 +162,13 @@
    "hand": "right",
    "insert": "16ER 16UN",
    "nose_radius": 0.05,
-   "front_angle": 60.0,
-   "back_angle": 120.0,
+   "front_angle": 120.0,
+   "back_angle": 60.0,
    "extra": {
     "style": "ER-60-FULL",
     "thread_form": "unified",
-    "pitch": 1.5875
+    "pitch": 1.5875,
+    "angle_convention": "axis"
    }
   },
   {
@@ -171,12 +177,13 @@
    "hand": "right",
    "insert": "16IR 1.5ISO",
    "nose_radius": 0.05,
-   "front_angle": 300.0,
-   "back_angle": 240.0,
+   "front_angle": 240.0,
+   "back_angle": 300.0,
    "extra": {
     "style": "IR-60-FULL",
     "thread_form": "iso_metric",
-    "pitch": 1.5
+    "pitch": 1.5,
+    "angle_convention": "axis"
    },
    "reach": 30.0,
    "min_bore": 18.0
@@ -187,12 +194,13 @@
    "hand": "right",
    "insert": "16ER 10ACME",
    "nose_radius": 0.05,
-   "front_angle": 75.5,
-   "back_angle": 104.5,
+   "front_angle": 104.5,
+   "back_angle": 75.5,
    "extra": {
     "style": "ER-ACME",
     "thread_form": "acme",
-    "pitch": 2.54
+    "pitch": 2.54,
+    "angle_convention": "axis"
    }
   },
   {
@@ -201,12 +209,13 @@
    "hand": "right",
    "insert": "16IR 10ACME",
    "nose_radius": 0.05,
-   "front_angle": 284.5,
-   "back_angle": 255.5,
+   "front_angle": 255.5,
+   "back_angle": 284.5,
    "extra": {
     "style": "IR-ACME",
     "thread_form": "acme",
-    "pitch": 2.54
+    "pitch": 2.54,
+    "angle_convention": "axis"
    },
    "reach": 30.0,
    "min_bore": 18.0
@@ -217,12 +226,13 @@
    "hand": "right",
    "insert": "16ER 2.0TR",
    "nose_radius": 0.05,
-   "front_angle": 75.0,
-   "back_angle": 105.0,
+   "front_angle": 105.0,
+   "back_angle": 75.0,
    "extra": {
     "style": "ER-TR",
     "thread_form": "trapezoidal",
-    "pitch": 2.0
+    "pitch": 2.0,
+    "angle_convention": "axis"
    }
   },
   {
@@ -231,12 +241,13 @@
    "hand": "right",
    "insert": "16IR 2.0TR",
    "nose_radius": 0.05,
-   "front_angle": 285.0,
-   "back_angle": 255.0,
+   "front_angle": 255.0,
+   "back_angle": 285.0,
    "extra": {
     "style": "IR-TR",
     "thread_form": "trapezoidal",
-    "pitch": 2.0
+    "pitch": 2.0,
+    "angle_convention": "axis"
    },
    "reach": 30.0,
    "min_bore": 18.0
@@ -247,13 +258,14 @@
    "hand": "right",
    "insert": "16ER 14NPT",
    "nose_radius": 0.05,
-   "front_angle": 60.0,
-   "back_angle": 120.0,
+   "front_angle": 120.0,
+   "back_angle": 60.0,
    "extra": {
     "style": "ER-NPT",
     "thread_form": "npt",
     "pitch": 1.8142857142857143,
-    "taper_per_dia": 0.0625
+    "taper_per_dia": 0.0625,
+    "angle_convention": "axis"
    }
   },
   {
@@ -262,13 +274,14 @@
    "hand": "right",
    "insert": "16IR 14NPT",
    "nose_radius": 0.05,
-   "front_angle": 300.0,
-   "back_angle": 240.0,
+   "front_angle": 240.0,
+   "back_angle": 300.0,
    "extra": {
     "style": "IR-NPT",
     "thread_form": "npt",
     "pitch": 1.8142857142857143,
-    "taper_per_dia": 0.0625
+    "taper_per_dia": 0.0625,
+    "angle_convention": "axis"
    },
    "reach": 30.0,
    "min_bore": 18.0
@@ -279,12 +292,13 @@
    "hand": "right",
    "insert": "16ER AG55",
    "nose_radius": 0.05,
-   "front_angle": 62.5,
-   "back_angle": 117.5,
+   "front_angle": 117.5,
+   "back_angle": 62.5,
    "extra": {
     "style": "ER-55",
     "thread_form": "whitworth",
-    "geometry_only": true
+    "geometry_only": true,
+    "angle_convention": "axis"
    }
   },
   {

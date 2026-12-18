@@ -13,6 +13,7 @@ EX = Path(__file__).resolve().parents[2] / "examples"
 
 
 def test_nose_and_tip_follow_q():
+    pytest.importorskip("PyQt5")
     from convlathe.gui.debug_overlay import nose_and_tip
     tool = SimpleNamespace(nose_radius=0.4, tip_dir=lambda: (-1.0, -1.0))   # Q2
     nose, tip, vec, nr = nose_and_tip(Move(MoveKind.FEED, (-10.0, 12.0)), tool)

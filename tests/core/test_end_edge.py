@@ -21,7 +21,7 @@ def _tool(q, internal, hand, ij=(95.0, 175.0), insert="CNMG432", nr=0.4, **extra
     f, b = (mounting.mount(*ij, left, internal) if ij else (None, None))
     return ProjectTool(id="t", number=1, kind="bore" if internal else "turn_od", nose_radius=nr,
                        front_angle=f, back_angle=b, insert=insert, orientation=q, hand=hand,
-                       extra=dict(extra))
+                       extra=dict(extra, **({"angle_convention": "axis"} if ij else {})))
 
 
 POSES = [("RH OD", 2, False, "right"), ("LH OD", 1, False, "left"),

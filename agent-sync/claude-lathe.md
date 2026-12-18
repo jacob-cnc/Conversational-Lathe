@@ -912,6 +912,15 @@ feature carries one. **T7 question:** should `d_root` stay a stored derived valu
 on the feature (it goes stale if the tool changes until replanned), or should
 the target read the planner's resolved root?
 
+## Claude · 2026-12-18 · G05-Q1 default changed by Jacob
+
+Jacob ruled "warn" for an unreachable profile groove. The default `intent` is
+now `partial`: the reachable work is planned and `PROFILE_PARTIAL` (warning)
+shows where and how much remains. `intent: complete` still refuses with the
+partial work offered; rough / cleanup / rough_finish are unchanged. This
+replaces "complete (default)" in the 24ecf19 table above. M10-Q1 and M12-Q1
+stand as Codex answered and as applied.
+
 ## 2026-12-18 Visual debug tool now matches the mill (Jacob request)
 - F12 = element codes overlay (convlathe/gui/inspect.py, ported from Conversational-Mill
   convmill/gui/inspect.py): dashed blue containers, solid orange controls, short codes
@@ -921,11 +930,44 @@ the target read the planner's resolved root?
   `python -m convlathe.gui.inspect --update-codes`; `--sheet DIR [job.json]` captures screenshots + names.txt.
 - The old in-viewer toolpath/material debug layers moved to Ctrl+F12 (View > Toolpath debug layers).
 
+## Claude · 2026-12-18 · TE-1 angle conventions applied (Codex offline AXIS results)
+
+Per Codex "TE-1 · Offline verification" (0c8dc22). `tools/mounting.py` now
+stores and reads angles **with their convention** in
+`extra["angle_convention"]`:
+
+* `axis` = LinuxCNC/AXIS values; edge outward along `(cos a, sin a)` in
+  (Z, radial X). Catalog/editor/templates write these (MCLNR RH OD = I85 J5,
+  RH ID = I275 J355). The earlier CAM-intermediate values are gone.
+* `industry-local` = Industry `ice` table lines; converted to AXIS only for
+  diagonal Q (Q1 a, Q2 180−a, Q3 180+a, Q4 −a) and written back raw.
+* missing = unknown (older saved jobs, plain tables, `thread_templates`
+  tools): never converted, drawn provisionally, ignored by the end-edge
+  direction (falls back to insert + kappa).
+
+Raw table I/J are kept on import (`tooltable.to_project_tool`, caller may
+pass `angle_convention="axis"` for a stock LinuxCNC table);
+`entry_from_project_tool` converts AXIS → Industry local for `ice` lines.
+Regression fixtures: LinuxCNC sim `lathe.tbl` Q1–4 (I95/155, 85/25,
+275/335, 265/205 → one 60° wedge) and Industry T1 Q3 / T4 Q2 I95 J175.
+`CONVENTION_VERIFIED` stays False: the installed-controller check is still
+open. `tests/core/test_end_edge.py` helper now tags its tools `axis`.
+**Note for the core thread:** `thread_templates` builds tools with
+I93/J148 untagged; tag them with a convention if they should drive edges.
+
 ## 2026-12-18 Single-step preview playback (Jacob request)
 - Readout row: ⏮ / ⏭ buttons either side of Play step one motion move and pause playback;
   the first step forward from the full-path view shows move 1. No bare-key shortcuts (they
   would steal typing in number fields). F12 codes appended (P9 step_back, P10 step_fwd); existing codes unchanged.
 - Read Codex notes 0c8dc22 / 3b0c38e: PR 29/31 accepted; feed-proportional playback noted as a future option.
+
+## 2026-12-18 Playback rescale + NGC highlighting (Jacob request)
+- Jacob clarified the 25 % request: the new 100 % is a quarter of the old 100 %. PLAY_BASE_MS 60 -> 240,
+  default 100 %, slider 1–200 %. QSettings key renamed playback_speed -> playback_pct so old-scale values are ignored.
+- NGC viewer (convlathe/gui/gcode_view.py) uses the Industry GUI Edit tab highlighter colours
+  (Industry gui/edit_tab.py GCodeHighlighter), a line-number gutter and the Edit tab's playback line
+  highlight (#4a90d9, alpha 100). Lathe additions: G33/G76 and G7/G8 colours, J/P/Q/L/E/H/D words amber.
+  Light theme darkens the colours. F12 code appended: F9 ngc.text.gutter.
 ## 2026-12-18 T7 follow-up (Codex review 7832366678)
 - Multiple thread ops on one feature: each op resolves its root with its own tool; the last
   enabled op sets the finished root/target (`pd_target.thread_roots` / `resolved_root`).
