@@ -277,12 +277,8 @@ class NgcPanel(QWidget):
         lay.setContentsMargins(2, 2, 2, 2)
         self.info = QLabel("No program")
         lay.addWidget(self.info)
-        self.text = QPlainTextEdit()
-        self.text.setReadOnly(True)
-        self.text.setLineWrapMode(QPlainTextEdit.NoWrap)
-        f = QFont("Monospace")
-        f.setStyleHint(QFont.TypeWriter)
-        self.text.setFont(f)
+        from .gcode_view import GCodeView      # Industry Edit-tab colours + line numbers
+        self.text = GCodeView()
         self.text.cursorPositionChanged.connect(self._cursor)
         lay.addWidget(self.text)
         self.line_map: Dict[int, List[str]] = {}
@@ -313,24 +309,10 @@ class NgcPanel(QWidget):
 
     def show_move(self, move_id: Optional[str]) -> None:
         lines = self.move_lines.get(move_id, []) if move_id else []
-        sels = []
-        for ln in lines:
-            block = self.text.document().findBlockByNumber(ln - 1)
-            if not block.isValid():
-                continue
-            sel = QTextEdit.ExtraSelection()
-            from . import theme
-            sel.format.setBackground(QColor(theme.current().accent_soft))
-            sel.format.setProperty(QTextFormat.FullWidthSelection, True)
-            sel.cursor = QTextCursor(block)
-            sels.append(sel)
-        self.text.setExtraSelections(sels)
-        if lines:
-            self._quiet = True
-            block = self.text.document().findBlockByNumber(lines[0] - 1)
-            self.text.setTextCursor(QTextCursor(block))
-            self.text.centerCursor()
-            self._quiet = False
+        self.text.show_lines(lines)
+
+    def restyle(self) -> None:
+        self.text.restyle()
 
     def _cursor(self) -> None:
         if self._quiet:

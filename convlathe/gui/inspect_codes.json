@@ -15,7 +15,8 @@
   "findings.tree": 5,
   "ngc": 6,
   "ngc.info": 7,
-  "ngc.text": 8
+  "ngc.text": 8,
+  "ngc.text.gutter": 9
  },
  "I": {
   "form": 1,

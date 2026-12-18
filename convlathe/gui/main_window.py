@@ -162,7 +162,7 @@ class MainWindow(QMainWindow):
         self.play_label = self.readout_row.play_label
         self.speed_slider = self.readout_row.speed
         try:
-            sp = int(self.settings.value("playback_speed", PLAY_SPEED_DEFAULT))
+            sp = int(self.settings.value("playback_pct", PLAY_SPEED_DEFAULT))
         except (TypeError, ValueError):
             sp = PLAY_SPEED_DEFAULT
         self.speed_slider.setValue(min(max(sp, PLAY_SPEED_MIN), PLAY_SPEED_MAX))
@@ -527,6 +527,7 @@ class MainWindow(QMainWindow):
         if name in self.theme_actions:
             self.theme_actions[name].setChecked(True)
         self.view.apply_theme()
+        self.ngc.restyle()
         self.tree.populate(self.doc.job, keep=self.sel)
 
     def go_step(self, key: str) -> None:
@@ -873,7 +874,7 @@ class MainWindow(QMainWindow):
     def _set_play_speed(self, percent: int) -> None:
         if hasattr(self, "_play_timer"):
             self._play_timer.setInterval(play_interval_ms(percent))
-        self.settings.setValue("playback_speed", int(percent))
+        self.settings.setValue("playback_pct", int(percent))
 
     def _play_step(self) -> None:
         if self.slider.value() >= self.slider.maximum():

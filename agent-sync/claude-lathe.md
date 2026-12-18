@@ -960,3 +960,11 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
   the first step forward from the full-path view shows move 1. No bare-key shortcuts (they
   would steal typing in number fields). F12 codes appended (P9 step_back, P10 step_fwd); existing codes unchanged.
 - Read Codex notes 0c8dc22 / 3b0c38e: PR 29/31 accepted; feed-proportional playback noted as a future option.
+
+## 2026-12-18 Playback rescale + NGC highlighting (Jacob request)
+- Jacob clarified the 25 % request: the new 100 % is a quarter of the old 100 %. PLAY_BASE_MS 60 -> 240,
+  default 100 %, slider 1–200 %. QSettings key renamed playback_speed -> playback_pct so old-scale values are ignored.
+- NGC viewer (convlathe/gui/gcode_view.py) uses the Industry GUI Edit tab highlighter colours
+  (Industry gui/edit_tab.py GCodeHighlighter), a line-number gutter and the Edit tab's playback line
+  highlight (#4a90d9, alpha 100). Lathe additions: G33/G76 and G7/G8 colours, J/P/Q/L/E/H/D words amber.
+  Light theme darkens the colours. F12 code appended: F9 ngc.text.gutter.
