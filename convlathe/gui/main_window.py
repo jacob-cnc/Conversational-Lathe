@@ -554,6 +554,8 @@ class MainWindow(QMainWindow):
         prev = self.post_rev >= 0 and self.post_rev != job.revision
         self.ngc.mark_stale(prev, job.revision)          # R1: "previous revision" at once
         self.review.mark_previous(job.revision)
+        if self.result_rev != job.revision:
+            self.form.set_cycle_results({})       # results of an older revision are not shown
         self._zones_cache.clear()
         self._stage = None
         self._update_chrome()
@@ -910,6 +912,8 @@ class MainWindow(QMainWindow):
     def _show_result(self, res, want_post: bool) -> None:
         job = self.doc.job
         self.result, self.result_rev = res, job.revision
+        self.form.set_cycle_results({o.op_id: o.stats["cycle_result"] for o in getattr(res.plan, "ops", [])
+                                     if "cycle_result" in (getattr(o, "stats", None) or {})})
         self.view.set_data(job, res.plan, None)
         self._show_section_for(self.sel[1] if self.sel[0] == "op" else None)
         self._show_findings(res)

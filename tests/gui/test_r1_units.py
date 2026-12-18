@@ -171,3 +171,17 @@ def test_stage_summary_names_missing_tool():
     assert inherited_tool(j, j.operations[2]).number == 1
     j.operations[1].tool_id = "t1"
     assert stage_summary(j) == "4 operations · ready to generate"
+
+
+def test_cycle_result_shown_beside_selector(window):
+    from PyQt5.QtWidgets import QLabel
+    w = window
+    assert w.open_path("examples/two-start.json")
+    op = next(o for o in w.doc.job.operations if o.type == "thread")
+    w.select("op", op.id)
+    w.generate(want_post=True)
+    lab = w.form.widget().findChild(QLabel, "cycleResult")
+    assert lab is not None and lab.text().startswith("Auto → G33")
+    w.doc.edit("rpm", lambda j: j.operation(op.id).params.__setitem__("rpm", 200))
+    lab = w.form.widget().findChild(QLabel, "cycleResult")
+    assert lab.text().startswith("Result: Generate")      # an older revision's result is not shown

@@ -131,6 +131,18 @@ class ParamForm(QWidget):
         self.edited.emit(key, value)
 
     def _make(self, f: F, v) -> QWidget:
+        if f.widget == "cycle":
+            # R1 tri-state: Auto / Explicit passes / Request native. Shows the
+            # stored request as is; building the form never writes a value.
+            from ..planners._common import cycle_request
+            w = QComboBox()
+            for text, data in (("Auto", "auto"), ("Explicit passes", "explicit"), ("Request native", "native")):
+                w.addItem(text, data)
+            cur = cycle_request(v)
+            w.setCurrentIndex({None: 0, False: 1, True: 2}[cur])
+            stored = {"auto": "auto", "explicit": False, "native": True}
+            w.activated.connect(lambda _i, w=w, f=f: self._emit(f.key, stored[w.currentData()]))
+            return w
         if f.widget == "choice":
             w = QComboBox()
             w.addItem("", None)
@@ -674,6 +686,25 @@ class ContextForm(QScrollArea):
         self.units = units
         self.refresh()
 
+    # ---- cycle result (R1, UX review 5.2 §E) ------------------------------------
+    cycle_results: dict = {}          # op id -> planner stats["cycle_result"], current revision only
+
+    def cycle_result_text(self, op_id) -> str:
+        r = self.cycle_results.get(op_id)
+        if not r:
+            return "Result: Generate to see which cycle is used."
+        return f"{r['request']} → {r['code']} · {r['reason']}"
+
+    def set_cycle_results(self, results: dict) -> None:
+        """Update the shown result in place (the form is not rebuilt)."""
+        self.cycle_results = dict(results or {})
+        oid, lab = getattr(self, "_cycle_label", (None, None))
+        if lab is not None:
+            try:
+                lab.setText(self.cycle_result_text(oid))
+            except RuntimeError:          # the label went with an older form
+                self._cycle_label = (None, None)
+
     # ---- pending local edits (R1, UX review 5.2 §1 item 5) --------------------
     def flush_pending(self) -> None:
         """Commit every debounced field and table now (Generate resolves
@@ -962,6 +993,13 @@ class ContextForm(QScrollArea):
         box = QGroupBox("Parameters")
         bl = QVBoxLayout(box)
         bl.addWidget(pf)
+        if any(f.widget == "cycle" for f in schema):
+            cr = QLabel(self.cycle_result_text(oid))
+            cr.setObjectName("cycleResult")
+            cr.setWordWrap(True)
+            cr.setProperty("role", "muted")
+            bl.addWidget(cr)
+            self._cycle_label = (oid, cr)
         if step_note:
             note = QLabel(step_note)
             note.setObjectName("stepMeaning")

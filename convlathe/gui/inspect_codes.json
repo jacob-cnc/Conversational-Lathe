@@ -105,7 +105,8 @@
  },
  "R": {
   "review": 1,
-  "review.label": 2
+  "review.label": 2,
+  "review.banner": 3
  },
  "S": {
   "steps": 1,
@@ -140,6 +141,7 @@
   "main.recent_menu": 14,
   "main.toast": 15,
   "main.toast.label": 16,
-  "main.vsplit": 17
+  "main.vsplit": 17,
+  "main.units_badge": 18
  }
 }

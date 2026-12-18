@@ -51,6 +51,23 @@ def p(op, key, default=None):
     return default if v is None else v
 
 
+def cycle_request(value):
+    """R1 tri-state cycle selector: None = Auto, True = Request native,
+    False = Explicit passes. Older jobs store "auto" (or nothing) for Auto."""
+    if value is True or value is False:
+        return value
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v in ("native", "true", "yes", "1"):
+            return True
+        if v in ("explicit", "false", "no", "0"):
+            return False
+    return None
+
+
+REQUEST_LABEL = {None: "Auto", True: "Native", False: "Explicit"}
+
+
 def pf(op, key, default: float) -> float:
     try:
         return float(p(op, key, default))

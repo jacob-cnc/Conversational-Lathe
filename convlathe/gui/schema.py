@@ -26,7 +26,7 @@ class F:
     key: str
     label: str
     kind: Optional[Kind] = None          # numeric fields
-    widget: str = "number"               # number | int | choice | bool | text | json
+    widget: str = "number"               # number | int | choice | bool | text | json | cycle
     choices: Tuple[str, ...] = ()
     tip: str = ""
     labels: Dict[str, str] = field(default_factory=dict)   # choice value -> display text
@@ -80,7 +80,9 @@ OP_SCHEMAS = {
               F("depth", "Depth", Kind.AXIAL), F("peck", "Peck (Z)", Kind.AXIAL),
               F("retract", "Retract", widget="choice", choices=("full", "chip_break"),
                 labels={"full": "Full retract (peck)", "chip_break": "Chip break"}),
-              F("native", "Native cycle (G83)", widget="bool"), FEED, RPM],
+              F("native", "Cycle", widget="cycle",
+                tip="Auto picks a native G81/G83/G73 only when it is qualified for this combination; "
+                    "Request native uses an available cycle for inspection"), FEED, RPM],
     "groove": [F("strategy", "Strategy", widget="choice", choices=("plunge", "progressive", "staggered")),
                F("step", "Z step", Kind.AXIAL), F("peck", "X peck (ΔØ)", DD),
                F("leave_wall", "Z allowance walls", Kind.AXIAL), F("leave_floor", "X allowance floor (Ø)", DD),
@@ -92,7 +94,9 @@ OP_SCHEMAS = {
              F("separation_pause", "Pause at separation", widget="bool"), FEED, RPM],
     "thread": [F("passes", "Passes", Kind.COUNT, "int"), F("first_doc", "First depth (ΔØ)", DD),
                F("infeed_angle", "Infeed angle", Kind.ANGLE), F("spring_passes", "Spring passes", Kind.COUNT, "int"),
-               F("native", "Native cycle (G76)", widget="bool"), RPM],
+               F("native", "Cycle", widget="cycle",
+                 tip="Auto picks G76 only when qualified for this combination, otherwise G33 passes; "
+                     "Request native uses an available G76 for inspection"), RPM],
     "form": [F("z", "Z", Kind.AXIAL), F("d_floor", "Floor Ø", Kind.DIAMETER),
              F("d_start", "Start Ø (if unknown)", Kind.DIAMETER), F("peck", "X peck (ΔØ)", DD),
              F("dwell", "Dwell", Kind.TIME), FEED, RPM],
