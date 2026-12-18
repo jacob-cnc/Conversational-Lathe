@@ -105,30 +105,30 @@ def cutter_for(tool) -> Cutter:
     width = getattr(tool, "width", None)
     if kind == "groove_face" and width:
         # Face grooving (TE-2): the blade spans radially and plunges along -Z;
-        # body and holder trail in +Z. Built in the inner corner's frame, then
-        # placed relative to the plan point through tools/face_blade.py, so
-        # inner, outer and center references cut the same groove.
-        from ..tools.face_blade import face_blade
-        fb = face_blade(tool)
-        ni, no = max(fb.nr_in, 1e-3), max(fb.nr_out, 1e-3)
-        sp = max(fb.width - ni - no, 0.0)          # inner to outer nose centre, radially
-        zo = no - ni                                # outer nose centre Z above the inner one
-        zb = -ni                                    # flat cutting face
-        dz, dr = fb.plan_from_inner()
-        sh = lambda pts: [(z - dz, r - dr) for z, r in pts]   # noqa: E731  inner frame -> plan frame
-        comps.append(Component("nose", True, radius=ni, center=(-dz, -dr)))
-        comps.append(Component("nose", True, radius=no, center=(zo - dz, sp - dr)))
-        if sp > 1e-9:
-            comps.append(Component("nose", True, poly=sh(_rect(zb, max(0.0, zo), 0.0, sp))))
-            comps.append(Component("edge", True, poly=sh(_rect(max(0.0, zo), L, 0.0, sp))))
-        comps.append(Component("edge", True, poly=sh(_rect(0.0, L, -ni, 0.0))))
-        comps.append(Component("edge", True, poly=sh(_rect(zo, L, sp, sp + no))))
+        # its position relative to the plan point comes from the one
+        # reference conversion (tools.face_blade), with each front corner's
+        # own radius. The insert body and holder trail in +Z.
+        from ..tools.face_blade import FaceBlade
+        fb = FaceBlade.of(tool)
+        w = float(width)
+        ri, ro = min(max(fb.r_inner, 1e-3), w / 2), min(max(fb.r_outer, 1e-3), w / 2)
+        dz, dr = fb.blade_at((0.0, 0.0))          # blade front / inner edge relative to the plan point
+        rm = max(ri, ro)
+        comps.append(Component("nose", True, radius=ri, center=(dz + ri, dr + ri)))
+        comps.append(Component("nose", True, radius=ro, center=(dz + ro, dr + w - ro)))
+        if w - ri - ro > 1e-9:
+            comps.append(Component("nose", True, poly=_rect(dz, dz + rm, dr + ri, dr + w - ro)))
+        if rm - ri > 1e-9:
+            comps.append(Component("nose", True, poly=_rect(dz + ri, dz + rm, dr, dr + ri)))
+        if rm - ro > 1e-9:
+            comps.append(Component("nose", True, poly=_rect(dz + ro, dz + rm, dr + w - ro, dr + w)))
+        comps.append(Component("edge", True, poly=_rect(dz + rm, dz + L, dr, dr + w)))
         holder = extra.get("holder")
         if holder:
             hz = _holder(holder, 1.0)
             comps.append(Component("holder", False, poly=sh(hz.poly)))
         else:
-            comps.append(Component("holder", False, poly=sh(_rect(L, FAR, -ni, sp + no)), assumed=True))
+            comps.append(Component("holder", False, poly=_rect(dz + L, FAR, dr, dr + w), assumed=True))
         return Cutter(comps, internal=False, holder_modeled=bool(holder), kind=kind)
     if kind in ("groove_od", "groove_id", "part") and width:
         w = max(float(width), 2 * nr)
