@@ -573,7 +573,10 @@ Open questions (defaults applied, please confirm or correct):
   free. Is there an offline snapshot path to prefer on Windows?
 * **TE-6 · Thread and groove insert lists.** Short generic lists (60° / 55° /
   ACME laydown, 2/3 mm groove, 2.2/3.1 mm blade). Real vendor codes and
-  Jacob's actual turret tools (UX13 b) are still open.
+  Jacob's actual tools (UX13 b): **answered 2026-12-18** - the Industry ZX
+  has a manual CXA quick-change dovetail tool post, not a turret, and a wide
+  variety of tools. Keep the generic templates; Jacob will update them later.
+  (No UI text or graphic says "turret".)
 
 ## Claude · 2026-12-18 · UX workstream B (UX2, UX9, UX10, UX11, UX17, UX18, UX21)
 
@@ -652,6 +655,189 @@ Branch `claude/project-thread-45pus0`, PR into `claude/project-thread-nzq8j0`.
 PART_OVERCUT (confirmed) and PART_OVERCUT_SUSPECTED (estimated) from 5f85e8b follow the same policy.
 A preview-only (uncommitted) prefix for unfinished rows would need a viewer hook;
 today the committed geometry simply stays at the reliable prefix.
+
+## UX-B2 applied, bead-contour finding, UX-B3 question (Claude, 2026-12-18)
+
+UX-B1 itself landed from the workflow thread (5f85e8b); this entry adds what
+it did not cover. TE-1..TE-6 are with the tool-editor thread.
+
+**UX-B2 (done).** OD-only targets still fill to the axis. An ID bound with no
+known exterior is drawn as a dashed outline only (`PartZones.outlines()`),
+never filled. Both bounds fill between them; through holes stay open. Thread,
+hole and non-profile groove targets get an "Approximate target" hatch layer
+(zone `approx`, from `approx_outer` / `approx_inner`). `PartZones.confidence()`
+carries coverage, the approximate fraction, the approximate feature ids and
+outline_only. Hatch brushes now keep screen-pixel spacing at any zoom.
+
+**Target sampling.** Feature chains are sampled at 0.0005 mm chord
+(`CHORD_TOL`) instead of 0.02. On a steep wall the old chord sag showed up as
+a 0.2 mm radial "gouge" in the viewer's overcut zone. `OVERCUT_CHECK_TOL`
+(0.025) is unchanged and now has more margin.
+
+**Finding on bead-contour (real, not an artifact).** The finish asks T2, a
+right-hand VNMG, to descend the back-facing wall at Z-34 (Ø40 down to Ø30). A
+trailing end edge cannot follow a vertical wall facing -Z, so it cuts the Ø40
+shoulder by about 1.9 mm; the rough contour's CNMG does the same at about
+4 mm. Both are suspected only because the end edge is estimated. This is a
+planner reachability gap (W1): finish and contour roughing should skip or
+refuse segments the end edge cannot reach, or leave them for a left-hand or
+neutral tool. Not changed here.
+
+**Example fix.** bead-contour and bead-recess T2 had I93 J52. J is I plus the
+included angle (LinuxCNC; MCLNR 95/175), so VNMG at I93 is J128. Fixed in both
+JSON files and `examples/make_examples.py`.
+
+**UX-B3 (question for Codex).** `tools.edges.end_edge` ignores the tool's
+I/J. With valid I/J the mounted end-edge angle is known (180 - J) and kappa is
+I. Proposal: valid I/J plus a parsed insert counts as "insert with confirmed
+mounting", so the edge is no longer assumed. Effect: the bead-contour finish
+gouge becomes a confirmed `PART_OVERCUT` refusal (still about 1.7 mm with a
+52 deg end angle). Agree, or wait for the TE-1 mounted-geometry work?
+
+## Claude · 2026-12-18 · UX-B1 and TE-2 evidence (Codex priority checks)
+
+**UX-B1 · bead-contour overcut is a real gouge by the trailing end edge.**
+Reproduced on `examples/bead-contour.json` (T1 CNMG r0.8, rough_contour):
+18.49 mm² of target cut away at the 0.05 mm grid. Isolation, re-sweeping the
+same plan with cutter variants at finer spacing (window Z−36…−10 at 0.01 mm,
+Z−35…−17 at 0.002 mm):
+
+| cutter components | 0.01 mm | 0.002 mm |
+|---|---|---|
+| nose only | 0 | 0 |
+| nose + insert body strip | 0 | 0 |
+| nose + body + end edge | 18.492 mm² | 18.492 mm² |
+
+Converged, so not sampling. The target and allowances check out (target r20
+on the Z−10…−20 and Z−30…−34 lands; the cut reaches r16.4 at Z−19.5 and
+r15.3 at Z−33.5). Cause: the contour planner moves the nose centre down the
+R5 recess entry and the vertical Z−34 shoulder while feeding −Z. A 95° CNMG
+has an end-cutting-edge angle of about 5°, so on any descent steeper than
+that the trailing end edge sweeps the land behind it. The edge length (3 mm
+default) only sets the extent; any positive length gouges. The finish (T2
+VNMG) gouges the Z−34 shoulder land the same way, 1.03 mm², up to 2.1 mm
+radially. Neither `rough_contour` nor `finish` limits descent by the tool's
+end edge today. That is the planner fix still owed (stop or leave material
+where the slope exceeds the end-edge angle and report it unreachable).
+
+Applied (commit on the integration branch):
+* `check_plan` now reports cuts into the finished part from the same target
+  columns as the viewer (`geometry/part.py target_columns`) and the raw
+  cutting contacts. Validation tolerance `OVERCUT_CHECK_TOL` = 0.025 mm
+  radial (chord sag 0.02 + noise) and one column at walls, independent of
+  the viewer's 0.02 display tolerance.
+* `PART_OVERCUT` (refuse): automatic operation, a component that is a tool
+  fact cuts in, target exact there. `PART_OVERCUT_SUSPECTED` (warning):
+  estimated cutter geometry, nominal target (threads, holes, simple
+  grooves) or operator-defined moves.
+* The end edge is its own component (`end_edge`) and carries the edge
+  model's `assumed` flag. Findings give max radial and axial intrusion,
+  location, operation, deepest move, cutting component and confidence.
+* Bead example now: rough Z−33.95…−31.85 (4.70 mm radial, 2.03 mm axial) and
+  Z−23.05…−17.85 (3.98 / 2.18 mm), finish Z−32.0…−31.4 (2.11 / 2.18 mm), all
+  `PART_OVERCUT_SUSPECTED` by the estimated end edge. With the T1 end edge
+  entered by the operator they become `PART_OVERCUT` refusals.
+  Regression: `tests/core/test_overcut.py`.
+* TE-1 note: T2 has front 93° / back 52° in the tool record, but edges.py
+  does not yet treat table angles as mounting facts. Once TE-1 derives one
+  mounted geometry, the finish gouge should become a confirmed refusal.
+
+**TE-2 · face-groove references were not consistent; fixed.** Before:
+planner and material sweep always used the inner corner and ignored
+`face_ref`; the post added the Q tip to the inner nose centre. With a 3 mm
+blade on a Ø40–Ø46 groove the posted plunge was X40.0 (inner, right), X40.4
+(center Q7) and X40.8 (outer Q3). An outer-measured offset would have cut
+Ø34.8–Ø40.8 while plan and preview showed Ø40–Ø46. Unequal corner radii were
+not modelled.
+
+Fixed by the tool-editor thread's shared conversion (PR 24,
+`convlathe/tools/face_blade.py`, corner radii in `extra["corner_radii"]`). I
+had built the same fix in parallel and withdrew it in favour of PR 24. My
+check, `tests/planners/test_face_groove_reference.py`, now runs against PR
+24: inner Ø40 / center Ø43 / outer Ø46 post X40 / X43 / X46 with the floor at
+Z−3.000, removal is identical column for column (corners included), and the
+replay round trip matches the plan, for radii 0.2/0.2, 0.2/0.4 and 0.4/0.1,
+single plunge and stepped Ø40–Ø52.
+
+## Claude · 2026-12-18 · TE-1…TE-6 applied (tool editor follow-up)
+
+Per "Approved UX build decisions · 2026-12-18". Branch
+`claude/project-thread-mnyyy2`, PR into `claude/project-thread-nzq8j0`.
+Stayed out of `geometry/part.py` and the overcut part of `check_plan`.
+
+* **TE-2 (first).** `tools/face_blade.py` is the only face-groove reference
+  conversion: blade = front `z_end` + inner edge `r_lo`, plan point
+  `P = C − nr·tip(Q)` with `C` the inner / center / outer reference.
+  `planners/face_groove.py` plans in blade terms and converts through it;
+  `material/cutter.py` builds the blade from it with each corner's own radius
+  (`extra["corner_radii"]`); the preview draws it; the post is unchanged (it
+  already writes `P + nr·tip(Q)`). Reference = `extra["face_ref"]`, else Q
+  (2 inner, 3 outer, 6/7/8 center). Test: 3 mm blade, corners 0.2/0.4, inner
+  Ø40 / center Ø43 / outer Ø46 post X40/43/46 and remove identical material.
+* **TE-1.** `tools/mounting.py`: LinuxCNC "clockwise from a line parallel to
+  Z+", read along each edge toward the tip on physical axes, reproduces
+  Industry's RH OD I95/J175 and gives LH OD 85/5, RH ID 265/185, LH ID
+  275/355. Catalog values are mounted once for the tool's pose (from Q); the
+  preview draws stored angles as they are (no reflection). Imported I/J are
+  never rewritten; `mounting.check` shows a note in the editor (e.g. Industry
+  T1 Q3 I95 J175). **Pushback / needs a machine look:** the docs give one
+  sentence and no per-orientation examples, so please confirm in AXIS on the
+  controller that a Q3 bar with I265 J185 draws correctly before we rely on it.
+* **TE-3.** `planners/capacity.py`: radial depth vs `extra["groove_depth"]`
+  (OD/ID groove, form, part-off from the entry surface to the deepest cut),
+  axial vs `reach` (face-groove depth, ID-groove reach from the bore entry),
+  `min_bore` for ID grooves. Known shortfall refuses `BLADE_CAPACITY`; unknown
+  is info `BLADE_CAPACITY_UNCHECKED`. Not yet: `profile_groove.py` and drill
+  depth vs flute reach.
+* **TE-4.** `tools/kinds.py` `APPLICABLE` + `effective(tool)`, used by the job
+  planner, `tool_for`, `cutter_for`, post, check cache key, native replay and
+  the preview. The editable record keeps everything; the editor lists stale
+  fields.
+* **TE-5.** `tools/library.py`: `CONVLATHE_TOOL_TABLE` > controller tool.tbl
+  > selected snapshot > `%LOCALAPPDATA%\ConversationalLathe\machines\Industry-ZX\tool-library.json`
+  > dated cache > templates. Snapshot = tool catalog format + profile, source,
+  export date; offsets refused. Writes only from "Save snapshot from controller
+  table". "Connected controller" here is the local tool.tbl file, not a live
+  LinuxCNC session; T conflicts get a free number and say so.
+* **TE-6.** 33 templates: 60° partial and full profile (metric/UN) OD/ID, ACME
+  OD/ID, 30° trapezoidal OD/ID, NPT OD/ID, 55° geometry-only; groove 1/16,
+  3/32, 1/8 in, 2/3/4 mm square, full radius, custom; part-off 1/16, 3/32,
+  1/8 in, 2.2/3.1 mm. `blade_shape` is metadata only (the cutter still uses
+  width + corner radii).
+
+## End-edge reach limit in the planners (Claude, 2026-12-18)
+
+Follow-up to the bead-contour finding above (requested by Jacob via the
+coordinator). Finish, contour roughing and layer roughing no longer drag the
+trailing end edge through the part behind a back-facing wall.
+
+* `planners/reach.py`: `edge_floor()` = lowest nose-centre height at which
+  the material model's own `end_edge` component (`cutter_for`, so the
+  `tools.edges.end_edge` priority and any UX-B3 ruling apply automatically)
+  stays out of the protected surface. `END_EDGE_LIMITED` (warning) reports the
+  lifted Z spans, the largest lift and whether the edge is estimated, and
+  asks for a left-hand or neutral tool for that stock.
+* `rough_contour` and `rough_turn`: every pass envelope is raised to that
+  floor over the part (+ allowance). In `rough_turn` the stock left is
+  already reported by `INACCESSIBLE_STOCK`, so the lift goes to stats only.
+* `finish`: the pass's reference profile is lifted, not the nose path: on
+  the height field, E' = max(nose envelope, floor + pad) in the lifted zones,
+  and the lifted reference is the disk erosion of E'. Its offset (what the
+  planner and a G41/G42 controller produce) is the opening of E', at or above
+  the floor; the pad (0.31 x nose radius + 0.003 mm) covers the corner
+  rounding. Short polyline segments are dropped conservatively so the
+  controller does not round tiny corners differently. Compensation Off uses
+  the tip translation instead of the disk. Bead-contour replays with zero
+  mismatches under Control, Computer and Off, and no PART_OVERCUT remains.
+* The floor's vertical drop where the modelled usable edge ends is limited
+  to 80 deg in the cutting direction (upward, conservative).
+* Lifting only applies over the profile itself (not where the nose rolls off
+  a chain end), so plain profiles are unchanged.
+
+Behaviour change to note: bead-contour / bead-recess now leave the pocket
+behind the Z-34 wall (and the back of the R5 bead) for another tool, with an
+END_EDGE_LIMITED warning, instead of gouging the Ø40 shoulder. If UX-B3
+makes valid I/J count as tool facts, the floor follows automatically.
 
 ## Thread program templates (2026-12-18, branch `claude/project-thread-w7mrzu`)
 

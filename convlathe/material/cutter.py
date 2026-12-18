@@ -77,6 +77,9 @@ def cutter_for(tool) -> Cutter:
     """Build the envelope for a ProjectTool (or None: a bare default nose)."""
     if tool is None:
         return Cutter([Component("nose", True, radius=DEFAULT_NR)], kind="unknown")
+    if hasattr(tool, "extra") and hasattr(tool, "kind"):
+        from ..tools.kinds import effective
+        tool = effective(tool)            # TE-4: fields of another kind never shape the cutter
     nr = max(float(getattr(tool, "nose_radius", 0.0) or 0.0), 1e-3)
     kind = getattr(tool, "kind", "turn_od") or "turn_od"
     extra = dict(getattr(tool, "extra", {}) or {})
@@ -101,21 +104,30 @@ def cutter_for(tool) -> Cutter:
 
     width = getattr(tool, "width", None)
     if kind == "groove_face" and width:
-        # Face grooving: the blade spans radially (reference = inner corner
-        # nose, blade extends outward by width) and plunges along -Z; the
-        # insert body and holder trail in +Z.
-        w = max(float(width), 2 * nr)
-        span = w - 2 * nr
-        comps.append(Component("nose", True, radius=nr, center=(0.0, 0.0)))
-        if span > 1e-9:
-            comps.append(Component("nose", True, radius=nr, center=(0.0, span)))
-            comps.append(Component("nose", True, poly=_rect(-nr, 0.0, 0.0, span)))
-        comps.append(Component("edge", True, poly=_rect(0.0, L, -nr, span + nr)))
+        # Face grooving (TE-2): the blade spans radially and plunges along -Z;
+        # its position relative to the plan point comes from the one
+        # reference conversion (tools.face_blade), with each front corner's
+        # own radius. The insert body and holder trail in +Z.
+        from ..tools.face_blade import FaceBlade
+        fb = FaceBlade.of(tool)
+        w = float(width)
+        ri, ro = min(max(fb.r_inner, 1e-3), w / 2), min(max(fb.r_outer, 1e-3), w / 2)
+        dz, dr = fb.blade_at((0.0, 0.0))          # blade front / inner edge relative to the plan point
+        rm = max(ri, ro)
+        comps.append(Component("nose", True, radius=ri, center=(dz + ri, dr + ri)))
+        comps.append(Component("nose", True, radius=ro, center=(dz + ro, dr + w - ro)))
+        if w - ri - ro > 1e-9:
+            comps.append(Component("nose", True, poly=_rect(dz, dz + rm, dr + ri, dr + w - ro)))
+        if rm - ri > 1e-9:
+            comps.append(Component("nose", True, poly=_rect(dz + ri, dz + rm, dr, dr + ri)))
+        if rm - ro > 1e-9:
+            comps.append(Component("nose", True, poly=_rect(dz + ro, dz + rm, dr + w - ro, dr + w)))
+        comps.append(Component("edge", True, poly=_rect(dz + rm, dz + L, dr, dr + w)))
         holder = extra.get("holder")
         if holder:
             comps.append(_holder(holder, 1.0))
         else:
-            comps.append(Component("holder", False, poly=_rect(L, FAR, -nr, span + nr), assumed=True))
+            comps.append(Component("holder", False, poly=_rect(dz + L, FAR, dr, dr + w), assumed=True))
         return Cutter(comps, internal=False, holder_modeled=bool(holder), kind=kind)
     if kind in ("groove_od", "groove_id", "part") and width:
         w = max(float(width), 2 * nr)

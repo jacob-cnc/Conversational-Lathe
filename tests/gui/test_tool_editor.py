@@ -38,8 +38,12 @@ def test_q_choices_follow_codex_table():
 
 def test_templates_one_per_kind_without_numbers_or_offsets():
     tpls = inserts.load_templates()
-    kinds = [t["kind"] for t in tpls]
-    assert len(set(kinds)) == len(kinds) == 10
+    kinds = {t["kind"] for t in tpls}
+    assert len(kinds) == 10 and "custom" not in kinds
+    forms = {t.get("extra", {}).get("thread_form") for t in tpls}
+    assert {"iso_metric", "unified", "acme", "trapezoidal", "npt"} <= forms        # TE-6
+    shapes = {t.get("extra", {}).get("blade_shape") for t in tpls}
+    assert {"square", "full_radius", "custom"} <= shapes
     for t in tpls:
         assert "number" not in t and not any("offset" in k or "wear" in k for k in t)
 

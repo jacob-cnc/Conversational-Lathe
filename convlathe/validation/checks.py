@@ -38,6 +38,7 @@ from __future__ import annotations
 import math
 from typing import Dict, List, Optional, Tuple
 
+from ..tools.kinds import effective
 from ..geometry.part import target_columns
 from ..material.cutter import cutter_for
 from ..material.section import CellState, Section, contact_regions
@@ -146,7 +147,7 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
             hit = cache.get(key)
             if hit is not None:
                 sec, pos, tid, seen, adds = hit
-                cur_tool = job.tool(tid) if tid else None
+                cur_tool = effective(job.tool(tid)) if tid else None
                 seen_tools = set(seen)
                 for args, kw in adds:
                     col.add(*args, **kw)
@@ -157,7 +158,7 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
         separated_in_op = False
         op = job.operation(seg_op) if seg_op else None
         if op is not None and op.tool_id:
-            t = job.tool(op.tool_id)
+            t = effective(job.tool(op.tool_id))
             if t is not None:
                 cur_tool = t
         for m in plan.moves[s0:s1]:
@@ -472,7 +473,7 @@ class CheckCache:
     @staticmethod
     def base_key(job, profile, z_face) -> str:
         import json
-        tools = sorted((json.dumps(t.to_dict(), sort_keys=True, default=str) for t in job.tools))
+        tools = sorted((json.dumps(effective(t).to_dict(), sort_keys=True, default=str) for t in job.tools))
         return _digest(getattr(profile, "id", None), x_limits_radius(profile), tuple(profile.z_limits_mm),
                        z_face, tools)
 
@@ -549,7 +550,7 @@ def _chain_r_at(pts, z, side):
 def _residuals(sec: Section, job, op, col: _Collector) -> None:
     from ..geometry.features import feature_chain
     p = op.params or {}
-    tool = job.tool(op.tool_id)
+    tool = effective(job.tool(op.tool_id))
     nr = (tool.nose_radius if tool else 0.0) or 0.0
     if op.type == "face":
         if "z" not in p:

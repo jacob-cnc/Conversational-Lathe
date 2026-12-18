@@ -74,6 +74,7 @@ from ._common import (EPS, NEG, Frame, HeightField, MoveBuilder, clearances, dep
                       finish_result, info, p, pf, profile_u, refuse, simplify, spindle_for,
                       stock_u_fn, tool_for, warn, defaults)
 from .base import Planner, register
+from .reach import edge_floor, lifted_runs
 
 
 @register("rough_turn", "Rough turn")
@@ -213,9 +214,22 @@ class RoughTurn(Planner):
         floor_raw = [prof[i] if (in_region[i] and prof[i] is not None) else NEG for i in range(hf.n)]
         floor = hf.dilate_box(floor_raw, la)
         floor = [(v + lr) if v > NEG / 2 else v for v in floor]
+        part_floor = list(floor)
         floor = _region_floor(hf, fr, floor, mat, in_region, z_front, z_back, ends, limits)
         pad = 0.005      # covers chord and grid discretization of the envelope
         env = [e + pad if e > NEG / 2 else e for e in hf.dilate_disk(floor, nr_eff)]
+        # the trailing end edge must not cut the part (+ leave) behind a
+        # back-facing wall (planners/reach.py). The stock this leaves is
+        # reported by the residual check as INACCESSIBLE_STOCK.
+        ef, _ = edge_floor(hf, part_floor, tool, s=fr.s, h=fr.h)
+        if ef is not None:
+            env0 = env
+            env = [max(e, f + pad) if (e > NEG / 2 and f > NEG / 2) else e for e, f in zip(env, ef)]
+            lifted = lifted_runs(hf, env0, env)
+            if lifted:
+                res.stats["end_edge_limited"] = [
+                    {"z": [round(fr.h * r["w0"], 4), round(fr.h * r["w1"], 4)], "lift": round(r["lift"], 4)}
+                    for r in lifted]
         if fr.s < 0:   # a bore bar cannot cross the axis
             env = [max(e, NEG) for e in env]
 

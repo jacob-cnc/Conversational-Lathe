@@ -54,6 +54,10 @@ class FormPlunge(Planner):
         if r_top is None:
             res.findings.append(refuse(op, "STOCK_UNKNOWN", "Stock over the form is unknown (d_start or stock)."))
             return res
+        from .capacity import check_penetration
+        if not check_penetration(op, tool, res, r_top - r_floor, "radial", "Form plunge",
+                                 location=(float(op.params["z"]), r_floor)):
+            return res
         clr_r, _ = clearances(op, ctx)
         feed = pf(op, "feed", 0.03)
         peck = pf(op, "peck", 0.0)

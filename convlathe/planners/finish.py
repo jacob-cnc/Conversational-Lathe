@@ -32,8 +32,10 @@ from ..geometry.features import feature_chain
 from ..geometry.offset import offset_chain
 from ..plan.moves import Move, MoveKind, OpResult, Purpose
 from ._common import (clearances, defaults, finish_result, info, p, pf, refuse, spindle_for,
-                      tool_for, warn, MoveBuilder, Frame)
+                      tool_for, warn, MoveBuilder, Frame, HeightField, NEG, profile_u, simplify)
 from .base import Planner, register
+from .reach import LIFT_TOL, edge_floor, lifted_runs, limited_finding
+from .reach import end_edge as end_edge_poly
 
 
 @register("finish", "Finish")
@@ -108,9 +110,23 @@ class Finish(Planner):
             extra = allow * (npass - 1 - k) / npass if allow > 0 else 0.0
             offsets.append(leave + extra)
 
-        paths, targets = [], []
+        # the trailing end edge must not cut the part behind a back-facing
+        # wall: each pass's profile is lifted to the end-edge floor less the
+        # nose radius, then offset as usual, so the pass stays a true offset
+        # of a reference profile (controller compensation reproduces it)
+        lifter = _EdgeLifter(chain, tool, side, nr)
+        paths, targets, runs = [], [], []
         for off in offsets:
-            path, problems = self._nose_path(chain, nr, off, air, comp, tool)
+            base = chain
+            if lifter.active:
+                base = offset_chain(chain, _side_sign(chain, air) * off)[0] if off > 0 else chain
+                tz, tr = tool.tip_dir()
+                lifted, rr = lifter.lift(base, (-nr * tz, -nr * tr) if comp == "off" else None)
+                runs += rr
+            if lifter.active and lifted is not base:
+                path, problems = self._nose_path(lifted, nr, 0.0, air, comp, tool)
+            else:
+                path, problems = self._nose_path(chain, nr, off, air, comp, tool)
             for pr in problems:
                 code = "OFFSET_SELF_INTERSECTS" if "self-intersects" in pr else "OFFSET"
                 sev = refuse if code == "OFFSET_SELF_INTERSECTS" else warn
@@ -123,6 +139,11 @@ class Finish(Planner):
             targets.append(off)
         if any(f.severity.value == "refuse" for f in res.findings):
             return res
+        if runs:
+            lim = limited_finding(op, tool, _merge_runs(runs), lifter.assumed, s=1 if side == "od" else -1)
+            if lim is not None:
+                res.findings.append(lim)
+                res.stats["end_edge_limited"] = lim.inputs["runs"]
         if comp == "off":
             # the last pass decides the finished surface
             target = offset_chain(chain, _side_sign(chain, air) * targets[-1])[0] if targets[-1] > 0 else chain
@@ -232,6 +253,199 @@ class Finish(Planner):
                                  if leave > 0 else (chain, []))
             return shifted.translated((-nr * tz, -nr * tr)), problems
         return offset_chain(chain, _side_sign(chain, air) * (nr + leave))
+
+
+class _EdgeLifter:
+    """End-edge floor for one finish operation (planners/reach.py). ``lift``
+    raises a reference profile to (floor - nose radius): the disk offset of
+    the result is then at or above the floor everywhere."""
+
+    def __init__(self, chain, tool, side, nr):
+        self.sg = 1 if side == "od" else -1
+        self.nr = nr
+        self.active, self.assumed = False, False
+        poly, _ = end_edge_poly(tool)
+        if poly is None:
+            return
+        zs = [q[0] for q in chain.polyline(0.05)]
+        reach = max(abs(q[0]) for q in poly) + nr + 0.5
+        hf = HeightField(min(zs) - reach, max(zs) + reach, 0.02)
+        surf = profile_u(hf, Frame(self.sg, 1), [chain.polyline(CHAIN_TOL)])
+        ef, self.assumed = edge_floor(hf, surf, tool, s=self.sg, h=1, widen=False)
+        if ef is None:
+            return
+        # the floor drops vertically where the modelled edge ends; limit its
+        # slope (upward, conservative) in the cutting direction
+        k = hf.dw * math.tan(math.radians(MAX_DROP_DEG))
+        trail = 1 if sum(q[0] for q in poly) > 0 else -1      # end edge trails toward +Z (RH)
+        for i in (range(hf.n - 2, -1, -1) if trail > 0 else range(1, hf.n)):
+            j = i + trail
+            if ef[j] > NEG / 2 and ef[i] > NEG / 2:
+                ef[i] = max(ef[i], ef[j] - k)
+        self.hf, self.ef, self.active = hf, ef, True
+
+    def lift(self, ch, shift=None):
+        """(lifted reference chain or ``ch`` itself, lifted runs).
+
+        On the height field: E = nose envelope of ``ch`` (disk dilation),
+        E' = max(E, end-edge floor + pad) inside the zones where the floor is
+        above E. The lifted reference is the disk erosion of E' there, so its
+        offset (what the planner and the controller produce) is the opening
+        of E': at or above the floor, the pad covering the corner rounding."""
+        sg, nr, hf, ef = self.sg, self.nr, self.hf, self.ef
+        surf = profile_u(hf, Frame(sg, 1), [ch.polyline(CHAIN_TOL)])
+        S = [NEG if v is None else v for v in surf]
+        if shift is not None:
+            # compensation off: the nose centre is the profile translated by
+            # (dz, dr) (imaginary tip on the profile), not its disk offset
+            kz = int(round(shift[0] / hf.dw))
+            du = sg * shift[1]
+            E = [S[i - kz] + du if 0 <= i - kz < hf.n and S[i - kz] > NEG / 2 else NEG
+                 for i in range(hf.n)]
+            S = [E[i] if E[i] > NEG / 2 else NEG for i in range(hf.n)]    # columns the pass runs over
+        else:
+            E = hf.dilate_disk(S, nr) if nr > 0 else S
+        # only over the profile itself: beyond a chain end the nose rolls off
+        # the end corner and leads out; nothing of the pass runs there
+        lifted = [S[i] > NEG / 2 and ef[i] > NEG / 2 and E[i] > NEG / 2 and ef[i] - E[i] > LIFT_TOL
+                  for i in range(hf.n)]
+        if not any(lifted):
+            return ch, []
+        k = int(math.ceil(nr / hf.dw)) + 2
+        zone = [any(lifted[max(0, i - k):min(hf.n, i + k + 1)]) for i in range(hf.n)]
+        pad = CORNER_PAD * nr + LIFT_PAD
+        Ep = [max(E[i], ef[i] + pad) if (zone[i] and ef[i] > NEG / 2) else E[i] for i in range(hf.n)]
+        offs = [(j, math.sqrt(max(0.0, nr * nr - (j * hf.dw) ** 2))) for j in range(-k + 2, k - 1)] \
+            if nr > 0 else [(0, 0.0)]
+        R = [None] * hf.n
+        if shift is not None:
+            for i in range(hf.n):
+                q = i + kz
+                if zone[i] and 0 <= q < hf.n and Ep[q] > NEG / 2:
+                    R[i] = Ep[q] - du
+            offs = []
+        for i in range(hf.n):
+            if not zone[i] or shift is not None:
+                continue
+            best = None
+            for j, h in offs:
+                q = i + j
+                if 0 <= q < hf.n and Ep[q] > NEG / 2:
+                    v = Ep[q] - h
+                    best = v if best is None else min(best, v)
+            R[i] = best
+
+        def r_at(z):
+            x = (z - hf.w0) / hf.dw
+            i0 = max(0, min(hf.n - 2, int(math.floor(x))))
+            a, b = R[i0], R[i0 + 1]
+            if a is None or b is None:
+                return None
+            t = min(max(x - i0, 0.0), 1.0)
+            return a + (b - a) * t
+
+        segs, buf, changed = [], [], False
+
+        def flush():
+            if buf:
+                pts = _drop_short(simplify(buf, 0.002), max(2.0 * nr, 0.03), sg)
+                segs.extend(Line(a, b) for a, b in zip(pts, pts[1:]))
+                buf.clear()
+
+        for seg in ch.segs:
+            sp = _dense(seg, 0.02)
+            new, hit = [], False
+            for z, r in sp:
+                v = r_at(z)
+                if v is not None and v - sg * r > LIFT_TOL:
+                    new.append((z, sg * v))
+                    hit = True
+                else:
+                    new.append((z, r))
+            if not hit:
+                flush()
+                segs.append(seg)
+                continue
+            changed = True
+            for q in new:
+                if not buf or math.hypot(q[0] - buf[-1][0], q[1] - buf[-1][1]) > 1e-6:
+                    buf.append(q)
+        flush()
+        if not changed:
+            return ch, []
+        runs = lifted_runs(hf, E, [max(e, f) if l else e for e, f, l in zip(E, ef, lifted)])
+        return _join(segs), runs
+
+
+SHORT_DIP = 0.01     # mm, see _drop_short (well inside the lift pad)
+CORNER_PAD = 0.31    # x nose radius: the opening rounds convex floor corners (turns up to 80 deg)
+MAX_DROP_DEG = 80.0  # steepest descent of the lifted pass where the edge model ends
+LIFT_PAD = 0.003     # mm, covers linear interpolation of the end-edge floor
+CHAIN_TOL = 0.002    # mm, target sampling for the end-edge floor (walls are widened by a cell)
+
+
+def _join(segs) -> Chain:
+    """Chain of ``segs`` with each segment starting where the last ended."""
+    out = []
+    for sg in segs:
+        if out and math.hypot(sg.start[0] - out[-1].end[0], sg.start[1] - out[-1].end[1]) > 1e-6:
+            out.append(Line(out[-1].end, sg.start))
+        if isinstance(sg, Line) and sg.length < 1e-6:
+            continue
+        out.append(sg)
+    return Chain(out)
+
+
+def _dense(seg, step):
+    """Points along ``seg`` no further apart than ``step`` (chord polylines
+    leave long lines as two points; the floor is checked between them too)."""
+    n = max(1, int(math.ceil(seg.length / step)))
+    return [seg.point_at(k / n) for k in range(n + 1)]
+
+
+def _drop_short(pts, min_len, sg):
+    """Drop vertices next to a segment shorter than ``min_len`` when the
+    chord is no more than SHORT_DIP below them (``sg`` = +1 OD: air is +r).
+    Concave ones never lower the profile (a notch narrower than the nose
+    cannot be followed anyway: its offset would self-intersect); slightly
+    convex ones lower it by at most SHORT_DIP, inside the lift pad. Short
+    segments would otherwise leave tiny compensation arcs that a controller
+    reproduces differently."""
+    pts = list(pts)
+    k = 1
+    while k < len(pts) - 1:
+        p0, q, p1 = pts[k - 1], pts[k], pts[k + 1]
+        short = min(math.hypot(q[0] - p0[0], q[1] - p0[1]), math.hypot(p1[0] - q[0], p1[1] - q[1])) < min_len
+        if short:
+            dz = p1[0] - p0[0]
+            if abs(dz) > 1e-9:
+                chord = p0[1] + (q[0] - p0[0]) / dz * (p1[1] - p0[1])
+                safe = sg * (chord - q[1]) >= -SHORT_DIP
+            else:
+                safe = False
+            if safe:
+                del pts[k]
+                continue
+        k += 1
+    return pts
+
+
+def _merge_runs(runs):
+    """Merge per-segment lifted runs that touch along Z (one per pass is enough
+    for the message: keep the largest lift per Z span)."""
+    out = []
+    for r in sorted(runs, key=lambda r: -max(r["w0"], r["w1"])):
+        lo, hi = min(r["w0"], r["w1"]), max(r["w0"], r["w1"])
+        for o in out:
+            olo, ohi = min(o["w0"], o["w1"]), max(o["w0"], o["w1"])
+            if lo <= ohi + 0.05 and hi >= olo - 0.05:
+                o["w0"], o["w1"] = max(hi, ohi), min(lo, olo)
+                if r["lift"] > o["lift"]:
+                    o["lift"], o["at"] = r["lift"], r["at"]
+                break
+        else:
+            out.append({"w0": hi, "w1": lo, "lift": r["lift"], "at": r["at"]})
+    return out
 
 
 def _side_sign(chain, air) -> float:
