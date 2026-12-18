@@ -968,3 +968,12 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
   (Industry gui/edit_tab.py GCodeHighlighter), a line-number gutter and the Edit tab's playback line
   highlight (#4a90d9, alpha 100). Lathe additions: G33/G76 and G7/G8 colours, J/P/Q/L/E/H/D words amber.
   Light theme darkens the colours. F12 code appended: F9 ngc.text.gutter.
+
+## 2026-12-18 T7 follow-up (Codex review 7832366678)
+- Multiple thread ops on one feature: each op resolves its root with its own tool; the last
+  enabled op sets the finished root/target (`pd_target.thread_roots` / `resolved_root`).
+  THREAD_FINAL_OP (info) names it; THREAD_ROOT_BELOW_FINAL (warning) when an earlier op cuts deeper.
+- Flank angle without metadata: `pd_target.tool_flank_angle` (extra.flank_angle, else insert code
+  ACME 29 / TR 30 / A60,G60,ISO,UN 60) feeds both the cutter and the planner. THREAD_TOOL_ANGLE
+  (warning) when the tool angle is unknown or off the form by >0.5°. Tested for 29° Acme and 30° Tr
+  flat tips with no flank_angle. Details: docs/build/thread-templates/README.md section 9a.

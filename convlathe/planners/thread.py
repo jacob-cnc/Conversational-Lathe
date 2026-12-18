@@ -25,7 +25,7 @@ from typing import List, Optional
 from ..model.document import Operation
 from ..plan.moves import Move, MoveKind, OpResult, Purpose
 from ..threads.g76 import g76_motion
-from ..threads.pd_target import effective_tip, tip_diameter
+from ..threads.pd_target import effective_tip, thread_roots, tip_diameter, tool_flank_angle
 from ..threads import thread_data as td
 from ..threads.sync import check_starts, check_sync, path_k, start_offsets, start_phases
 from ..units import MM_PER_IN
@@ -116,7 +116,7 @@ class ThreadPlanner(Planner):
         prof = ctx.profile
         internal = t["internal"]
         if not internal and feat.params.get("pd_target") is not None:
-            self._root_from_pd(t, feat, ctx.tool, res, op)
+            self._root_from_pd(t, feat, ctx.tool, res, op, ctx.job)
         sgn = 1.0 if internal else -1.0          # direction of cutting into the part, in r
         lead = t["pitch"] * t["starts"]
         rpm = float(p.get("rpm", prof.spindle.get("default_rpm", 300)))
@@ -246,7 +246,7 @@ class ThreadPlanner(Planner):
         return res
 
     @staticmethod
-    def _root_from_pd(t: dict, feat, tool, res: OpResult, op: Operation) -> None:
+    def _root_from_pd(t: dict, feat, tool, res: OpResult, op: Operation, job) -> None:
         """T5: the root comes from ``pd_target`` and the tool tip, not the class
         minor max. Optional ``minor_max`` / ``minor_min`` (mm) on the feature bound it."""
         fp = feat.params
@@ -257,6 +257,32 @@ class ThreadPlanner(Planner):
         t["d_root"], t["depth"] = root, (t["d_major"] - root) / 2.0
         t["source"] = f"{t['source']}, PD target"
         res.stats.update(pd_target=pd, d_root=root, tip_radius=radius, tip_flat=flat)
+        tool_angle = tool_flank_angle(tool) if tool is not None else None
+        form_angle = td.FORMS[t["form"]][0]
+        if tool is not None and (tool_angle is None or abs(tool_angle - form_angle) > 0.5):
+            res.findings.append(Finding(
+                "THREAD_TOOL_ANGLE", Severity.WARNING,
+                (f"T{tool.number} declares a {tool_angle:g}° flank" if tool_angle is not None
+                 else f"T{tool.number} has no flank angle (insert code or flank_angle)")
+                + f"; the thread form is {form_angle:g}°. Depth uses the form angle, the material "
+                + ("simulation the tool's" if tool_angle is not None else "simulation assumes 60°"), op_id=op.id, feature_id=feat.id,
+                inputs={"tool_angle": tool_angle, "form_angle": form_angle}, actions=["set the tool's flank angle"]))
+        roots = thread_roots(job, feat)
+        if len(roots) > 1:
+            final_op, final_root = roots[-1]
+            if final_op.id == op.id:
+                res.findings.append(Finding(
+                    "THREAD_FINAL_OP", Severity.INFO,
+                    f"{len(roots)} thread operations cut this feature; this last one sets the finished "
+                    f"root Ø{final_root:.4f} mm", op_id=op.id, feature_id=feat.id,
+                    inputs={"roots": {o.name or o.id: r for o, r in roots}}))
+            elif root < final_root - 1e-3:
+                res.findings.append(Finding(
+                    "THREAD_ROOT_BELOW_FINAL", Severity.WARNING,
+                    f"this operation cuts to Ø{root:.4f} mm, deeper than the finished root Ø{final_root:.4f} mm "
+                    f"set by {final_op.name or final_op.id}", op_id=op.id, feature_id=feat.id,
+                    inputs={"root": root, "final_root": final_root, "final_op": final_op.id},
+                    actions=["reorder the operations", "change tool"]))
         saved = fp.get("d_root")
         if saved is not None and abs(float(saved) - root) > 1e-3:
             # T7: a saved derived root is kept for offline review only
