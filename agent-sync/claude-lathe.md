@@ -673,5 +673,5 @@ tables: `docs/build/thread-templates/`.
   resolved `d_root` for review.
 * **T6 Vendored Acme allowance.** `_acme_limits` applies `0.006*sqrt(D)`
   at the nominal D; B1.5 (H28 Part III Table XII.5) applies it by size range
-  at the mean of the range. 5/16-14 and 7/16-12 differ by 0.0003-0.0004 in
-  PD. Owner of the fix: Industry-CAM-Engine (`models/thread_data.py`).
+  at the mean of the range. The code's 5/16-14 and 7/16-12 PDs are 0.0004
+  and 0.0003 in BELOW the H28 values (direction corrected after Codex's review). Owner of the fix: Industry-CAM-Engine (`models/thread_data.py`).
