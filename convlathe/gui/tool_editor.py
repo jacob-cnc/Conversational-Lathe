@@ -362,7 +362,10 @@ def build(form, lay: QVBoxLayout, t) -> None:
     # ---- preview ------------------------------------------------------------
     preview.set_tool(t, _profile_x_down(doc.job))
     preview.set_focus_key(getattr(form, "_tool_focus", "") or "")
-    lay.addWidget(preview, 1)
+    if getattr(form, "pin", None) is not None:
+        form.pin.set_widget(preview)       # rev 5 Q1: sketch pinned above the scrolling fields
+    else:
+        lay.addWidget(preview, 1)
     note = QLabel("Direct T number. Measured offsets and wear stay in the controller tool table. "
                   "Dashed parts of the drawing are assumptions.")
     note.setWordWrap(True)

@@ -98,7 +98,31 @@ LIGHT = Theme(
 )
 
 THEMES = {"dark": DARK, "light": LIGHT}
-_current = {"theme": DARK}
+
+
+@dataclass(frozen=True)
+class TypeScale:
+    """Desktop type scale (rev 5 §2 Type): labels, tabular numerals for live
+    values, plot text and titles, in points."""
+    name: str
+    label: float
+    numeral: float
+    plot: float
+    title: float
+
+
+TYPE_SCALES = {"standard": TypeScale("standard", 10.0, 11.0, 9.0, 13.0),
+               "larger": TypeScale("larger", 11.0, 12.0, 10.0, 14.5)}
+_current = {"theme": DARK, "scale": TYPE_SCALES["standard"]}
+
+
+def scale() -> TypeScale:
+    return _current["scale"]
+
+
+def set_scale(name: str) -> TypeScale:
+    _current["scale"] = TYPE_SCALES.get(name, TYPE_SCALES["standard"])
+    return _current["scale"]
 
 
 def current() -> Theme:
@@ -110,10 +134,11 @@ def set_current(name: str) -> Theme:
     return _current["theme"]
 
 
-def stylesheet(t: Theme) -> str:
+def stylesheet(t: Theme, ts: "TypeScale" = None) -> str:
+    ts = ts or scale()
     return f"""
 * {{ outline: 0; }}
-QWidget {{ color: {t.text}; font-size: 9.5pt; }}
+QWidget {{ color: {t.text}; font-size: {ts.label:g}pt; }}
 QMainWindow, QDialog {{ background: {t.window}; }}
 QMenuBar {{ background: {t.window}; border-bottom: 1px solid {t.border}; }}
 QMenuBar::item {{ padding: 4px 10px; background: transparent; }}
@@ -175,24 +200,33 @@ QScrollBar:horizontal {{ background: transparent; height: 10px; }}
 QScrollBar::handle {{ background: {t.border}; border-radius: 4px; min-height: 24px; min-width: 24px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
-QLabel[role="title"] {{ font-size: 13pt; font-weight: 600; }}
+QLabel[role="title"] {{ font-size: {ts.title:g}pt; font-weight: 600; }}
 QLabel[role="muted"] {{ color: {t.muted}; }}
 QLabel[role="hint"] {{ color: {t.muted}; background: {t.raised}; border-radius: 6px; padding: 6px 8px; }}
 QLabel[role="warn"] {{ color: {t.warn}; }}
 QLabel[role="error"] {{ color: {t.error}; }}
 QLabel[role="ok"] {{ color: {t.ok}; }}
-QLabel[role="readout"] {{ font-family: "{MONO_FONTS[0]}", "{MONO_FONTS[1]}", "{MONO_FONTS[3]}", monospace; color: {t.text}; }}
+QLabel[role="readout"] {{ font-family: "{MONO_FONTS[0]}", "{MONO_FONTS[1]}", "{MONO_FONTS[3]}", monospace;
+    font-size: {ts.numeral:g}pt; color: {t.text}; }}
+QPushButton[transport="true"] {{ min-height: 30px; padding: 2px 8px; font-size: {ts.numeral:g}pt; }}
+QToolButton[transport="true"] {{ min-height: 30px; padding: 2px 8px; }}
+QLabel[role="pause"] {{ color: {t.warn}; font-weight: 600; }}
+QWidget#drawer_head {{ background: {t.window}; border-top: 1px solid {t.border}; }}
+QLabel#plot_header {{ color: {t.muted}; background: {t.view_bg}; padding: 3px 10px; }}
 QFrame[role="card"] {{ background: {t.panel}; border: 1px solid {t.border}; border-radius: 10px; }}
 QFrame[role="toast"] {{ background: {t.raised}; border: 1px solid {t.border}; border-radius: 6px; }}
 QWidget#stepbar {{ background: {t.window}; border-bottom: 1px solid {t.border}; }}
 """
 
 
-def apply(app, name: str = "dark") -> Theme:
-    """Apply the theme to a QApplication (Fusion style, palette, style sheet, fonts)."""
+def apply(app, name: str = "dark", type_scale: str = None) -> Theme:
+    """Apply the theme to a QApplication (Fusion style, palette, style sheet,
+    fonts). ``type_scale`` "standard" | "larger" (None keeps the current one)."""
     from PyQt5.QtGui import QColor, QFont, QFontDatabase, QPalette
     from PyQt5.QtWidgets import QStyleFactory
     t = set_current(name)
+    if type_scale is not None:
+        set_scale(type_scale)
     app.setStyle(QStyleFactory.create("Fusion"))
     pal = QPalette()
     roles = {QPalette.Window: t.window, QPalette.WindowText: t.text, QPalette.Base: t.panel,
@@ -210,19 +244,20 @@ def apply(app, name: str = "dark") -> Theme:
     ui = next((f for f in UI_FONTS if f in families), None)
     if ui:
         f = QFont(ui)
-        f.setPointSizeF(9.5)
+        f.setPointSizeF(scale().label)
         app.setFont(f)
     app.setStyleSheet(stylesheet(t))
     return t
 
 
-def mono_font(point_size: float = 9.0):
+def mono_font(point_size: float = None):
+    """Tabular numerals; default size = the type scale's numeral size."""
     from PyQt5.QtGui import QFont, QFontDatabase
     families = set(QFontDatabase().families())
     fam = next((f for f in MONO_FONTS if f in families), "Monospace")
     f = QFont(fam)
     f.setStyleHint(QFont.TypeWriter)
-    f.setPointSizeF(point_size)
+    f.setPointSizeF(point_size or scale().numeral)
     return f
 
 

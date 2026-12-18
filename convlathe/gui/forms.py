@@ -69,6 +69,8 @@ class ParamForm(QWidget):
         super().__init__(parent)
         self.layout_ = QFormLayout(self)
         self.layout_.setLabelAlignment(Qt.AlignRight)
+        # rev 5 §2: a long field takes its label above it in a narrow inspector
+        self.layout_.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.widgets: Dict[str, QWidget] = {}
         self.units = Units.MM
         self._timer = QTimer(self)
@@ -602,6 +604,14 @@ class StockTable(LiveTable):
         return super()._parse()
 
 
+def _fit_narrow(body) -> None:
+    """Rev 5 §2: choice boxes size to a short minimum instead of their longest
+    entry, so a 280-340 px inspector does not scroll sideways."""
+    for cb in body.findChildren(QComboBox):
+        cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        cb.setMinimumContentsLength(8)
+
+
 class ContextForm(QScrollArea):
     """Right-hand panel body: rebuilds for the current selection.
 
@@ -614,7 +624,8 @@ class ContextForm(QScrollArea):
         self.units = Units.MM
         self.sel = ("job", None)
         self.setWidgetResizable(True)
-        self.setMinimumWidth(360)
+        self.setMinimumWidth(280)          # rev 5 §2: narrower minimum (layout.INSPECTOR_MIN)
+        self.pin = None                # workspace.PinnedSketch above the scroll area (rev 5 Q1)
         self._keep_once = False        # UX2: our own live edit, don't rebuild under the cursor
         self._last_merge = None        # (merge token, revision) of the last coalesced edit
 
@@ -661,6 +672,8 @@ class ContextForm(QScrollArea):
         if old is not None:
             old.hide()
             old.deleteLater()     # may be inside one of its own signals
+        if self.pin is not None:
+            self.pin.clear()
         job = self.doc.job
         body = QWidget()
         lay = QVBoxLayout(body)
@@ -674,6 +687,7 @@ class ContextForm(QScrollArea):
         else:
             self._job(lay, job)
         lay.addStretch(1)
+        _fit_narrow(body)
         self.setWidget(body)
         self.verticalScrollBar().setValue(scroll)
         if focus_name:
