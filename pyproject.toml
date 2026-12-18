@@ -34,5 +34,8 @@ version = {attr = "convlathe.__version__"}
 [tool.setuptools.packages.find]
 include = ["convlathe*"]
 
+[tool.setuptools.package-data]
+"convlathe.tools" = ["templates.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

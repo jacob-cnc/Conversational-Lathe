@@ -34,6 +34,7 @@ class JobTree(QTreeWidget):
                                if t in OP_SCHEMAS else 99)
 
     def populate(self, job, keep: Optional[tuple] = None) -> None:
+        self.job = job
         self._suspend = True
         self.clear()
         root_job = QTreeWidgetItem(self, [job.name or "Untitled", f"{job.units.value} · {job.machine}"])
@@ -104,10 +105,8 @@ class JobTree(QTreeWidget):
         for k in FEATURE_KINDS:
             a = add_f.addAction(k)
             a.triggered.connect(lambda _=False, k=k: self.request.emit("add_feature", k))
-        add_t = m.addMenu("Add tool")
-        for k in TOOL_KINDS:
-            a = add_t.addAction(k)
-            a.triggered.connect(lambda _=False, k=k: self.request.emit("add_tool", k))
+        from . import tool_editor
+        tool_editor.add_tool_menu(m.addMenu("Add tool"), self.request.emit, getattr(self, "job", None))
         if kind in ("op", "feature", "tool"):
             m.addSeparator()
             if kind == "op":

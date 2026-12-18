@@ -138,6 +138,67 @@ TOOL_SCHEMA = [
     F("lateral", "Lateral cutting", widget="bool"),
 ]
 
+# ---- Tool editor (UX12): fields per kind ----------------------------------
+TOOL_KIND_LABELS = {"turn_od": "OD turning", "bore": "Boring bar", "groove_od": "OD groove",
+                    "groove_id": "ID groove", "groove_face": "Face groove", "part": "Part-off blade",
+                    "drill": "Drill", "thread_od": "OD thread", "thread_id": "ID thread",
+                    "form": "Form tool", "custom": "Custom"}
+
+# Every tool field once; the editor picks per kind. Keys in TOOL_EXTRA_KEYS
+# are stored in ``ProjectTool.extra`` (ProjectTool fields stay unchanged).
+TOOL_FIELD = {f.key: f for f in TOOL_SCHEMA}
+TOOL_FIELD.update({
+    "nose_radius": F("nose_radius", "Nose radius", Kind.RADIUS, tip="Insert corner radius (a real radius)"),
+    "width": F("width", "Blade width", Kind.LENGTH, tip="Cutting width along Z (face groove: along X)"),
+    "reach": F("reach", "Reach", Kind.AXIAL,
+               tip="How far the tool can go in along Z before the holder or bar touches"),
+    "min_bore": F("min_bore", "Min bore Ø", Kind.DIAMETER, tip="Smallest bore the bar and insert fit into"),
+    "kappa": F("kappa", "Entering angle κ", Kind.ANGLE,
+               tip="Holder lead (entering) angle; front angle follows it"),
+    "usable_edge": F("usable_edge", "Usable end edge", Kind.LENGTH,
+                     tip="Operator-confirmed end edge for radial steps (blank = estimated)"),
+    "mount_confirmed": F("mount_confirmed", "Mounting confirmed", widget="bool",
+                         tip="Holder angle checked on the machine; lets the insert size set the usable edge"),
+    "groove_depth": F("groove_depth", "Max cut depth", Kind.LENGTH,
+                      tip="Deepest radial plunge the blade allows (part-off: largest radius it reaches)"),
+    "ref_corner": F("ref_corner", "Touched-off corner", widget="choice", choices=("back", "front", "center"),
+                    tip="Blade edge the offset is measured on: back (-Z), front (+Z) or center"),
+    "face_ref": F("face_ref", "Touched-off corner", widget="choice", choices=("inner", "outer"),
+                  tip="Face-groove blade corner the offset is measured on"),
+    "face_d_min": F("face_d_min", "Face groove min Ø", Kind.DIAMETER),
+    "face_d_max": F("face_d_max", "Face groove max Ø", Kind.DIAMETER),
+    "end_angle": F("end_angle", "End-edge angle", Kind.ANGLE),
+})
+TOOL_EXTRA_KEYS = ("kappa", "usable_edge", "mount_confirmed", "groove_depth", "ref_corner",
+                   "face_ref", "face_d_min", "face_d_max", "end_angle", "style")
+
+# kind -> (basic keys, advanced keys). Style, insert and Q have their own
+# widgets in the editor; hidden fields keep their stored values (UX12).
+_TURN_ADV = ("front_angle", "back_angle", "kappa", "usable_edge", "end_angle", "mount_confirmed")
+TOOL_FIELDS = {
+    "turn_od": (("nose_radius",), _TURN_ADV),
+    "bore": (("nose_radius", "reach", "min_bore"), _TURN_ADV),
+    "groove_od": (("width", "groove_depth", "ref_corner"), ("nose_radius", "lateral")),
+    "groove_id": (("width", "groove_depth", "reach", "min_bore", "ref_corner"), ("nose_radius", "lateral")),
+    "groove_face": (("width", "reach", "face_ref", "face_d_min", "face_d_max"), ("nose_radius", "lateral")),
+    "part": (("width", "groove_depth", "ref_corner"), ("nose_radius",)),
+    "drill": (("diameter", "point_angle", "reach"), ()),
+    "thread_od": (("nose_radius",), ("front_angle", "back_angle")),
+    "thread_id": (("nose_radius", "reach", "min_bore"), ("front_angle", "back_angle")),
+    "form": (("width", "nose_radius", "groove_depth"), ("front_angle", "back_angle", "lateral")),
+    "custom": (("nose_radius", "front_angle", "back_angle", "width", "reach"),
+               ("diameter", "point_angle", "min_bore", "lateral")),
+}
+# kinds where Hand is meaningful (blades and drills follow Q / ref corner)
+TOOL_HANDED = ("turn_od", "bore", "thread_od", "thread_id", "form", "custom")
+
+
+def tool_fields(kind: str):
+    """(basic F list, advanced F list) for a tool kind."""
+    basic, adv = TOOL_FIELDS.get(kind, TOOL_FIELDS["custom"])
+    return [TOOL_FIELD[k] for k in basic], [TOOL_FIELD[k] for k in adv]
+
+
 BLANK_SCHEMA = [F("d_outer", "Blank Ø", Kind.DIAMETER), F("d_inner", "Blank bore Ø", Kind.DIAMETER),
                 F("z_front", "Blank Z front", Kind.AXIAL), F("z_back", "Blank Z back", Kind.AXIAL)]
 

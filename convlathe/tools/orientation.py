@@ -14,7 +14,7 @@ Q0 and Q9 have no tip shift. Another target translates at its adapter.
 
 from __future__ import annotations
 
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 Q_TIP = {
     0: (0.0, 0.0),
@@ -48,7 +48,8 @@ def suggest_q(kind: str, hand: Optional[str] = None, blade_ref: Optional[str] = 
         ext, inn = _BLADE_Q.get(blade_ref or "back", _BLADE_Q["back"])
         return inn if internal else ext
     if kind == "groove_face":
-        return 2
+        # touched-off corner of a face-grooving blade: inner (-X, default) or outer (+X)
+        return 3 if blade_ref == "outer" else 2
     if kind == "drill":
         return 7
     if kind in ("custom",):
@@ -65,3 +66,53 @@ def blade_ref_from_q(q: int) -> Optional[str]:
         if int(q) in qs:
             return ref
     return None
+
+
+# Words for each Q: where the controlled (imaginary tip) point sits relative
+# to the nose centre, physical axes (+X = larger radius). The screen view may
+# draw +X down; that never changes these signs (UX14).
+Q_LABEL = {
+    0: "no tip shift (nose centre)",
+    1: "tip at +Z, −X of nose centre",
+    2: "tip at −Z, −X of nose centre",
+    3: "tip at −Z, +X of nose centre",
+    4: "tip at +Z, +X of nose centre",
+    5: "tip at +Z of nose centre",
+    6: "tip at −X of nose centre",
+    7: "tip at −Z of nose centre",
+    8: "tip at +X of nose centre",
+    9: "no tip shift (nose centre)",
+}
+
+
+def q_label(q: int) -> str:
+    return f"Q{int(q)} · {Q_LABEL.get(int(q), '')}"
+
+
+def q_choices(kind: str, hand: Optional[str] = None,
+              blade_ref: Optional[str] = None) -> Tuple[int, List[int], List[int]]:
+    """(suggested, common, advanced) Q values for a tool (Codex UX14).
+
+    Common choices come first in the picker; advanced holds every other
+    supported orientation. RH/LH OD suggest Q2/Q1, boring Q3/Q4; blade
+    references back/front/center suggest Q2/Q1/Q6 externally and Q3/Q4/Q8
+    internally; drills Q7; face grooving by touched-off corner (inner Q2,
+    outer Q3). The suggestion is always first in ``common``.
+    """
+    sug = suggest_q(kind, hand, blade_ref)
+    internal = kind in INTERNAL_KINDS
+    if kind in BLADE_KINDS:
+        common = [b[1] if internal else b[0] for b in _BLADE_Q.values()]
+    elif kind == "groove_face":
+        common = [2, 3]
+    elif kind == "drill":
+        common = [7]
+    elif kind == "custom":
+        common = [9, 0]
+    elif kind in ("thread_od", "thread_id"):
+        common = [3, 4, 8] if internal else [2, 1, 6]
+    else:
+        common = [3, 4] if internal else [2, 1]
+    common = [sug] + [q for q in common if q != sug]
+    advanced = [q for q in range(10) if q not in common]
+    return sug, common, advanced

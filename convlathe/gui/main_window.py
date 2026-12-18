@@ -356,10 +356,9 @@ class MainWindow(QMainWindow):
             tid = new_id("tool")
 
             def fn(j):
-                used = {t.number for t in j.tools}
-                n = next(i for i in range(1, 1000) if i not in used)
-                j.tools.append(ProjectTool(id=tid, number=n, kind=payload, description=payload))
-            self.doc.edit(f"Add tool {payload}", fn)
+                from .tool_editor import new_tool_from_payload
+                j.tools.append(new_tool_from_payload(payload, tid, {t.number for t in j.tools}))
+            self.doc.edit("Add tool", fn)
             self.select("tool", tid, from_view=True)
         elif action in ("op_up", "op_down"):
             def fn(j):
