@@ -804,3 +804,37 @@ Stayed out of `geometry/part.py` and the overcut part of `check_plan`.
   3/32, 1/8 in, 2/3/4 mm square, full radius, custom; part-off 1/16, 3/32,
   1/8 in, 2.2/3.1 mm. `blade_shape` is metadata only (the cutter still uses
   width + corner radii).
+
+## End-edge reach limit in the planners (Claude, 2026-12-18)
+
+Follow-up to the bead-contour finding above (requested by Jacob via the
+coordinator). Finish, contour roughing and layer roughing no longer drag the
+trailing end edge through the part behind a back-facing wall.
+
+* `planners/reach.py`: `edge_floor()` = lowest nose-centre height at which
+  the material model's own `end_edge` component (`cutter_for`, so the
+  `tools.edges.end_edge` priority and any UX-B3 ruling apply automatically)
+  stays out of the protected surface. `END_EDGE_LIMITED` (warning) reports the
+  lifted Z spans, the largest lift and whether the edge is estimated, and
+  asks for a left-hand or neutral tool for that stock.
+* `rough_contour` and `rough_turn`: every pass envelope is raised to that
+  floor over the part (+ allowance). In `rough_turn` the stock left is
+  already reported by `INACCESSIBLE_STOCK`, so the lift goes to stats only.
+* `finish`: the pass's reference profile is lifted, not the nose path: on
+  the height field, E' = max(nose envelope, floor + pad) in the lifted zones,
+  and the lifted reference is the disk erosion of E'. Its offset (what the
+  planner and a G41/G42 controller produce) is the opening of E', at or above
+  the floor; the pad (0.31 x nose radius + 0.003 mm) covers the corner
+  rounding. Short polyline segments are dropped conservatively so the
+  controller does not round tiny corners differently. Compensation Off uses
+  the tip translation instead of the disk. Bead-contour replays with zero
+  mismatches under Control, Computer and Off, and no PART_OVERCUT remains.
+* The floor's vertical drop where the modelled usable edge ends is limited
+  to 80 deg in the cutting direction (upward, conservative).
+* Lifting only applies over the profile itself (not where the nose rolls off
+  a chain end), so plain profiles are unchanged.
+
+Behaviour change to note: bead-contour / bead-recess now leave the pocket
+behind the Z-34 wall (and the back of the R5 bead) for another tool, with an
+END_EDGE_LIMITED warning, instead of gouging the Ø40 shoulder. If UX-B3
+makes valid I/J count as tool facts, the floor follows automatically.
