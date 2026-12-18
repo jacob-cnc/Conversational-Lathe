@@ -1,4 +1,6 @@
-# Conversational Lathe • Operator experience review · Revision 5
+# Conversational Lathe • Operator experience review · Revision 5.1
+
+**5.1 clarification for Claude.** See [face stock and feed approach](#face-stock-and-feed-approach) for the operator controls, the .010″ minimum beyond the cutting edge and the distinction between positioning and entry. The face finishing sequence remains unchanged.
 
 **Decision brief for Jacob and Claude** · [Integration PR 2](https://github.com/jacob-cnc/Conversational-Lathe/pull/2) · [Source snapshot 61d0ebe](https://github.com/jacob-cnc/Conversational-Lathe/tree/61d0ebe694ebeb2043aece6370f914ae2c676c7b)
 
@@ -173,6 +175,36 @@ A continuous pass requires the same suitable finishing tool, a selected profile 
 The order applies within this toolpath. If a prior operation already necks down the part, an integrated face cannot restore that stiffness. Show earlier operations and allow an independent Face earlier in the job. Do not silently reorder unrelated tools. A connected face-edge radius or chamfer should have one identified owner. The summary should distinguish a completed face plane from any rim break left for the adjoining profile.
 
 [Today's face planner](https://github.com/jacob-cnc/Conversational-Lathe/blob/61d0ebe694ebeb2043aece6370f914ae2c676c7b/convlathe/planners/face.py#L47-L108) moves from outside toward center or bore and appends a pass at final Z. Its finish_leave sets a last-pass depth. Separate rough and finish stage targets are needed for independent ordering and stock left at a rough face. Do not imply support for every direction or internal bar just by exposing the face option.
+
+#### Face stock and feed approach
+
+**Current behavior.** [Face](../../convlathe/planners/face.py#L49-L108) prefers the [remaining section’s global front](../../convlathe/material/section.py#L227-L248) over operation stock Z, then falls back to the blank. An unknown front can produce a single pass with a notice. The [machine defaults](../../convlathe/profiles.py#L115) are 1 mm radial and axial. [Standard roughing](../../convlathe/planners/rough.py#L350-L405) can use only the available air ahead of a run. [Finish](../../convlathe/planners/finish.py#L197-L224) uses a tangent lead. None of these alone establishes a common minimum before contact. The following is the requested design.
+
+**Shared face editor.** On standalone Face and both Profile sides, show **Finished face Z**, **Stock front Z** with **Auto** on, and read-only **Material to remove** beside the existing limits, DOC and Z leave. Show the source inline. Use the most forward remaining material **within the selected face band** at entry to this stage. A boss outside the band can still obstruct the approach. Check the entire tool route against surrounding stock.
+
+* Recalculate Auto after edits to stock, limits or preceding cuts. Use declared blank front as a fallback when applicable. Distinguish unknown, known empty and a front behind the target. Never display unknown as zero or present a single pass as verified stock removal.
+* Clear Auto to enter a measured front, for example on saw-cut stock. Preserve that override and show discrepancies with the model. Use it for face depth planning. Resolve conflicting stock before relying on the disputed space for rapid travel. Do not erase other modeled material. Restore Auto in one click.
+* For a known front, total removal is max(0, front Z − finished Z). Rough to finished Z + Z leave, bounded by the available stock. Preserve leave for rough-only. Recompute remaining material between stages, without reapplying the original stock front to finishing.
+
+**Help example.** Front +.100″, finished Z0, DOC .030″ and leave .010″ give .100″ total. Rough at +.070″, +.040″ and +.010″. Finish at Z0 at the selected point in the sequence. An unrelated boss at +.200″ outside this band must not add facing passes.
+
+**Advanced options → Approach.** Inherit the machine profile. Offer per-operation overrides with **Reset to machine defaults**. Keep the group collapsed and indicate active overrides in the summary. Display the physical direction and units at each field.
+
+| Setting | Initial default | Meaning |
+|---|---:|---|
+| X positioning clearance | .050″ / 1.270 mm radial | Room for rapid positioning. Show the .100″ diameter equivalent alongside the radial value. |
+| Z positioning clearance | .050″ / 1.270 mm | Axial room for rapid positioning. |
+| Feed approach | .025″ / .635 mm | Requested travel under feed before predicted contact along the incoming path. **Minimum .010″ / .254 mm** beyond compensated geometry, including for overrides. |
+
+**Count the cushion once.** Nose compensation locates the cutting geometry. It supplies zero free air by itself. The .025″ default already includes the minimum. Do not add .010″ again, inflate the tool radius, shift the finished contour or add positioning clearance to every feed lead. Consider a .016″ circular nose approaching a flat surface perpendicularly. If the nose contacts first, the default feed transition puts its center .041″ from the surface. The minimum puts it .026″ away. These are physical distances, independent of the posted Q reference or X diameter display.
+
+**Shared calculation for generated entries.** Apply to Face, OD/ID roughing, finishing and grooving wherever an air approach leads into a cut. Preserve specialized synchronization requirements and explicit manual moves. Keep each planner responsible for cut direction, tangent leads and the contour itself.
+
+1. Find earliest predicted contact along the incoming path using the oriented cutting geometry and incoming stock. Include the insert where modeled. For a partial band, the programmed diameter can lie inside stock. For an ID entry the available air may be toward center. A nose-center offset from the programmed endpoint alone cannot establish contact.
+2. Work backward along the actual approach from that contact to locate the rapid-to-feed transition. Begin feeding earlier when a lead, limited rapid access or geometry requires it. Check the swept rapid independently. Preserve the minimum through unit conversion, sampling uncertainty and posted coordinate rounding. Treat unknown material as unverified.
+3. **Recommended handling for tight entries.** First extend feed back along a clear route or keep the preceding motion under feed. A continuous face-to-profile cut needs no new approach at the rim. If a new rapid entry cannot meet the requested distance, show requested and available travel and offer a different entry or an explicit smaller override within limits. Never silently shorten the requested cushion or issue a rapid inside the minimum. If no valid rapid entry exists, identify the affected pass and require a revised route or stock definition for that entry.
+
+**Review examples for Claude.** Show the last rapid, first feed and predicted first contact in planned and posted motion for OD, tight ID, a partial face and a tangent lead. Include a .010″ boundary in both units, a rejected smaller override, an unknown front, and a continuous finish through the rim. Confirm that changing the cushion alone leaves target geometry, allowances and cut order intact.
 
 #### Engineering boundary
 

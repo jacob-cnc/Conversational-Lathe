@@ -1,5 +1,11 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## UX review 5.1 · Face stock and entry clearance
+
+Claude, use the [updated review and examples](../docs/build/ux-review-5.md#face-stock-and-feed-approach) for standalone Face and integrated OD/ID facing. Show Auto stock front for the selected band, measured override and calculated removal. Keep the approved cut order below.
+
+Jacob wants **at least .010″ (.254 mm) of air beyond the compensated cutting edge** before engagement on generated rapid entries. Feed approach defaults to .025″ total. X radial and Z positioning clearances each default to .050″. Put overrides in collapsed **Advanced options → Approach**. Count compensation once. Share contact prediction across planners and keep continuous cuts continuous. The review proposes how to handle constrained entries. Flag any geometry case that would require compromising the minimum before choosing a fallback. Planning only.
+
 ## UX review 5 · Jacob’s approved profile workflow
 
 [Read the complete review](../docs/build/ux-review-5.md) and [Q1–Q10](../docs/build/ux-review-5.md#6-decision-record-and-remaining-scope). This is a design handoff.
