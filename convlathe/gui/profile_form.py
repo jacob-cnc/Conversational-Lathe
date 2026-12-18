@@ -191,15 +191,9 @@ def build(form, lay, op) -> None:
     geo.setWordWrap(True)
     geo.setProperty("role", "muted")
     lay.addWidget(geo)
-    ext = prm["extent"]
-    ext_txt = ("Whole profile" if ext.get("start") is None and ext.get("end") is None else
-               f"From {ext.get('start') if ext.get('start') is not None else 'start'} to "
-               f"{ext.get('end') if ext.get('end') is not None else 'end'}")
-    extl = QLabel(f"Profile extent: {ext_txt}")
-    extl.setObjectName("profile_extent")
-    extl.setWordWrap(True)
-    extl.setToolTip("One continuous interval between vertex IDs, used by both stages")
-    lay.addWidget(extl)
+    # rev 5 R7: vertex pickers, shared breaks and Continue profile
+    from . import profile_extent
+    profile_extent.build(form, lay, op)
 
     # ---- summary --------------------------------------------------------------------------------
     sbox = QGroupBox("Summary")
@@ -313,12 +307,7 @@ def build(form, lay, op) -> None:
         ffm.build(FINISH_FIELDS, fin, units)
         ffm.edited.connect(lambda k, v: edit(f"Finish {k}", lambda o: ps.set_section_value(o, "finish", k, v), ffm))
         fsec.body_lay.addWidget(ffm)
-        fx = fin.get("extent")
-        fext = QLabel("Finish extent: " + ("Same as profile" if not fx else
-                                           f"{fx.get('start', 'start')} to {fx.get('end', 'end')}"))
-        fext.setObjectName("profile_finish_extent")
-        fext.setWordWrap(True)
-        fsec.body_lay.addWidget(fext)
+        profile_extent.build_finish(form, fsec.body_lay, op)          # rev 5 R7
         _tool_hint(fsec.body_lay, job, op, side, fin.get("tool_id") or op.tool_id, "finish")
     _wire_section(form, fsec, oid, "finish", edit)
     lay.addWidget(fsec)

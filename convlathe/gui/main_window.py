@@ -94,6 +94,9 @@ class MainWindow(QMainWindow):
         self.view = SectionView()
         self.form = ContextForm(self.doc)
         self.form.plan_source = lambda: self.result.plan if getattr(self, "result", None) else None
+        from .vertex_editor import VertexPrefs
+        self.vertex_prefs = VertexPrefs(self.settings, self)     # rev 5 R7: Vertices / Show IDs
+        self.form.prefs = self.vertex_prefs
         self.form.select_item = lambda kind, ident: self.select(kind, ident, from_view=True)   # R8 links
         self.form.settings = self.settings
         self.form.profile_source = self._profile
@@ -327,6 +330,15 @@ class MainWindow(QMainWindow):
             a.toggled.connect(lambda v, k=key: self.view.set_layer(k, v))
             lm.addAction(a)
             self.layer_actions[key] = a
+        # rev 5 R7: same preferences as the checkboxes above the vertex table
+        lm.addSeparator()
+        for key, label, val in (("vertex_dots", "Vertices (while editing a profile)", self.vertex_prefs.dots),
+                                ("vertex_ids", "Show vertex IDs", self.vertex_prefs.ids)):
+            a = QAction(label, self, checkable=True)
+            a.setChecked(val)
+            a.toggled.connect(lambda v, k=key: self.vertex_prefs.set(**{"dots" if k == "vertex_dots" else "ids": v}))
+            lm.addAction(a)
+            self.layer_actions[key] = a
         # rev 5.2 §F 4: Target / Stock at cursor / Overlay for thread sections
         from .thread_layer import MODE_LABELS, MODES
         tm = vm.addMenu("&Thread display")
@@ -455,6 +467,18 @@ class MainWindow(QMainWindow):
         self.view.cursor_left.connect(lambda: self.readout_row.set_readout(f"Z —   Ø —  {self.units.value}"))
         self.view.context_requested.connect(self._view_menu)
         self.view.layer_toggled.connect(self._legend_layer)
+        # rev 5 R7: vertex editing between the table and the drawing
+        vl = self.view.vertices
+        self.vertex_prefs.changed.connect(self._vertex_prefs)
+        self._vertex_prefs(self.vertex_prefs.dots, self.vertex_prefs.ids)
+        self.form.vertex_focus.connect(lambda fid, i: vl.set_selected(None if i < 0 else i))
+        self.form.vertex_draft.connect(vl.set_draft)
+        self.form.arc_candidates.connect(vl.set_candidates)
+        self.form.extent_preview.connect(vl.set_preview_range)
+        self.form.lost_span.connect(vl.set_lost_span)
+        self.form.request_select.connect(lambda kind, ident: self.select(kind, ident, from_view=True))
+        self.view.vertex_picked.connect(self.form.focus_vertex)
+        self.view.arc_candidate_picked.connect(self.form.choose_arc)
         self.quick.turn.connect(self.quick_turn)
         self.quick.edit_stage.connect(self._quick_edit_stage)
         self.quick.job_source = lambda: self.doc.job
@@ -473,6 +497,17 @@ class MainWindow(QMainWindow):
         self.play_btn.toggled.connect(self._play_toggled)
         self.step_back_btn.clicked.connect(lambda: self.step_move(-1))
         self.step_fwd_btn.clicked.connect(lambda: self.step_move(1))
+
+    def _vertex_prefs(self, dots: bool, ids: bool) -> None:
+        vl = self.view.vertices
+        vl.show_dots, vl.show_ids = dots, ids
+        for key, val in (("vertex_dots", dots), ("vertex_ids", ids)):
+            a = self.layer_actions.get(key)
+            if a is not None and a.isChecked() != val:
+                a.blockSignals(True)
+                a.setChecked(val)
+                a.blockSignals(False)
+        self.view.viewport().update()
 
     # ---- selection ----------------------------------------------------------
     def select(self, kind: str, ident, from_view: bool = False) -> None:
@@ -818,6 +853,7 @@ class MainWindow(QMainWindow):
         try:
             prof = self._profile()
             self.view.set_x_down(bool((getattr(prof, "display", None) or {}).get("x_down", False)))
+            self.form.x_down = self.view.x_down
         except Exception:
             pass
 

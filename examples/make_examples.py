@@ -153,6 +153,30 @@ def profile_od():
     return j
 
 
+def profile_ranges():
+    """UX review 5.2 §3 B four-vertex example as two ranges of one profile:
+    OD Profile 1 = V1 -> V2 (front journal A-B, with the front face), then
+    Continue profile = V2 -> V4 (shoulder B-C and rear journal C-D). The R0.8
+    break at B belongs to the following range (Q8): the first range finishes
+    to the journal tangent at Z-19.2, the second starts there (rev 5 R7)."""
+    from convlathe.api import add_profile
+    from convlathe.model import extent as mx
+    j = new_job("mm", "OD Profile ranges · A-B then B-D")
+    j.setup.blank = {"d_outer": 40.0, "d_inner": 0.0, "z_front": 2.0, "z_back": -60.0}
+    f = _shaft_feature()
+    j.features.append(f)
+    ensure_tool(j, 1, "turn_od", nose_radius=0.8, description="CNMG rougher", insert="CNMG")
+    ensure_tool(j, 2, "turn_od", nose_radius=0.4, description="DCMT finisher", insert="DCMT")
+    op = add_profile(j, f.id, "od", 1, 2, name="OD Profile · front journal", leave_radial=0.2,
+                     leave_axial=0.1, face={"enabled": True, "doc": 0.5},
+                     rough={"doc": 1.5, "feed": 0.25, "rpm": 800},
+                     finish={"passes": 1, "feed": 0.08, "rpm": 1200, "comp": "computer"})
+    mx.set_extent(j, op.id, 0, 1)
+    nxt = mx.continue_profile(j, op.id)
+    nxt.name = "OD Profile · shoulder and rear journal"
+    return j
+
+
 def profile_od_early_face():
     """Finish face before profile roughing: T1 -> T2 -> T1 -> T2."""
     j = profile_od()
@@ -298,7 +322,8 @@ if __name__ == "__main__":
                       ("sleeve-solid", sleeve(True)), ("npt-half-inch", npt_thread()),
                       ("two-start", two_start()), ("face-groove", face_groove()), ("bead-recess", bead_recess()),
                       ("bead-contour", bead_contour()), ("profile-od", profile_od()),
-                      ("profile-od-early-face", profile_od_early_face()), ("profile-id", profile_id())] \
+                      ("profile-od-early-face", profile_od_early_face()), ("profile-id", profile_id()),
+                      ("profile-ranges", profile_ranges())] \
             + [(n, fn()) for n, fn in R8_EXAMPLES]:
         io.save(job, HERE / f"{name}.json")
         print("wrote", name)

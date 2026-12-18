@@ -15,7 +15,7 @@ from PyQt5.QtGui import QBrush, QColor, QDoubleValidator, QIntValidator, QKeySeq
 from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
                              QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
                              QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
-                             QHeaderView, QAbstractItemView)
+                             QHeaderView, QAbstractItemView, QStyledItemDelegate)
 
 from ..units import Kind, Units, from_internal, to_internal
 from . import theme
@@ -550,22 +550,52 @@ def _num(text: str, kind: Kind, units: Units, col: int) -> float:
         raise CellError([col])
 
 
+class _DropDelegate(QStyledItemDelegate):
+    """Corner / To next cells show a dropdown indicator even when blank
+    (rev 5 §3 B step 4): the choice lives in the row editor below."""
+
+    COLS = (2, 3)
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if index.column() in self.COLS:
+            painter.save()
+            painter.setPen(QColor(theme.current().muted))
+            r = option.rect
+            painter.drawText(r.adjusted(0, 0, -4, 0), Qt.AlignRight | Qt.AlignVCenter, "▾")
+            painter.restore()
+
+
 class VertexTable(LiveTable):
     """Profile feature vertices: Z and Ø per row, front to chuck. Corner
-    column: ``C0.5`` chamfer or ``R1`` fillet. ``new_chain`` asks to move the
-    rows from the current one down into a new profile feature."""
+    column: ``C0.5`` chamfer or ``R1`` fillet (keyboard shortcuts for the
+    row editor's Chamfer / Radius). To next shows Line or the arc, chosen in
+    the row editor. Every row carries a persistent ``id`` (rev 5 R7) so a
+    profile extent follows its vertices, not row numbers. ``new_chain``
+    asks to move the rows from the current one down into a new feature."""
 
-    COLUMNS = ("Z ({u})", "Ø ({u})", "Corner")
+    COLUMNS = ("Z ({u})", "Ø ({u})", "Corner", "To next")
     REQUIRED = (0, 1)
     GAP_HOLDS = True
+    NEXT_COL = 3
     new_chain = pyqtSignal(int)          # index (in committed vertices) where the new chain starts
+    vertex_focused = pyqtSignal(object)  # committed vertex index of the current row, or None
 
     def __init__(self, parent=None):
         super().__init__("Vertices (front → chuck)", parent)
         b = QPushButton("Start new chain here")
-        b.setToolTip("Move this row and the rows below it into a new profile feature")
+        b.setToolTip("Move this row and the rows below it into a new profile feature "
+                     "(shows what the split loses first)")
         b.clicked.connect(self._new_chain)
-        self.buttons.insertWidget(2, b)
+        row2 = QHBoxLayout()                 # own row: the inspector can be 280 px wide
+        row2.addWidget(b)
+        row2.addStretch(1)
+        self.layout().insertLayout(2, row2)
+        self.table.setItemDelegate(_DropDelegate(self.table))
+        self.table.horizontalHeader().setMinimumSectionSize(36)
+        self.table.horizontalHeader().setSectionResizeMode(self.NEXT_COL, QHeaderView.ResizeToContents)
+        self.table.currentCellChanged.connect(self._current_changed)
+        self._focused = None
 
     def row_texts(self, v: dict) -> List[str]:
         c = ""
@@ -574,10 +604,69 @@ class VertexTable(LiveTable):
             c = ("C" if corner.get("type") == "chamfer" else "R") + fmt_display(
                 corner.get("size", corner.get("radius")), Kind.LENGTH, self.units)
         return [fmt_display(v.get("z"), Kind.AXIAL, self.units),
-                fmt_display(v.get("d"), Kind.DIAMETER, self.units), c]
+                fmt_display(v.get("d"), Kind.DIAMETER, self.units), c, ""]
 
     def row_extra(self, v: dict) -> dict:
         return {k: x for k, x in v.items() if k not in ("z", "d", "corner")}
+
+    def _put_row(self, r: int, texts: List[str], extra: Optional[dict] = None) -> None:
+        super()._put_row(r, texts, extra)
+        it = self.table.item(r, self.NEXT_COL)
+        it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+        it.setToolTip("Line or Arc to the next vertex: choose it in the row editor below")
+
+    def set(self, values: list, units: Units) -> None:
+        super().set(values, units)
+        self._refresh_next()
+
+    def _texts(self, r: int) -> List[str]:
+        t = super()._texts(r)
+        t[self.NEXT_COL] = ""             # display only, never parsed or counted as content
+        return t
+
+    def _refresh_next(self) -> None:
+        from ..geometry.vertex_edit import to_next_text
+        rows = [r for r in range(self.table.rowCount()) if any(self._texts(r))]
+        self.table.blockSignals(True)
+        for k, r in enumerate(rows):
+            it = self.table.item(r, self.NEXT_COL)
+            if it is not None:
+                it.setText(to_next_text(self._extra(r), k == len(rows) - 1))
+        for r in range(self.table.rowCount()):
+            if r not in rows and self.table.item(r, self.NEXT_COL) is not None:
+                self.table.item(r, self.NEXT_COL).setText("")
+        self.table.blockSignals(False)
+
+    def commit(self) -> None:
+        super().commit()
+        self._refresh_next()
+
+    def _parse(self):
+        self._assign_ids()
+        return super()._parse()
+
+    def _assign_ids(self) -> None:
+        """Give every filled row a persistent id (kept in the row, so the
+        same row keeps it across commits; a pasted duplicate gets a new one)."""
+        rows = [r for r in range(self.table.rowCount()) if any(self._texts(r))]
+        nums = [0]
+        for r in range(self.table.rowCount()):
+            vid = self._extra(r).get("id")
+            if isinstance(vid, str) and vid[:1] == "v" and vid[1:].isdigit():
+                nums.append(int(vid[1:]))
+        nxt = max(nums) + 1
+        used = set()
+        for r in rows:
+            ex = self._extra(r)
+            if not ex.get("id") or ex["id"] in used:
+                ex["id"] = f"v{nxt}"
+                nxt += 1
+                it = self.table.item(r, 0)
+                was = self.table.signalsBlocked()
+                self.table.blockSignals(True)
+                it.setData(Qt.UserRole, ex)
+                self.table.blockSignals(was)
+            used.add(ex["id"])
 
     def parse_row(self, t: List[str], extra: dict) -> dict:
         v = {"z": _num(t[0], Kind.AXIAL, self.units, 0), "d": _num(t[1], Kind.DIAMETER, self.units, 1)}
@@ -589,8 +678,29 @@ class VertexTable(LiveTable):
                 raise CellError([2])
             size = _num(c[1:], Kind.LENGTH, self.units, 2)
             v["corner"] = {"type": "chamfer", "size": size} if c[0] == "C" else {"type": "fillet", "radius": size}
-        v.update(extra)
+        v.update({k: x for k, x in extra.items() if k not in ("corner",)})
+        if not c:
+            v.pop("break_owner", None)
         return v
+
+    def vertex_index(self, r: int) -> Optional[int]:
+        if r < 0 or r >= self.table.rowCount() or not any(self._texts(r)):
+            return None
+        return sum(1 for k in range(r) if any(self._texts(k)))
+
+    def select_vertex(self, i: int) -> None:
+        """Select (and scroll to) the row of committed vertex ``i``."""
+        rows = [r for r in range(self.table.rowCount()) if any(self._texts(r))]
+        if 0 <= i < len(rows):
+            self.table.setCurrentCell(rows[i], 0)
+            self.table.scrollToItem(self.table.item(rows[i], 0))
+            self._current_changed(rows[i], 0, -1, -1)
+
+    def _current_changed(self, r, _c, _pr, _pc) -> None:
+        i = self.vertex_index(r)
+        if i != self._focused:
+            self._focused = i
+            self.vertex_focused.emit(i)
 
     def _new_chain(self) -> None:
         r = self.table.currentRow()
@@ -659,6 +769,14 @@ class ContextForm(QScrollArea):
     ``doc`` is the gui.document.Document; edits go through ``doc.edit``.
     """
 
+    # rev 5 R7: vertex editing and profile extents, shown by the section view
+    vertex_focus = pyqtSignal(str, int)          # profile feature id, vertex row (-1 = none)
+    vertex_draft = pyqtSignal(object)            # draft vertex list of the active profile, or None
+    arc_candidates = pyqtSignal(object, object)  # [ArcCandidate], chosen (ccw, large)
+    extent_preview = pyqtSignal(object)          # (feature id, a, b) or None
+    lost_span = pyqtSignal(object)               # (feature id, a, b) or None
+    request_select = pyqtSignal(str, str)        # (kind, id): select another item
+
     def __init__(self, doc, parent=None):
         super().__init__(parent)
         self.doc = doc
@@ -670,6 +788,12 @@ class ContextForm(QScrollArea):
         self._keep_once = False        # UX2: our own live edit, don't rebuild under the cursor
         self._last_merge = None        # (merge token, revision) of the last coalesced edit
         self.plan_source = None        # callable -> latest Plan (Quick Moves start), set by the window
+        self.prefs = None              # vertex_editor.VertexPrefs, set by the window
+        self.x_down = False
+        self.vertex_table = None
+        self._row_editor = None
+        self._vertex_sel = None        # (feature id, row) kept across rebuilds
+        self._split_box = None         # inline split preview of the open profile
         self.profile_source = None     # callable -> machine profile in use, set by the window
         self._live = {}                # name -> widget with update_resolved(): refreshed after edits and plans
         doc.changed.connect(self.plan_updated)
@@ -782,8 +906,21 @@ class ContextForm(QScrollArea):
     def show_item(self, kind: str, ident: Optional[str]) -> None:
         if self._keep_once and (kind, ident) == self.sel and self.widget() is not None:
             return
+        if (kind, ident) != self.sel:
+            self._vertex_sel = None
+            self.extent_preview.emit(None)
         self.sel = (kind, ident)
         self.refresh()
+
+    def focus_vertex(self, fid: str, i: int) -> None:
+        """A dot was clicked: select and scroll to its row."""
+        if self.sel != ("feature", fid) or self.vertex_table is None:
+            return
+        self.vertex_table.select_vertex(i)
+
+    def choose_arc(self, key) -> None:
+        if self._row_editor is not None:
+            self._row_editor.choose(key)
 
     # ---- build ------------------------------------------------------------
     def refresh(self) -> None:
@@ -797,6 +934,9 @@ class ContextForm(QScrollArea):
             old.deleteLater()     # may be inside one of its own signals
         if self.pin is not None:
             self.pin.clear()
+        self.vertex_table = None
+        self._row_editor = None
+        self._split_box = None
         self._live = {}
         job = self.doc.job
         body = QWidget()
@@ -922,12 +1062,8 @@ class ContextForm(QScrollArea):
         lay.addWidget(head)
         schema = FEATURE_SCHEMAS.get(f.kind, [])
         if f.kind == "profile":
-            vt = VertexTable()
-            vt.set(f.params.get("vertices", []), self.units)
-            vt.edited.connect(lambda verts: self.live_edit(
-                "Edit vertices", lambda j: j.feature(fid).params.__setitem__("vertices", verts)))
-            vt.new_chain.connect(lambda n: self._split_profile(fid, n))
-            lay.addWidget(vt)
+            from . import vertex_editor
+            vertex_editor.build_profile(self, lay, f)
             self._split_note(lay, self.doc.job, f)
         elif f.kind == "thread":
             # rev 5.2 §3 E: search, short first screen, resolved values (gui/thread_form.py)
@@ -1186,10 +1322,43 @@ class ContextForm(QScrollArea):
             b.clicked.connect(lambda: self.doc.edit(text, lambda j: quick.convert_side(j, oid, other, tid)))
             lay.addWidget(b)
 
+    def split_text(self, fid: str, n: int) -> str:
+        """rev 5 R7 ("Mind the split"): what a split before row ``n`` loses."""
+        from ..geometry.vertex_edit import split_preview
+        from ..model.extent import split_impact
+        f = self.doc.job.feature(fid)
+        sp = split_preview(list(f.params.get("vertices", [])), n) if f is not None else None
+        if sp is None:
+            return ""
+        return "\n".join(sp.lines() + split_impact(self.doc.job, fid, n)
+                         + ["The new profile is not joined to this one; nothing bridges the gap."])
+
+    def preview_split(self, fid: str, n: int) -> None:
+        """rev 5 R7: show the lost span (dashed on the part) and affected
+        breaks and ranges inline, with Split / Cancel. No modal dialog."""
+        box = getattr(self, "_split_box", None)
+        if box is None:
+            return self._split_profile(fid, n)
+        self._split_text.setText(self.split_text(fid, n))
+        self._split_pending = (fid, n)
+        box.setVisible(True)
+        self.lost_span.emit((fid, n - 1, n))
+        self.ensureWidgetVisible(box)
+
+    def _split_decide(self, go: bool) -> None:
+        pend = getattr(self, "_split_pending", None)
+        self._split_pending = None
+        self.lost_span.emit(None)
+        if self._split_box is not None:
+            self._split_box.setVisible(False)
+        if go and pend:
+            self._split_profile(*pend)
+
     def _split_profile(self, fid: str, n: int) -> None:
         """UXB-Q4: one chain per profile. Rows from index ``n`` move to a new
         named profile in one undoable step; operations keep cutting the
-        original and the new profile lists them for reassignment."""
+        original and the new profile lists them for reassignment. Rev 5 R7:
+        the button path previews the loss first (``preview_split``)."""
         from ..model.document import new_id
         nid = new_id("feat")
 

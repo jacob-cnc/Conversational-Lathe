@@ -262,3 +262,27 @@ Offscreen tests only (`tests/gui/test_r6_profile_inspector.py`); not run in a de
 | Editor holder: faint solid ghost (not dashed); editing reach / min bore brings it up; other assumptions stay dashed | done | `tool_preview.prim_style` |
 
 Not done in R8: linked editable groove dimensions inside the operation (the op shows a linked summary and jumps to the feature); internal groove, ID thread, custom thread and A–D range examples (catalog rows still need jobs); inline SVG tool sketches do not render in the Qt preview/print (they do in a browser).
+## Rev 5 · R7 · Vertex editing, profile extent UI, Continue profile (ux-review-5 §3 B, Q7, Q8, Q10)
+
+| Item | Status | Where |
+|---|---|---|
+| Vertex dots on the active profile, 6 px, 12 px pick radius, nearest wins, overlapping points offered as a list (row, Z, Ø); a break also pickable on its drawn bevel/radius; tangent points never dots | done | `gui/vertex_layer.py`, `SectionView.vertex_picked` |
+| **Vertices** / **Show IDs** above the table and in View ▸ Layers, one QSettings pair (`vertex_dots` on, `vertex_ids` off); IDs on hover/selection otherwise; overlay hidden during playback | done | `gui/vertex_editor.VertexPrefs`, `gui/main_window.py` |
+| Dot click selects and scrolls to the row; row selection highlights the point and adjoining spans | done | `VertexTable.select_vertex` / `vertex_focused` |
+| Corner cell: dropdown indicator even when blank; row editor with Sharp / Chamfer / Radius (illustrated), size, ✕ clear, magnified local sketch oriented OD/ID (+X down aware), live draft on the part, stated convention and the tangent points; C0.5 / R0.8 typed in the cell stay shortcuts; Enter = one undo, Esc discards | done | `gui/vertex_editor.RowEditor`, `geometry/vertex_edit.check_corner` |
+| Invalid size keeps the last valid shape and names the limiting span; first/last rows and arc-adjacent rows refused with the reason | done | `vertex_edit.check_corner`, `corner_eligible` |
+| Clearing removes only the break (Z, Ø, spans and other data kept) | done | `vertex_edit.with_corner`; Accept reports which toolpaths replan |
+| To next: Line / Arc, radius, short candidates first, long sweeps on demand, no duplicates at a semicircle, travel arrows, pick on the part or in the list | done | `vertex_edit.arc_candidates`, `RowEditor`, `VertexLayer.pick_candidate` |
+| Persistent vertex ids (`v<n>`), kept per row across commits, new id for inserted or pasted rows | done | `VertexTable._assign_ids`, `vertex_edit.ensure_ids` |
+| Profile extent: Whole profile / Between vertices (From, To labelled ID · Z · Ø), stored as ids; Finish extent Same as profile / narrower, hidden when finishing is off; highlighted on the part when the toolpath is selected | done | `gui/profile_extent.py`, `model/extent.set_extent/resolve` |
+| Removed endpoint or reversed range flagged for review, never widened to the whole wire | done | `extent.resolve` (`Needs review`), `profile_op` `EXTENT` / `EXTENT_REVERSED` refusals |
+| Shoulder-only range (one Z) refused for layer roughing with finish only / groove offered; contour roughing refuses a partial range instead of roughing the full part | done | `profile_op` `ROUGH_EXTENT_SHOULDER`, `CONTOUR_EXTENT` |
+| Shared break: following range owns it by default; one explicit owner change from the extent group (both ranges previewed on hover); breaks cut twice or by nobody reported | done | `extent.set_break_owner`, `break_claims`, planner findings `BREAK_DOUBLE` / `BREAK_UNCLAIMED` |
+| Continue profile: preview of the next range (this end → last vertex, same profile, face off, shared break owner stated) before Add; new toolpath selected | done | `extent.continue_profile`, `profile_extent.build` |
+| Split preview: lost span, breaks that stop resolving, ranges that will need review, shown on the part (dashed) before confirming | done | `vertex_edit.split_preview`, `extent.split_impact`, `ContextForm.split_text` |
+| Never bridge a gap between linked features in Finish | done | `planners/finish.py` `CHAIN_GAP` refusal |
+| Finish lead-out at a range end inside the profile departs along the outward normal (the tangent lead-out ran into the following shoulder) | done | `planners/finish.py` (`open_ends`) |
+| A–D ranges example: V1→V2 with the face, then Continue profile V2→V4 (for R8 Help) | done | `examples/profile-ranges.json`, `make_examples.profile_ranges` |
+| Groove profiles reuse the vertex editor | not started | groove features still use their own fields |
+
+Not verified on the machine or in a desktop session; offscreen tests only.

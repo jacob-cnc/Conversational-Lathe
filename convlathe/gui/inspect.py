@@ -491,6 +491,9 @@ def _update_codes_main() -> int:
                 win.select(kind, ident)
             except Exception:
                 continue
+            if win.form.vertex_table is not None:          # rev 5 R7: the row editor
+                win.form.vertex_table.select_vertex(1)
+                app.processEvents()
             for i in range(win.bottom.count()):
                 win.bottom.setCurrentIndex(i)
                 app.processEvents()

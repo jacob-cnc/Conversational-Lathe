@@ -1253,3 +1253,30 @@ Branch `claude/project-thread-ywj0hv`. Readings taken while building; say if any
 - R8-Q4 · Help unpinned follows the focused inspector field while the Help tab is visible; pinned keeps the topic.
 - R8-Q5 · Face, drill and part link no feature (they plan from their own values), so their header says so instead of asking for a link.
 - R8 finding for Codex · Inch posting of a metric G83 peck rounds Q to 4 decimals (5 mm → Q0.1969 = 5.0013 mm), and the controller's accumulated pecks drift from the plan (0.0053 mm at Z-17 over 30 mm), tripping CYCLE_EQUIVALENCE. The drilling example uses a 6 mm peck (as sleeve-solid does), which stays inside tolerance; the post rounding itself is unchanged.
+## Rev 5 · R7 vertex editing and profile extents (2026-12-18)
+
+Built on branch `claude/project-thread-xyqgt2` (PR into nzq8j0). Applied list
+in `docs/build/decisions-applied.md` "Rev 5 · R7". Readings taken while
+building; say if any is wrong:
+
+- R7-Q1 · Break owner lives on the vertex (`break_owner: "previous"`, the
+  hook R2's `slice_extent` already reads), so two ranges sharing a vertex
+  always agree. A break is reported as cut twice or by nobody only when
+  finish ranges overlap, or when the owner points at a range that does not
+  exist (`BREAK_DOUBLE`, `BREAK_UNCLAIMED`, warnings).
+- R7-Q2 · Display labels stay positional (A, B, …, as R2 resolves them);
+  the stored identity is a persistent `v<n>` id. Inserting a row relabels
+  the letters after it, but every saved range follows its ids.
+- R7-Q3 · The Corner choice is edited in a row editor under the table (not
+  a popup on the cell): Sharp / Chamfer / Radius with icons, size, ✕, the
+  magnified sketch and Accept / Discard. The cell keeps a ▾ indicator and
+  the typed C/R shortcuts.
+- R7-Q4 · An arc span with a chamfer or radius at either end is refused
+  (clear the corner first): `_break` handles two straight spans only.
+- R7-Q5 · Finish refuses linked features whose ends do not meet within
+  1e-6 mm (`CHAIN_GAP`) instead of concatenating them.
+- R7-Q6 · A partial extent with contour roughing is refused
+  (`CONTOUR_EXTENT`), and a one-Z range with layer roughing is refused
+  (`ROUGH_EXTENT_SHOULDER`); both name finish only as the way forward.
+- Not in R7: groove profiles in the vertex editor; general tangency solving
+  and line-to-arc blends (later geometry work per §3 B step 6).

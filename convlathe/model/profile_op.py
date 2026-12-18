@@ -260,6 +260,12 @@ def expand_stages(op: Operation, job) -> Expansion:
             a = _vref_index(vd, ext.get("start"), 0)
             b = _vref_index(vd, ext.get("end"), len(vd) - 1)
             whole = (a, b) == (0, len(vd) - 1)
+            if a > b:
+                # R7: a stored range never silently flips (§3 B extent rules)
+                ex.findings.append(("refuse", "EXTENT_REVERSED",
+                                    f"{name}: the profile extent runs against the drawing order; "
+                                    "review its From and To vertices."))
+                return ex
             if fext:
                 fa = _vref_index(vd, fext.get("start"), a)
                 fb = _vref_index(vd, fext.get("end"), b)
@@ -293,6 +299,21 @@ def expand_stages(op: Operation, job) -> Expansion:
         ex.findings.append(("refuse", "NO_GEOMETRY", f"{name}: the selected extent has no geometry."))
         return ex
     rz = [q[0] for q in rch.polyline(0.01)]
+    if r_on and not whole:
+        # R7 (§3 B implementation boundary): never rough the full part for a
+        # partial range, never invent a roughing interval of zero width
+        strat = str(rough.get("strategy", "standard")).lower()
+        if strat == "contour":
+            ex.findings.append(("refuse", "CONTOUR_EXTENT",
+                                f"{name}: contour roughing cannot honour a partial extent yet. Choose "
+                                "Standard roughing, the whole profile, or finish only."))
+            return ex
+        span_z = [float(v["z"]) for v in vd[min(a, b):max(a, b) + 1]] if vd is not None else rz
+        if max(span_z) - min(span_z) < 1e-6:
+            ex.findings.append(("refuse", "ROUGH_EXTENT_SHOULDER",
+                                f"{name}: the extent is a shoulder at one Z, which layer roughing cannot "
+                                "select. Turn roughing off (finish only) or use a groove operation."))
+            return ex
     full = extent_chain(main).chain if vd is not None else rch
     full_front = max(q[0] for q in full.polyline(0.01)) if len(full) else max(rz)
     ex.summary["extent"] = {"start": a, "end": b, "finish_start": fa, "finish_end": fb,

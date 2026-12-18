@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import math
 
-from ..geometry.entities import Arc, Chain, Line, add, dot, left, mul, sub
+from ..geometry.entities import Arc, Chain, Line, add, dist, dot, left, mul, sub
 from ..geometry.features import extent_chain, feature_chain
 from ..geometry.offset import offset_chain
 from ..plan.moves import Move, MoveKind, OpResult, Purpose
@@ -92,8 +92,15 @@ class Finish(Planner):
         # one chain, front to back, travel in the tool's cutting direction
         segs = []
         ext = p(op, "_extent")
+        open_ends = (False, False)          # R7: (first, last) drawn end continues into more profile
         if ext:                                       # profile stage: one vertex interval (Q7)
             f = ctx.job.feature(ext.get("feature")) or feats[0]
+            from ..geometry.features import feature_vertices
+            nv = len(feature_vertices(f) or [])
+            ea, eb = ext.get("start"), ext.get("end")
+            if isinstance(ea, int) and isinstance(eb, int) and nv:
+                lo, hi = min(ea, eb), max(ea, eb)
+                open_ends = (lo > 0, hi < nv - 1)
             br = extent_chain(f, ext.get("start"), ext.get("end"))
             for pr in br.problems:
                 res.findings.append(warn(op, "GEOMETRY", pr, feature_id=f.id))
@@ -103,6 +110,15 @@ class Finish(Planner):
                 br = feature_chain(f)
                 for pr in br.problems:
                     res.findings.append(warn(op, "GEOMETRY", pr, feature_id=f.id))
+                if segs and br.chain.segs and dist(segs[-1].end, br.chain.segs[0].start) > 1e-6:
+                    # R7 (§3 B "Mind the split"): one continuous chain, never bridged
+                    a, b = segs[-1].end, br.chain.segs[0].start
+                    res.findings.append(refuse(
+                        op, "CHAIN_GAP",
+                        f"The linked features do not join: one ends at Z{a[0]:.3f} Ø{2 * a[1]:.3f} and "
+                        f"{f.name or 'the next'} starts at Z{b[0]:.3f} Ø{2 * b[1]:.3f}. Finishing needs one "
+                        "connected chain; the gap is not bridged.", feature_id=f.id))
+                    return res
                 segs.extend(br.chain.segs)
         if not segs:
             res.findings.append(refuse(op, "NO_GEOMETRY", "The feature has no section chain."))
@@ -110,6 +126,7 @@ class Finish(Planner):
         chain = Chain(segs)
         if chain.start[0] < chain.end[0]:
             chain = chain.reversed()                 # front (+Z) first
+            open_ends = open_ends[::-1]
         join = p(op, "_face_join")
         if join:
             # Q9: the final face cut runs across the rim into the profile as
@@ -128,8 +145,14 @@ class Finish(Planner):
                 chain = Chain([Line((zf, r_from), chain.start)] + list(chain.segs))
             res.stats["face_join"] = {"z": zf, "r_from": round(r_from, 4), "rim": round(chain.segs[0].end[1], 4)
                                       if len(chain.segs) > 1 else None}
-        if tool.hand == "left":
+        travel_reversed = tool.hand == "left"
+        if travel_reversed:
             chain = chain.reversed()                 # a left-hand tool cuts toward +Z
+            open_ends = open_ends[::-1]
+        # R7: where the range stops inside the profile, the tangent lead-out
+        # would run into the next range's surface (e.g. the shoulder after a
+        # journal). Depart along the outward normal instead.
+        out_right = (side == "od") != travel_reversed
 
         schedule = bool(p(op, "schedule")) or p(op, "leave_radial") is not None \
             or p(op, "leave_axial") is not None
@@ -263,6 +286,9 @@ class Finish(Planner):
             t1 = path.segs[-1].tangent_at_end()
             p_in = add(path.start, mul(t0, -lead_in))
             p_out = add(path.end, mul(t1, lead_out))
+            if open_ends[1]:
+                nrm = (t1[1], -t1[0]) if out_right else left(t1)
+                p_out = add(path.end, mul(nrm, lead_out))
             if side == "od":                      # never lead past the axis
                 p_in = (p_in[0], max(p_in[1], 0.0))
                 p_out = (p_out[0], max(p_out[1], 0.0))
