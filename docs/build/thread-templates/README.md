@@ -181,9 +181,51 @@ File > New from template > Thread.
   current root, the planner adds `THREAD_ROOT_STALE` (info), and nothing validates against it.
 * One tip definition, `threads.pd_target.effective_tip(tool, form)`, is used by the
   planner and by `material/cutter.py`. `extra.tip_flat` takes precedence over `extra.tip_radius`,
-  which takes precedence over `nose_radius`. The flank angle comes from `extra.flank_angle`, then the form,
+  which takes precedence over `nose_radius`. The flank angle comes from `extra.flank_angle`, then the
+  insert code (`tool_flank_angle`: ...ACME 29°, ...TR 30°, A60/G60/ISO/UN 60°), then the form,
   then 60°. A radius tip is modelled as a circle one radius behind the tip point; a flat
   tip is a trapezoid whose flat is the tip point.
 * The relief floor follows the current root: the groove's `relief_for` points to the
   thread, and `relief_clearance` sets the gap (`pd_target.relief_floor`).
 * Direct depth entry for custom threads (no `pd_target`) is unchanged.
+
+### 9a. Codex T7 follow-up (review 7832366678)
+
+* Several thread operations on one feature: each resolves its own root with its
+  own tool (`pd_target.thread_roots`). The **last enabled** one in program order
+  sets the finished root and the target (`resolved_root`); reordering moves the
+  target with it. Findings: `THREAD_FINAL_OP` (info, on the final op, lists every
+  op's root) and `THREAD_ROOT_BELOW_FINAL` (warning, an earlier op cuts deeper than
+  the finished root). Nothing picks a root silently.
+* Flank angle without metadata: the cutter and the planner both take the angle
+  from the insert code, so a flat Acme (29°) or Tr (30°) tip without
+  `flank_angle` cuts and plans the same form. `THREAD_TOOL_ANGLE` (warning) when
+  the tool's angle is unknown or differs from the form by more than 0.5°.
+* Tests: `test_two_thread_ops_last_one_sets_the_target`,
+  `test_flat_tip_angle_from_insert_code_without_metadata`,
+  `test_conflicting_or_unknown_tool_angle_is_flagged`.
+* Provisional labels on the metric 4h and Tr 7e rows are kept.
+
+### 9b. Thread dimensions resolved once (Codex "T7 follow-up · Resolve thread dimensions once")
+
+* `convlathe/threads/resolve.py`: `resolve_thread(job, feature)` is the single pure
+  resolution (memoised on the feature, its enabled thread ops and their effective
+  tools). It gives dims (`thread_dims`, the planner's old `_resolve`), conflicts,
+  `pd_target` (requested), per-op tips/roots keyed by op id, `final_op_id`,
+  `final_root` (swept result of the final tool) and a status
+  (ok | invalid | conflict | no_op | missing_tool | no_target).
+* Planner, linked relief (`pd_target.relief_state`: groove planner, part target),
+  part target root band, setup sheet and therefore post all read it.
+* Conflicts: a stored pitch/form that disagrees with a catalogued designation ->
+  `THREAD_INPUT_CONFLICT` (refuse, actions "use custom thread" / "restore standard"),
+  linked relief `THREAD_RELIEF_UNRESOLVED` (refuse), output blocked, target marks both
+  features in `TargetColumns.unresolved`. Form aliases (UN, ISO, M...) are not conflicts.
+* `use_custom_thread(params)`: keeps edited form/pitch/major, sets `custom`, drops
+  thread_class / minor limits / d_root, PD target = basic PD of the custom form; keeps
+  the standard values under `standard`. `restore_standard(params)` brings them back.
+  The thread feature form shows a bar with both buttons while a conflict exists.
+* Missing final tool: root and relief unresolved (no rough-root or saved-floor stand-in);
+  `NO_TOOL` stays, the earlier op gets `THREAD_FINAL_UNRESOLVED`. A disabled final op
+  is skipped. `THREAD_ROOT_STALE` only on the final op, against the final root.
+* Independent post check: acme/3-4-6 inch post, last G33 X and relief plunge X match
+  PD target - (P/2 - F)/tan 14.5° (and minus 0.10 mm) within 0.00006 in.
