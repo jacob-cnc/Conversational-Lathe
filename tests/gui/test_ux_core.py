@@ -134,15 +134,16 @@ def test_window_theme_switch(window):
 def test_playback_speed_default_quarter_and_range(window, tmp_path):
     from convlathe.gui.workspace import PLAY_BASE_MS, play_interval_ms
     w, _ = window
-    # default 25 % of the original rate (one move per PLAY_BASE_MS)
-    assert w.speed_slider.value() == 25
-    assert w._play_timer.interval() == 4 * PLAY_BASE_MS
+    # 100 % now = a quarter of the original 100 % (60 ms -> 240 ms per move)
+    assert PLAY_BASE_MS == 240
+    assert w.speed_slider.value() == 100
+    assert w._play_timer.interval() == PLAY_BASE_MS
     assert (w.speed_slider.minimum(), w.speed_slider.maximum()) == (1, 200)
     w.speed_slider.setValue(200)
     assert w._play_timer.interval() == PLAY_BASE_MS // 2
     w.speed_slider.setValue(1)
     assert w._play_timer.interval() == 100 * PLAY_BASE_MS
-    assert w.settings.value("playback_speed") in (1, "1")
+    assert w.settings.value("playback_pct") in (1, "1")
     assert play_interval_ms(100) == PLAY_BASE_MS
 
 
@@ -186,3 +187,21 @@ def test_single_step_buttons(window):
     for _ in range(5):
         w.step_back_btn.click()
     assert w.slider.value() == 0
+
+
+def test_ngc_view_edit_tab_colours(window):
+    w, app = window
+    view = w.ngc.text
+    view.setPlainText("N10 G0 X10 Z2 (rapid)\nG1 Z-5 F0.1\nG76 P1.5 Z-10 I-1 J0.1 K0.9\nM5\n")
+    app.processEvents()
+    colours = set()
+    block = view.document().begin()
+    while block.isValid():
+        for r in block.layout().formats():
+            colours.add(r.format.foreground().color().name().upper())
+        block = block.next()
+    # G0 red, G1 green, words amber, M sage, comments dim green: the Industry Edit tab colours
+    assert {"#E06060", "#5EBB7A", "#E5A84D", "#5E9E91", "#6B9E6B"} <= colours
+    assert view.gutter_width() > 0
+    view.show_lines([2])
+    assert view.extraSelections() and view.play_lines == [2]
