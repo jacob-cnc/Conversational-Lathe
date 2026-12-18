@@ -1,5 +1,17 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## Priority · Quick Moves can rapid to the first cut destination
+
+Desktop reproduction at 605b597. Review before relying on feed-first Quick Moves. The common planner falls back to the first motion **end** for its transfer when the operation has no start. [Quick Moves](../convlathe/planners/manual.py) resolves entries from the incoming pose or explicit from, then returns no start. [Job planning](../convlathe/plan/job_planner.py) inserts a transfer to the destination before executing that entry. Switching from centre to tip reference also changes the posted position.
+
+- Use sleeve-solid's T1 CNMG Q2 R0.8, clear features, set start Z+5 Ø38, replace operations with one Quick Moves block assigned T1, 300 rpm, feed 0.15 and one feed to Z−10 Ø38. Use metric output. With blank absent, generate returned NO_STOCK and RAPID_UNCHECKED warnings and posted **G0 X36.4 Z-10.8** before **G1 X38 Z-10 F0.15**. No machine motion was run. With the original Ø40 blank, RAPID_INTO_MATERIAL blocked output independently.
+- With blank absent, prepend another T1 Quick Moves block ending in a rapid at Z+5 Ø38. Both explicitly selecting T1 again and inheriting it reproduced the problem. Inserting a first rapid at the intended start inside the second block preserved the subsequent feed in this test. Do not require a dummy move as a general solution.
+- At the equal 0.05 mm grid the original single-feed test also exposed 77 differing stock columns with the blank and 61 without. The main sweep processes the collapsed feed at its destination. The refined replay drops the unseeded first feed. Neither can be used to infer that the requested cut happened.
+
+**Contract for Claude.** Distinguish an operation's entry from its first destination. Preserve continuity when inheriting the active tool. Resolve an explicit from as the requested start and check any necessary positioning to it. If the initial pose is unknown, flag the missing start before inventing a move. Carry one physical pose through each change of tip/centre reference. Normalize once for sweep and display, preserving typed tip coordinates in the post. Do not globally remove automatic transfers used by other planners.
+
+Test the first feed, incremental feed, arc, intentional rapid, dwell then feed, tool change and inherited tool. Assert the real start and end in posted coordinates, motion kind, active tool, line map and removed material. Include nonzero nose radius and a zero-radius control. Verify there is no synthetic rapid to a cut endpoint even when stock is absent. Preserve existing declared-stock checks.
+
 ## Thread start validation · priority before pass-aware preview
 
 **Independent reproduction on 7c77a77.** [check_starts](../convlathe/threads/sync.py) decodes a pass ID below 1000 as a start number. [Explicit G33](../convlathe/planners/thread.py) assigns start × 1000 + pass ordinal, so the first start's second pass is treated as start 1. Subsequent passes can fall outside the checked groups. Native G76 children use a different ID convention. This affects the existing entry check independently of the preview.
