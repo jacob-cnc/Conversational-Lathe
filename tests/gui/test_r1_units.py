@@ -100,3 +100,15 @@ def test_tool_sketch_labels_follow_view_units():
     mm = {p.role: p.label for p in tool_geometry(t).prims if p.role == "nose_radius"}
     inch = {p.role: p.label for p in tool_geometry(t, Units.INCH).prims if p.role == "nose_radius"}
     assert mm["nose_radius"] == "r 0.8" and inch["nose_radius"] == "r 0.0315"
+
+
+def test_step_note_names_meaning_and_edge_limit():
+    from convlathe.gui.forms import _step_note
+    from convlathe.model.document import Operation, ProjectTool
+    t = ProjectTool("t1", 1, kind="turn_od", nose_radius=0.8)
+    op = Operation("r", "rough_turn", tool_id="t1", params={"direction": "x", "doc": 50.0})
+    s = _step_note(op, t, Units.MM)
+    assert "distance along Z" in s and "usable end edge" in s and "limited to" in s
+    op.params["direction"] = "z"
+    op.params["doc"] = 0.5
+    assert "change in diameter" in _step_note(op, t, Units.MM)

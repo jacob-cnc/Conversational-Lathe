@@ -44,6 +44,36 @@ def fmt_display(v, kind: Optional[Kind], units: Units, widget: str = "number") -
         return str(v)
 
 
+def _step_note(op, tool, units: Units) -> str:
+    """R1: the meaning of the roughing step for the current direction, the
+    effective step and any end-edge limit (UX review 5.2 §1 item 3)."""
+    if op.type not in ("rough_turn", "rough_contour"):
+        return ""
+    from ..units import display, layers_along_x, step_meaning
+    m = step_meaning(op.type, op.params)
+    doc = op.params.get("doc")
+    txt = m["text"]
+    if isinstance(doc, (int, float)) and not isinstance(doc, bool):
+        if m["axis"] == "x":
+            txt += f" Effective: {display(doc, Kind.RADIUS, units)} radial per pass."
+        else:
+            txt += f" Effective: {display(doc, Kind.LENGTH, units)} per pass."
+    if layers_along_x(op.type, op.params) and tool is not None:
+        try:
+            from ..tools.edges import end_edge
+            em = end_edge(tool)
+            reach = float(em.reach)
+            txt += (f" T{tool.number}'s usable end edge reaches {display(reach, Kind.AXIAL, units)} in Z"
+                    + (" (estimated)" if em.assumed else ""))
+            if isinstance(doc, (int, float)) and doc > reach + 1e-9:
+                txt += f"; steps are limited to {display(reach, Kind.AXIAL, units)}."
+            else:
+                txt += "."
+        except Exception:
+            pass
+    return txt
+
+
 def _set_invalid(w: QWidget, bad: bool) -> None:
     """Mark a field invalid with the theme's error border (UX2: keep the
     entry local and highlighted instead of a red panel)."""
@@ -869,9 +899,10 @@ class ContextForm(QScrollArea):
         lay.addWidget(feats)
 
         f0 = job.feature(op.feature_ids[0]) if op.feature_ids else None
-        schema = op_schema(op.type, f0.side if f0 is not None else "")
+        schema = op_schema(op.type, f0.side if f0 is not None else "", op.params)
         pf = ParamForm()
         pf.build(schema, op.params, self.units)
+        step_note = _step_note(op, cur, self.units)
 
         def param_edit(k, v):
             if k == "side" and op.type in ("rough_turn", "finish", "rough_contour") and v in ("od", "id"):
@@ -880,7 +911,14 @@ class ContextForm(QScrollArea):
             self._param_edit(pf, f"{op.type} {k}", lambda j: _set_param(j.operation(oid).params, k, v))
         pf.edited.connect(param_edit)
         box = QGroupBox("Parameters")
-        QVBoxLayout(box).addWidget(pf)
+        bl = QVBoxLayout(box)
+        bl.addWidget(pf)
+        if step_note:
+            note = QLabel(step_note)
+            note.setObjectName("stepMeaning")
+            note.setWordWrap(True)
+            note.setProperty("role", "muted")
+            bl.addWidget(note)
         lay.addWidget(box)
         ex = ExtraParams()
         ex.set(unknown_keys(schema, op.params))

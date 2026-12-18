@@ -133,11 +133,39 @@ DIAMETRAL_PARAMS = {
 }
 
 
-def diametral_keys(op_type: str, side: str = "") -> tuple:
-    """Keys of ``op_type`` shown as ΔØ; ``side`` = the cut feature's side."""
+X_LAYERS = ("x", "radial", "face")       # rough_turn directions whose passes run along X
+
+
+def layers_along_x(op_type: str, params=None) -> bool:
+    return op_type == "rough_turn" and str((params or {}).get("direction", "z")) in X_LAYERS
+
+
+def diametral_keys(op_type: str, side: str = "", params=None) -> tuple:
+    """Keys of ``op_type`` shown as ΔØ; ``side`` = the cut feature's side.
+
+    R1 (UX review 5.2 §1 item 3): direction-aware. When roughing layers run
+    along X the passes are separated by a distance along Z, so ``doc`` and
+    ``min_doc`` are a Z step (axial, never halved); the X allowance stays
+    diametral. Stored values are unchanged, so saved jobs keep their motion."""
     if side == "face" and f"{op_type}:face" in DIAMETRAL_PARAMS:
         return DIAMETRAL_PARAMS[f"{op_type}:face"]
-    return DIAMETRAL_PARAMS.get(op_type, ())
+    keys = DIAMETRAL_PARAMS.get(op_type, ())
+    if layers_along_x(op_type, params):
+        keys = tuple(k for k in keys if k not in ("doc", "min_doc"))
+    return keys
+
+
+def step_meaning(op_type: str, params=None) -> dict:
+    """What separates roughing passes, per the review's table:
+    along Z -> ΔØ, along X -> Z step (axial), contour -> normal step."""
+    if op_type == "rough_contour":
+        return {"kind": Kind.RADIUS, "max": "Step (normal)", "min": None, "axis": "normal",
+                "text": "Step normal to the profile, a length (not a diameter)."}
+    if layers_along_x(op_type, params):
+        return {"kind": Kind.AXIAL, "max": "Max Z step", "min": "Min Z step", "axis": "z",
+                "text": "Passes run along X; each step is a distance along Z (axial, not halved)."}
+    return {"kind": Kind.DIAMETRAL_DEPTH, "max": "Max DOC (ΔØ)", "min": "Min DOC (ΔØ)", "axis": "x",
+            "text": "Passes run along Z; each depth is a change in diameter (1.00 = 0.50 radial)."}
 
 
 # R1 (UX review 5.2 §1 item 2): one formatter for every operator-facing
