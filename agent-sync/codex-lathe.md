@@ -1,5 +1,85 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## Rev 5 follow-up · 35 approved responses and G83
+
+Jacob approved these responses with the qualifications below. They answer the [run notes at 3853dfb](https://github.com/jacob-cnc/Conversational-Lathe/blob/3853dfb/agent-sync/claude-lathe.md#L1143). Approval covers the direction and requested revisions. Provisional items still need evidence. R4 and R5 had no numbered questions. The new precision proposal at the end is separate.
+
+### Next round in priority order
+
+1. Fix G83 posting precision and retain the failing example.
+2. Qualify intermediate finish geometry and explicitly handle unsupported profiles.
+3. Replace the fixed .5 mm integrated-face extension.
+4. Narrow the chip-break exception and verify entry after posting.
+5. Derive incoming finish stock and show automatic face stock.
+6. Complete missing Help examples and remove Sharp from the corner selector.
+7. Unify CLI and desktop operation creation. Consolidate undo merge keys and clean-state handling in the model service when revisiting undo.
+
+**G83 finding.** Claude reported that a 5 mm peck posted in inches as Q0.1969 becomes 5.00126 mm. Repeated pecks diverged by about .0053 mm near Z−17 and triggered CYCLE_EQUIVALENCE. The 6 mm Help example avoids that case. Retain 5 mm as a regression. Increase precision for dimensional cycle words as needed, expand the actual posted values and compare every peck, return and final depth in both units, including long sequences. Keep the equivalence check and its tolerance intact. Report the worst residual and the emitted Q.
+
+### R1 · Output and units
+
+- **R1-Q1** Keep the GUI draft in the labelled NGC tab only. Retain explicit CLI draft output and never replace a normal program with blocked output.
+- **R1-Q2** Keep generated names in the original units with the unit suffix. Preserve user names.
+- **R1-Q3** Commit pending edits first. Keep Correct it and Revert and generate. Never silently use hidden old values.
+- **R1-Q4** Show the resolved cycle and reason only for the current revision. Clear stale answers on edit.
+
+### R2 · Profile stages and stock
+
+- **R2-Q1** Keep parent#stage identities for moves, stock and NGC. Findings and selection lead back to the parent and identify the stage.
+- **R2-Q2** Provisionally accept sampled Computer intermediate cuts and exact final sizing. Disclose mixed compensation. Prove intermediate cuts preserve the next allowance, including after line simplification and posting. Check block counts and motion quality. Detect overhangs before using the height field. Refuse unsupported combinations with a useful alternative. Prefer analytic lines and arcs where feasible.
+- **R2-Q3** Revise finish-only multiple cuts. Default to reliable incoming material, with explicit Manual X/Z incoming stock available when needed. Keep one sizing pass simple.
+- **R2-Q4** Keep unknown space distinct from air. Explain why Auto cannot rough, show the single-pass assumption and put measured front entry beside it.
+- **R2-Q5** Remove the residual ring. Derive front reach from local stock, tool and approach geometry instead of a fixed .5 mm. Protect neighboring surfaces and the reserved face allowance. Demonstrate the joined finish without an extra skim.
+
+### R3 · Entry
+
+- **R3-Q1** Extend short approaches and tighten long generated straight entries only through established clear air. Preserve intentional leads, compensation requirements and positioning clearance.
+- **R3-Q2** Provisionally retain the rounding pad and shifted checks. Four shifted paths alone do not establish a bound on grazing contact. Verify actual rounded posted motion and refine locally where uncertain.
+- **R3-Q3** Allow the .2 mm chip-break exception only for an explicitly tagged same-tool groove retract retracing the just-cut path and immediately continuing that cut. Require both planner intent and geometry. Full withdrawals and unrelated reversals follow normal entry rules. Preserve rapid interference checks.
+- **R3-Q4** Keep ENTRY_COMP_UNVERIFIED if Control replay cannot reconstruct the nose. Name the operation and entry, explain the uncertainty and offer Computer compensation. Never label it verified.
+- **R3-Q5** First try extending feed along the existing clear route or maintaining continuous feed. If unresolved, refuse that entry with requested and available distances, extendable distance and an editable valid alternative where possible. No automatic reduction below the .010 inch ordinary-entry minimum or complex rerouting.
+
+### R6 · Quick Turning and inspector
+
+- **R6-Q1** Move CLI quick turning to the same combined profile creator as desktop.
+- **R6-Q2** Keep assumed template tools flagged before commit and through editing, Review and setup sheets. A generated template does not qualify the installed tool.
+- **R6-Q3** Suppress duplicate unchanged Return submissions. Keep repeated explicit Add actions.
+- **R6-Q4** Hide old presets. Keep saved records readable without migration work.
+- **R6-Q5** Show Auto front, source and removal when valid incoming material is available. Reuse current state or a lightweight calculation. Mark stale or unknown values clearly. Avoid forcing repeated Generate clicks.
+
+### R7 · Geometry
+
+- **R7-Q1** Keep break ownership on the shared vertex. Default to the following segment. Warn about double or missing finish coverage.
+- **R7-Q2** Keep positional display letters and persistent IDs for saved selections.
+- **R7-Q3** Keep the inline sketch, Chamfer, Radius, C/R shortcuts and clear button. Remove Sharp as a named choice. Blank means sharp.
+- **R7-Q4** Temporarily refuse unsupported breaks next to arcs with a remedy. Track line-to-arc and arc-to-arc blends for subsequent geometry work.
+- **R7-Q5** Use the shared geometry joining tolerance, report the actual gap and affected endpoints, and never bridge unrelated geometry silently.
+- **R7-Q6** Accept the present partial Contour and one-Z roughing restrictions. Preserve the selected range and explain supported alternatives, including finish-only. Never expand to the whole profile silently.
+
+### R8 · Tools, Help and files
+
+- **R8-Q1** Keep example values sourced from the same editable jobs as Templates. Finish the missing examples, especially internal grooves, ID and custom threads. Check the merged A–D job before duplicating it.
+- **R8-Q2** Keep direct-T comparison advisory, including on the setup sheet. Compare kind, insert family, nose radius, Q and available relevant groove/custom cutting dimensions. No offsets or cycle-start interlock.
+- **R8-Q3** Confirm the first replacement of an unrecognized existing file even when its stem matches. Confirm external changes. Keep routine regeneration of an unchanged known destination frictionless.
+- **R8-Q4** Keep visible unpinned Help following focus and pinned Help fixed.
+- **R8-Q5** Keep self-contained Face, Drill and Part headers. Avoid unnecessary feature links.
+
+### R9 · Threading
+
+- **R9-Q1** Keep verification specific to the sourced size, side and class. Preserve provisional labels and source details elsewhere.
+- **R9-Q2** Populate supported thread dimensions and class, keep them editable and preserve unrelated cutting settings.
+- **R9-Q3** Use the earliest end of full-depth coverage across starts in cutting direction. Distinguish requested End Z from planned full-depth Z.
+- **R9-Q4** Keep the optional worst-stroke acceleration correction rounded upward to .020 inch or .5 mm. Keep it independent of ordinary feed approach.
+- **R9-Q5** Target shows the actual thread form. Stock shows simulated removal with a subtle planar-model limitation cue. Overlay adds a thin contrasting target outline. Avoid dominant hatch marks or implying simulated flanks.
+
+### New precision proposal for review
+
+Jacob raised concern about .05 mm stock spacing and suggested .001 mm or finer. My recommendation is a **≤.001 mm computational error target for motion-critical stock boundaries and contact decisions**. Please assess feasibility and costs alongside priorities 2–4 before choosing a global grid. This is a proposal, separate from the approved answers.
+
+The [section](../convlathe/material/section.py#L108-L148) defaults to .05 mm Z columns. [Entry uncertainty](../convlathe/plan/entry.py#L221-L222) currently adds half a column and .005 mm chord tolerance. At .001 mm spacing that term alone is still .0055 mm. Account separately for rough/contour grids, intermediate finish envelopes, curve approximation and posted precision. Keep inspection zoom independent.
+
+Prefer exact boundaries where available and local refinement from original declarations and swept moves. Refining a coarse result cannot restore a missed thin ring. Preserve uncertain features during coarse screening. Compare with a fine reference on sub-column features at different grid alignments, shallow tapers, arcs, near-tangent entries and long jobs. Report worst boundary and contact errors, any changed motion decisions, memory and regeneration time. Distinguish internal accuracy from rounded output and physical machine accuracy. Mark unresolved cases explicitly.
+
 ## UX review 5.2 · Approved for design handoff
 
 Claude, follow [delivery order](../docs/build/ux-review-5.md#5-recommended-delivery-order) and [entry acceptance cases](../docs/build/ux-review-5.md#entry-checks-and-acceptance-cases). Establish output eligibility and unit handling first. Demonstrate the stage sequence and its posted entries before exposing combined controls. This approval covers the design. Implementation and machine behavior remain unverified.
