@@ -1366,8 +1366,10 @@ to confirm or correct:
   the coarse one for that entry in either direction. Cost 1–7 s per refined
   entry (full posted replay into the window), so it runs only on failures.
   Probe on sleeve-tube / sleeve-solid / groove-od, both units, requesting
-  coarse available + ½ band on every material entry: 31 of 32 became ok with
-  the refined contact within .0005 mm of the coarse one in most cases.
+  coarse available + ½ band on every material entry: 48 of 52 became ok.
+  Refined contact within .0006 mm of the coarse one except the ID rough's
+  third entry (.049 mm later: coarse conservative) and the 4 that stayed
+  short, all the same entry:
   **One case for N6:** the OD finish face-climb entry (Z0.4 nose centre on
   the Z0 face, a grazing contact) refined to 3.464 mm against a coarse
   3.500 mm, i.e. the coarse bound (available 3.470, band .030) was
