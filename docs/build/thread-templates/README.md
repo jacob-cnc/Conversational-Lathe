@@ -121,8 +121,10 @@ File > New from template > Thread.
 
 * T1: metric 4h per ISO 965-6:2025. Rows stay provisional until checked
   against published limits, starting with the M3x0.5 Td2.
-* T2: trapezoidal 7e per ISO 2903-2:2025 Table 5. Rows the public preview
-  shows are verified; the rest stay provisional and are flagged.
+* T2: trapezoidal 7e per ISO 2903-2:2025 Table 5. The public iTeh preview
+  (5 pages) stops at clause 4.1 before any table, so no row can be verified
+  from it. All Tr rows stay provisional until a purchased copy or Machinery's
+  Handbook pages are available.
 * T3: relief is optional, with diameter, width and corner radius editable on their own.
   The default diameter is the resolved thread root minus an editable 0.10 mm
   (0.004 in) clearance, and the default width is 3P rounded up to the blade. DIN 76-1
