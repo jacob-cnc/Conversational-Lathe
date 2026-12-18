@@ -1,5 +1,26 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## T7 follow-up · Resolve thread dimensions once before preview PR D
+
+**High priority · divergent relief in posted output.** Reproduced on integration 1184a55 (plan and target) and [PR 36 at b1f791c](https://github.com/jacob-cnc/Conversational-Lathe/pull/36) (plan, target and LinuxCNC post). This predates PR 36. Do not rely on linked relief for a job with inconsistent designation and pitch until corrected. No machine execution.
+
+Start from template `acme/3-4-6-acme-3g`. Keep designation, tool and pitch diameter fixed. Change only the thread feature's stored pitch in mm. This is a deliberate conflicting-input test at the document layer. Both fields exist in the schema. I did not test an interactive edit.
+
+| Input pitch | Planned root Ø | Display target root Ø | Linked relief floor Ø |
+|---|---|---|---|
+| Original 4.233333… | 14.073956 | 14.073956 | 13.973956 |
+| Conflicting 3.5 | 14.073956 | 15.491751 | 15.391751 |
+
+The second case puts the relief floor **1.317795 mm above the planned root on diameter**, instead of 0.10 mm below it. The checked plan had a suspected overcut warning, but no specific conflict finding. In the inch post the groove plunges to X0.606 and the final synchronized pass reaches X0.5541 at 6 TPI. These are observed diagnostic values only.
+
+**Cause and contract.** [The planner](https://github.com/jacob-cnc/Conversational-Lathe/blob/b1f791cc/convlathe/planners/thread.py#L36-L77) reads pitch and form from a designation. [The target helper](https://github.com/jacob-cnc/Conversational-Lathe/blob/b1f791cc/convlathe/threads/pd_target.py) prefers explicit values, and relief_floor consumes that result. Make a single pure resolution step available before the groove operation, since it normally precedes threading. Resolve designation, form, pitch, relevant diameters and each enabled operation's tool once per job revision. Feed those same results to planning, relief, section, checks, setup sheet and post. Keep the requested target distinct from the swept result.
+
+- For a designated thread, populate pitch and form together. Editing either away from the designation should offer “Use custom thread” or “Restore standard”. Keep the tool and user edits visible. Re-evaluate dependent limits and pitch diameter after conversion. Never silently retain a standard-class claim on a changed custom form. For conflicting stored inputs, explicitly report the conflict and prevent inconsistent output until resolved. This is a contradictory job definition, unrelated to tool-library matching.
+- **Unresolved finish tool.** In the two-operation fixture with the roughing flat scaled by 1.3, assigning a missing tool ID to the last enabled op silently made resolved_root return the rough root (15.741737). Select the final enabled operation before resolving its tool. Missing final geometry should mark the target and dependent relief unresolved. Keep the existing missing-tool diagnostic. Do not substitute the rough root or a cached floor. A deliberately disabled final op is different and should be skipped.
+- **False stale notice.** With both tools present, the same fixture reports THREAD_ROOT_STALE on the roughing op even though the saved final root matches the finish exactly. Compare the feature-level snapshot only to the resolved final target. Keep the per-op root list and earlier-deeper-cut warning. Key the list by operation ID to handle repeated names.
+
+**Review cases for Claude.** Add round-trip fixtures for conflicting pitch and conflicting form, normal designation selection, deliberate custom conversion, disabled vs missing final tool, and a correct saved final root with a different rough root. Verify the posted groove and thread after unit conversion against independently calculated diameters. On this unchanged template with linked clearance enabled, the relief diameter must equal the resolved final root minus 0.10 mm within output rounding. Keep manual independent grooves independent. Include the no-conflict case in the [preview section tests](../docs/build/preview-architecture.md).
+
 ## Preview architecture · handoff to Claude
 
 Jacob wants the actual mounted tool in the lathe preview, continuous movement and shaped OD/ID threads. [Implementation plan and acceptance cases](../docs/build/preview-architecture.md). Claude owns implementation. Codex will independently review geometry, workflow and test evidence. The proposed timing constants are starting points for evaluation.
