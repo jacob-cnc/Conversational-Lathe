@@ -20,10 +20,10 @@ cuts (``tool.lateral``); otherwise the plunges go to size and the stepped
 residual on slopes is reported.
 
 Material the blade can never reach (a floor narrower than the blade, a
-V bottom, a fillet tighter than the nose) is **refused** with the reachable
-partial work offered when the operation's ``intent`` is ``complete`` (the
-default). ``intent`` rough | cleanup | partial (or ``accept_partial: true``)
-plans the reachable work and keeps the residual as a warning; ``rough_finish``
+V bottom, a fillet tighter than the nose) is a **warning** by default
+(Jacob, 2026-12-18): ``intent`` partial (the default), rough or cleanup plans
+the reachable work and shows where and how much remains. ``intent: complete``
+refuses instead, with the reachable partial work offered; ``rough_finish``
 roughs what is reachable and asks for another tool for the finish (G05-Q1;
 acceptance case: 3 mm flat blade vs a 2 mm floor).
 """
@@ -245,11 +245,13 @@ def plan_profile_groove(op, ctx, tool, feat, res: OpResult, bl, side: str, top_r
         loc = (zs[geo_at], s * surf[geo_at])
         acts = ["Choose a narrower blade or a profiling tool",
                 "Accept the reachable partial work (accept_partial)", "Create a cleanup operation"]
-        # G05-Q1: decide by machining intent. Roughing, cleanup and deliberate
-        # partial work cut the reachable region with a visible residual;
+        # G05-Q1: decide by machining intent; Jacob chose warn as the default
+        # (partial). Roughing, cleanup and partial work cut the reachable
+        # region with a visible residual; an explicit ``complete`` intent
+        # refuses;
         # complete finishing needs the unreachable profile resolved first;
         # rough+finish roughs what is reachable and asks for another tool.
-        intent = str(p(op, "intent", "complete")).lower()
+        intent = str(p(op, "intent", "partial")).lower()
         if p(op, "accept_partial", False):
             intent = "partial"
         if intent == "rough_finish":

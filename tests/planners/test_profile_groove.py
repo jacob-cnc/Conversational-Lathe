@@ -30,10 +30,13 @@ def test_plunge_only_blade_reports_steps():
     assert any(f.code == "PROFILE_STEPPED" for f in res.findings)
 
 
-def test_unreachable_floor_refused_then_partial():
+def test_unreachable_floor_warns_by_default_refuses_when_complete():
     j = job()
     j.features.append(Feature("nv", "groove", params={"profile": NARROW}))
-    bad, _ = run(j, Operation("g", "groove", tool_id="g1", feature_ids=["nv"]))
+    dflt, _ = run(j, Operation("g", "groove", tool_id="g1", feature_ids=["nv"]))
+    assert dflt.moves and dflt.stats["partial"]
+    assert any(f.code == "PROFILE_PARTIAL" and f.severity.value == "warning" for f in dflt.findings)
+    bad, _ = run(j, Operation("g", "groove", tool_id="g1", feature_ids=["nv"], params={"intent": "complete"}))
     f = next(f for f in bad.findings if f.code == "PROFILE_UNREACHABLE")
     assert f.severity.value == "refuse" and not bad.moves
     assert any("partial" in a for a in f.actions) and any("narrower blade" in a for a in f.actions)

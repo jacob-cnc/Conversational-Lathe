@@ -42,7 +42,7 @@ Status: **Implemented** · **Partial** (works with stated limits) · **Gap** (re
 | G01–G02 OD/ID groove | Implemented | Plunge, progressive, staggered, pecks, wall/floor leave, lateral finish, top-edge chamfers |
 | G03 Face groove | Implemented | First-cut diameter range check (`extra["first_cut_d"]`) |
 | G04 Relief/undercut | Partial | As grooves; dependency on a later thread not modelled |
-| G05 Profile groove | Implemented | `profile` vertices (arcs, breaks, any chain) or trapezoid shorthand (`wall_angle`, `floor_corner`, `top_corner`). Exact blade-outline envelope; lateral-rated blades follow the profile, plunge-only blades go to size with stepped residual reported. Unreachable profile refused with partial work offered (`accept_partial`) |
+| G05 Profile groove | Implemented | `profile` vertices (arcs, breaks, any chain) or trapezoid shorthand (`wall_angle`, `floor_corner`, `top_corner`). Exact blade-outline envelope; lateral-rated blades follow the profile, plunge-only blades go to size with stepped residual reported. Unreachable profile: reachable work planned with a residual warning by default (Jacob); `intent: complete` refuses |
 | G06–G07 Parting | Implemented | Datums, web, separation event and pause, detached body tracking |
 | S01–S04 Threads | Implemented | Vendored Industry thread data; G76 with pass-equivalence check |
 | S05 Tapered NPT | Implemented | Explicit G33, K = lead·√(1+(Δr/Δz)²) at 6 decimals |

@@ -912,6 +912,15 @@ feature carries one. **T7 question:** should `d_root` stay a stored derived valu
 on the feature (it goes stale if the tool changes until replanned), or should
 the target read the planner's resolved root?
 
+## Claude · 2026-12-18 · G05-Q1 default changed by Jacob
+
+Jacob ruled "warn" for an unreachable profile groove. The default `intent` is
+now `partial`: the reachable work is planned and `PROFILE_PARTIAL` (warning)
+shows where and how much remains. `intent: complete` still refuses with the
+partial work offered; rough / cleanup / rough_finish are unchanged. This
+replaces "complete (default)" in the 24ecf19 table above. M10-Q1 and M12-Q1
+stand as Codex answered and as applied.
+
 ## 2026-12-18 Visual debug tool now matches the mill (Jacob request)
 - F12 = element codes overlay (convlathe/gui/inspect.py, ported from Conversational-Mill
   convmill/gui/inspect.py): dashed blue containers, solid orange controls, short codes
