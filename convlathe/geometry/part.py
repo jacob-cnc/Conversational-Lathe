@@ -50,6 +50,8 @@ class TargetColumns:
     # T7: root envelope of PD-targeted OD threads (radius), approximate; the
     # silhouette stays at the crest, checks allow the thread cut down to here
     root_outer: List[Optional[float]] = field(default_factory=list)
+    # features whose target depends on an unresolved thread root (no stand-in)
+    unresolved: List[str] = field(default_factory=list)
 
     def check_outer(self, i: int) -> Optional[float]:
         """OD bound the checks use: the silhouette, or the thread root inside it."""
@@ -81,8 +83,10 @@ def _feature_bounds(f, job=None) -> List[Tuple[str, List[Tuple[float, float]]]]:
     """[(side, polyline [(z, r)])] of a feature's radial boundary; side od|id."""
     p = f.params or {}
     if job is not None and f.kind == "groove" and p.get("relief_for"):
-        from ..threads.pd_target import relief_floor
-        rf = relief_floor(job, f)
+        from ..threads.pd_target import relief_state
+        rf, why = relief_state(job, f)
+        if rf is None and why:
+            return []                    # unresolved: no saved floor stands in (target_columns marks it)
         if rf is not None:
             p = dict(p, d_floor=rf)
     side = getattr(f, "side", "od") or "od"
@@ -126,14 +130,23 @@ def _feature_bounds(f, job=None) -> List[Tuple[str, List[Tuple[float, float]]]]:
 def target_columns(job, z_min: float, dz: float, n: int) -> TargetColumns:
     tc = TargetColumns(z_min, dz, n, [None] * n, [None] * n, [], [False] * n, [False] * n, [None] * n)
     from ..threads.pd_target import resolved_root
+    from ..threads.pd_target import relief_state
     for f in job.features:
+        if f.kind == "groove" and (f.params or {}).get("relief_for"):
+            try:
+                if relief_state(job, f)[1]:
+                    tc.unresolved.append(f.id)
+            except Exception:
+                tc.unresolved.append(f.id)
         if f.kind != "thread":
             continue
         try:
-            root = resolved_root(job, f)     # the planner's current root (T7)
+            root = resolved_root(job, f)     # the resolved finished root (T7)
         except Exception:
             root = None
         if root is None:
+            if (f.params or {}).get("pd_target") is not None:
+                tc.unresolved.append(f.id)
             continue
         p = f.params
         lo, hi = sorted((float(p.get("z_front", 0.0)), float(p.get("z_back", 0.0))))

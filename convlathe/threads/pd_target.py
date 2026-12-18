@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Tuple
 
 from . import thread_data as _td
 from .thread_data import FORMS
@@ -89,52 +89,47 @@ def tool_tip(tool) -> tuple:
 
 
 def thread_roots(job, feature) -> list:
-    """[(operation, root Ø mm)] for every enabled thread operation on a
-    PD-targeted external thread, in program order, each with its own tool.
-    The LAST one cuts the finished form and sets the target (T7)."""
-    out = []
-    for o in job.operations:
-        if o.type == "thread" and o.enabled and feature.id in (o.feature_ids or []):
-            r = _root_for(feature, job.tool(o.tool_id))
-            if r is not None:
-                out.append((o, r))
-    return out
+    """[(operation, root Ø mm or None)] for every enabled thread operation on
+    the feature, in program order, each with its own tool (from the single
+    resolution, ``threads.resolve``). The LAST one sets the target (T7)."""
+    from .resolve import resolve_thread
+    r = resolve_thread(job, feature)
+    return [(job.operation(o.op_id), o.root) for o in r.ops]
 
 
 def resolved_root(job, feature) -> Optional[float]:
-    """Current root diameter (mm) of a PD-targeted external thread: the root
-    the LAST enabled thread operation on it cuts with its tool. None when the
-    feature has no ``pd_target``, no such operation, or is internal."""
-    roots = thread_roots(job, feature)
-    return roots[-1][1] if roots else None
+    """Finished root diameter (mm) of a PD-targeted external thread: the root
+    the LAST enabled thread operation cuts with its tool. None when that is
+    unresolved (no ``pd_target``, no operation, missing final tool, input
+    conflict) - never an earlier operation's root or a saved value."""
+    from .resolve import resolve_thread
+    return resolve_thread(job, feature).final_root
 
 
-def _root_for(feature, tool) -> Optional[float]:
-    fp = feature.params or {}
-    if fp.get("pd_target") is None or fp.get("internal") or getattr(feature, "side", "od") == "id":
-        return None
-    if tool is None:
-        return None
-    form, pitch = fp.get("form"), fp.get("pitch")
-    if (form is None or pitch is None) and fp.get("designation"):
-        from ..units import MM_PER_IN
-        s = _td.size(fp["designation"])
-        form, pitch = form or s.form, pitch or s.pitch * MM_PER_IN
-    t = effective_tip(tool, form)
-    return tip_diameter(float(fp["pd_target"]), float(pitch), form or "60", t.radius, t.flat)
-
-
-def relief_floor(job, groove) -> Optional[float]:
-    """Floor diameter (mm) of a thread relief derived from the thread's current
-    root (T3/T7): ``relief_for`` names the thread feature and
-    ``relief_clearance`` the diametral clearance. None for any other groove,
-    or while the root is unknown (the saved ``d_floor`` then applies)."""
+def relief_state(job, groove) -> Tuple[Optional[float], Optional[str]]:
+    """(floor Ø mm, reason) of a linked thread relief (T3/T7): ``relief_for``
+    names the thread feature, ``relief_clearance`` the diametral clearance.
+    (None, None) for an independent groove (its own ``d_floor`` applies);
+    (None, reason) when the linked root is unresolved."""
     fp = groove.params or {}
     tid = fp.get("relief_for")
     if not tid:
-        return None
+        return None, None
     thread = next((f for f in job.features if f.id == tid), None)
-    root = resolved_root(job, thread) if thread is not None else None
-    if root is None:
-        return None
-    return root - float(fp.get("relief_clearance", 0.10))
+    if thread is None:
+        return None, f"linked thread {tid} does not exist"
+    from .resolve import resolve_thread
+    r = resolve_thread(job, thread)
+    if r.final_root is None:
+        why = {"conflict": "the thread's pitch/form conflict with its designation",
+               "missing_tool": "the final thread operation has no tool",
+               "no_op": "no enabled thread operation cuts the thread",
+               "no_target": "the thread has no PD target",
+               "invalid": f"the thread definition is incomplete ({r.error})"}.get(r.status, r.status)
+        return None, why
+    return r.final_root - float(fp.get("relief_clearance", 0.10)), None
+
+
+def relief_floor(job, groove) -> Optional[float]:
+    """Floor Ø (mm) of a linked thread relief, or None (see ``relief_state``)."""
+    return relief_state(job, groove)[0]

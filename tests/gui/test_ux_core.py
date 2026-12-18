@@ -258,7 +258,12 @@ def test_cached_inspection_hits_are_shown(window):
     it must be shown, and a later hit must win over an earlier window."""
     w, app = window
     assert w.open_path(str(EX / "sleeve-solid.json"))
-    w.generate(want_post=False)
+    import time
+    for _ in range(100):                        # let the open's background plan + checks land first,
+        app.processEvents()                     # so the plan (part of the cache key) stays put
+        time.sleep(0.02)
+    w.generate(want_post=True)
+    plan = w.result.plan
     w.hires_action.setChecked(True)
     app.processEvents()
     assert w._stage is not None
@@ -276,8 +281,99 @@ def test_cached_inspection_hits_are_shown(window):
         assert ref is not None and ref[1][0] <= z0 and ref[1][1] >= z1
         shown.append(ref[1])
     # the third (cached) request was shown immediately and not superseded
+    assert w.result.plan is plan
     w.view.refined = None
     w.view.visible_z = lambda: (-20.0, -19.0)
     w._refine()
     assert w.view.refined is not None and w.view.refined[1][0] <= -20.0
     assert "refining" not in w.readout_row.section_label.text()
+    assert w.result.plan is plan
+
+
+def _wait(app, cond, n=800):
+    import time as _t
+    for _ in range(n):
+        app.processEvents()
+        if cond():
+            return True
+        _t.sleep(0.01)
+    return cond()
+
+
+def test_progressive_stock_during_playback(window):
+    """Preview E: stock follows the cursor, labelled; rewind equals forward
+    seek; the planner's material is never touched; paths are not rebuilt."""
+    import copy as _copy
+    from convlathe.preview.stock import StockReplay
+    w, app = window
+    assert w.open_path(str(EX / "sleeve-solid.json"))
+    w._preview_timer.stop()
+    w.generate(want_post=False)
+    plan = w.result.plan
+    incoming = {k: _copy.deepcopy(v.cols) for k, v in plan.incoming.items()}
+    seq = w._seq
+    assert w.progressive_action.isChecked()
+    assert w.view.stock_note == "Stock: as declared"
+    # a mid-operation feed of the second operation
+    op2 = [s for s in seq.spans if s.op_id == plan.ops[1].op_id]
+    cut = next(s for s in op2[len(op2) // 2:] if s.kind.value == "feed" and s.length > 0.5)
+    w._seek(cut.index, 0.5)
+    assert w.view.stock_note.endswith("updating…")          # never ahead of its image
+    assert _wait(app, lambda: w._stock_shown is not None and w._stock_shown[4] == cut.index)
+    assert w.view.stock_note.startswith("Stock: during operation, move ")
+    zones_mid = w.view.zones
+    paths = [it for it in w.view.scene().items() if it.data(0) and it.data(0)[0] == "move"]
+    # same position through a rewind: identical stock
+    w._seek(cut.index + 3, 1.0)
+    assert _wait(app, lambda: w._stock_shown is not None and w._stock_shown[4] == cut.index + 3)
+    w._seek(cut.index, 0.5)
+    assert _wait(app, lambda: w._stock_shown is not None and w._stock_shown[4] == cut.index)
+    assert w.view.zones.cols["stock"] == zones_mid.cols["stock"]
+    ref = StockReplay(w._stock_job, plan, seq).state(cut.index, 0.5)
+    assert w.view.zones.n == ref.section.n
+    # stock updates did not rebuild the path items
+    assert all(it.scene() is w.view.scene() for it in paths)
+    # end of the operation's cuts: labelled after operation
+    snap = StockReplay(w._stock_job, plan, seq).state(cut.index, 1.0)
+    w._seek(snap.last_cut, 1.0)
+    assert _wait(app, lambda: w._stock_shown is not None and w._stock_shown[4] == snap.last_cut)
+    assert w.view.stock_note == "Stock: after operation"
+    # crossing into the next operation keeps the image, labelled, until its stock arrives
+    nxt = next(s for s in seq.spans if s.op_id == plan.ops[2].op_id)
+    w._seek(nxt.index, 1.0)
+    assert w.view.stock_note == "Stock: previous operation · updating…"
+    assert _wait(app, lambda: w._stock_shown is not None and w._stock_shown[4] == nxt.index)
+    assert w.view.stock_note == "Stock: before operation"
+    w._seek(snap.last_cut, 1.0)
+    assert _wait(app, lambda: w._stock_shown is not None and w._stock_shown[4] == snap.last_cut)
+    # turning it off shows the labelled stage stock again
+    w.progressive_action.setChecked(False)
+    app.processEvents()
+    assert w.view.stock_note == "Stock: before operation"
+    w.progressive_action.setChecked(True)
+    w._seek(None)
+    assert w.view.stock_note in ("Stock: as declared", "Stock: before operation")
+    for k, v in plan.incoming.items():
+        assert v.cols == incoming[k] and v.check_holder
+
+
+def test_progressive_inspection_layer_follows_paused_cursor(window):
+    w, app = window
+    assert w.open_path(str(EX / "sleeve-solid.json"))
+    w._preview_timer.stop()
+    w.generate(want_post=False)
+    plan, seq = w.result.plan, w._seq
+    op2 = [s for s in seq.spans if s.op_id == plan.ops[1].op_id]
+    cut = next(s for s in op2[len(op2) // 2:] if s.kind.value == "feed" and s.length > 0.5)
+    z = (cut.start[0] + cut.end[0]) / 2
+    w.view.visible_z = lambda: (z - 1.0, z + 1.0)
+    w.hires_action.setChecked(True)
+    w._seek(cut.index, 0.5)
+    w._refine()                                   # the debounce timer, fired directly
+    assert _wait(app, lambda: w.view.refined is not None and len(w.view.refined) == 4)
+    zones, win, dz, pos = w.view.refined
+    assert dz == 0.001 and pos[1:] == (cut.index, 0.5) and win[0] <= z - 1.0 and win[1] >= z + 1.0
+    # moving the cursor drops the inspection layer at once (it showed another position)
+    w._seek(cut.index + 1, 1.0)
+    assert w.view.refined is None
+    assert w.result.plan is plan

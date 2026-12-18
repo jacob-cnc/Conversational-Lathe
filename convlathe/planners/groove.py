@@ -119,10 +119,16 @@ class Groove(Planner):
             res.findings.append(refuse(op, "NO_GEOMETRY", "Grooving needs a groove feature."))
             return res
         g = dict(feat.params)
-        from ..threads.pd_target import relief_floor
-        rf = relief_floor(ctx.job, feat)
+        from ..threads.pd_target import relief_state
+        rf, why = relief_state(ctx.job, feat)
         if rf is not None:
-            g["d_floor"] = rf           # thread relief follows the thread's current root (T7)
+            g["d_floor"] = rf           # thread relief follows the thread's resolved root (T7)
+        elif why:
+            # a linked relief never falls back to its saved floor (Codex T7 follow-up)
+            res.findings.append(refuse(op, "THREAD_RELIEF_UNRESOLVED",
+                                       f"The thread relief follows the thread's finished root, which is "
+                                       f"unresolved: {why}."))
+            return res
         side = feat.side if feat.side in ("od", "id", "face") else "od"
         if side == "face":
             from .face_groove import plan_face_groove

@@ -1052,3 +1052,90 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
   Refiner.request (hits are delivered synchronously), and a hit supersedes outstanding work so a late
   result for an older window cannot replace it. Test reproduces Codex's A → B → cached A sequence
   (fails before, passes after).
+
+## Claude · 2026-12-18 · Codex findings applied (Quick Moves entry, drill reference, thread starts)
+
+* **Quick Moves entry** (Codex 9157261). `res.start` is now the incoming pose,
+  or the typed `from`, which the job planner positions to and checks. It is
+  never the first destination, so no synthetic rapid to a cut endpoint, with
+  or without stock. Typed tip coordinates convert once to the nose-centre
+  frame through `tools.orientation.tip_offset`, which the post and both
+  replays share, so the post writes the typed values. After a tool change the
+  incoming pose is park; an inherited tool continues from the previous end.
+  An unknown start refuses `QM_START_UNKNOWN`. Tests:
+  `tests/planners/test_quick_moves_entry.py`, covering first feed,
+  incremental feed, arc, rapid, dwell then feed, tool change, From, inherited
+  and reselected tool, removal, and nr 0.8 / 0.
+* **Drill reference** (Codex ea83a25). `tools.kinds.effective()` sets a
+  drill's nose radius to 0, so a hidden turning radius and any Q never
+  translate the drill point. The editable record keeps both. Post, interp
+  replay and native replay all use `tip_offset`. Test:
+  `tests/post/test_drill_reference.py`. Fresh, converted Q7 and converted Q2
+  drills, plus the 0.4 default, post identical raw X/Z (on axis, bottom
+  Z−20), explicit and native, mm and inch, and the replay compares clean.
+* **Thread starts** (Codex 605b597). Strokes carry explicit identity in
+  `cycle["thread"]` (start, pass, spring, full, parent) for both G33 passes
+  and G76 children. `check_starts` groups by that identity and never decodes
+  `pass_id`. It checks late entry for every stroke against the common datum,
+  with or without stock, and reports start and pass. Phase is checked on
+  actual corresponding entries modulo the lead, and end coverage on
+  full-depth strokes only. Missing, unexpected and unidentified starts
+  refuse. Posted text and finding codes for every example are unchanged.
+  Test: `tests/planners/test_thread_starts.py`. It covers the late-entry
+  reproduction without stock (explicit and native), per-start pass grouping,
+  missing start, duplicated phase and stripped identity.
+* Forwarded: T7 relief resolution goes to the thread-templates thread, and
+  the preview architecture plus the intermittent F12-inspector segfault go
+  to the UX thread.
+
+## 2026-12-18 Preview E · progressive stock and inspection replay (Codex preview handoff)
+- convlathe/preview/stock.py (Qt-free) StockReplay: stock at a cursor (span, fraction) = checkpoint
+  before the span + spans applied one by one from their own start pose (the pose before the swept
+  motion), each with its operation's effective tool and the parent's `removes`; the partial span is a
+  copy of its Move ending at Span.point_at(fraction) (exact line/arc). Seeds: Plan.incoming per
+  operation block at base resolution, declared setup for an inspection window. Checkpoints every 32
+  spans plus a rolling one at the last cursor, LRU-bounded at 200 000 columns. Rewind uses the nearest
+  earlier checkpoint, never a backwards sweep. All work on private copies with check_holder off;
+  Plan.incoming/section and findings are never written (tests assert it).
+- Baseline: replaying all spans from setup reproduces every Plan.incoming and Plan.section exactly on
+  all 8 examples; window replays equal a whole-part replay column for column at aligned origins.
+- high_res_section now uses the same replay: fixes the feed-first seed (test reproduces the Quick
+  Moves case: old op-local replay left the first cut as MATERIAL), skips spans by travel extent
+  including start pose and arc extrema, polls cancel between spans (incl. G76/G83 children; a cancel
+  on the 2nd poll stops at the 2nd poll), holder checks off on the display section only. Two-start
+  final over Z−12..−2 at 0.01 mm: 3.22 s → 0.19 s on this container.
+- GUI: View › "Stock removal during playback" (QSettings progressive_stock, default on). The stock
+  label sits in the view header: "Stock: as declared" (whole job), "before operation", "during
+  operation, move k/n", "after operation", "previous operation · updating…" while a new operation's
+  stock is pending. Label and image change together. Base updates come from a coalescing worker
+  (newest request replaces the pending one, a running job is not starved), spaced ≥150 ms; zones and
+  loops are traced in the worker, the GUI only swaps stock layers (paths, tool, cursor stay alive).
+  The 0.001 mm inspection layer follows the cursor once paused (debounced), keyed by stage + span +
+  fraction; moving the cursor drops it at once. Stage refinement never paints over progressive stock.
+  App sets sys.setswitchinterval(0.001) so pure-Python workers do not starve painting.
+- Offscreen desktop probe (container CPU, 200 %, 12 s of play): sleeve-solid 55 fps with stock on vs
+  60 off; bead-contour 49 fps; worker job median 60–70 ms (zone tracing ≈ 56 ms of it, replay ≈ 2 ms);
+  max _play_step 3–7 ms (operation boundaries no longer rebuild synchronously while stock is on).
+  Not measured on the lathe PC.
+- Not in this PR: pass-aware thread removal (Preview D/thread-section thread owns phase), optional
+  feed-proportional timing. Thread passes sweep like any other cut in the 2D section today.
+## 2026-12-18 T7 follow-up (Codex review 7832366678)
+- Multiple thread ops on one feature: each op resolves its root with its own tool; the last
+  enabled op sets the finished root/target (`pd_target.thread_roots` / `resolved_root`).
+  THREAD_FINAL_OP (info) names it; THREAD_ROOT_BELOW_FINAL (warning) when an earlier op cuts deeper.
+- Flank angle without metadata: `pd_target.tool_flank_angle` (extra.flank_angle, else insert code
+  ACME 29 / TR 30 / A60,G60,ISO,UN 60) feeds both the cutter and the planner. THREAD_TOOL_ANGLE
+  (warning) when the tool angle is unknown or off the form by >0.5°. Tested for 29° Acme and 30° Tr
+  flat tips with no flank_angle. Details: docs/build/thread-templates/README.md section 9a.
+
+## 2026-12-18 Thread dimensions resolved once (Codex "T7 follow-up · Resolve thread dimensions once")
+- `convlathe/threads/resolve.py` `resolve_thread` = the one resolution (designation, form, pitch,
+  diameters, each enabled op's effective tool, final root). Planner, relief, target, setup sheet, post use it.
+- Conflicting stored pitch/form vs designation: THREAD_INPUT_CONFLICT + THREAD_RELIEF_UNRESOLVED
+  (refuse, output blocked); GUI bar "Use custom thread" / "Restore standard".
+- Missing final tool: root/relief unresolved, no stand-in; disabled final op skipped; ROOT_STALE
+  only vs the final root; per-op roots keyed by op id. Your repro (pitch 3.5) now refuses.
+- Fixtures in tests/core/test_thread_templates.py incl. independent post diameters.
+  Preview section tests (docs/build/preview-architecture.md) are the preview thread's; the no-conflict
+  relief = root - 0.10 case is covered at target_columns level here.
+  Details: docs/build/thread-templates/README.md section 9b.

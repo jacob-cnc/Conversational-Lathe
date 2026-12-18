@@ -49,6 +49,11 @@ def main(argv=None) -> int:
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication.instance() or QApplication(argv)
+    # display workers (refinement, progressive stock) are pure Python: hand the
+    # GIL back to the GUI thread every 1 ms instead of 5 so painting, which
+    # re-enters Python many times per frame, is not starved (Preview E probe:
+    # ~44 -> ~52 frames/s while stock replays)
+    sys.setswitchinterval(0.001)
     app.setApplicationName("Conversational Lathe")
     app.setOrganizationName("jacob-cnc")
     app.setDesktopFileName("convlathe")              # Linux/Wayland app id = convlathe.desktop

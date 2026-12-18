@@ -91,3 +91,35 @@ def test_templates_picker_lists_examples_and_thread_templates(window):
     window.doc.svc._saved_digest = window.doc.svc._digest()
     window.open_templates(("example", str(examples[0])))
     assert "template" not in window.doc.job.metadata
+
+
+def test_thread_pitch_edit_offers_custom_or_standard(window):
+    """Codex T7 follow-up: editing pitch away from the designation shows the
+    conflict bar; "Restore standard" and "Use custom thread" resolve it."""
+    from PyQt5.QtWidgets import QLineEdit, QPushButton, QWidget
+    from convlathe.units import Units
+    w = window
+    w.open_templates(("thread", "acme/3-4-6-acme-3g"))
+    w.set_units(Units.MM)
+    feat = next(f for f in w.doc.job.features if f.kind == "thread")
+    w.select("feature", feat.id, from_view=True)
+    bar = w.form.widget().findChild(QWidget, "thread_conflict")
+    assert bar is not None and bar.isHidden()
+    field = w.form.widget().findChild(QLineEdit, "f:pitch")
+    field.setText("3.5")
+    field.editingFinished.emit()
+    assert w.doc.job.feature(feat.id).params["pitch"] == 3.5
+    bar = w.form.widget().findChild(QWidget, "thread_conflict")
+    assert not bar.isHidden()
+    w.form.widget().findChild(QPushButton, "thread_restore_standard").click()
+    assert w.doc.job.feature(feat.id).params["pitch"] == pytest.approx(25.4 / 6)
+    w.select("feature", feat.id, from_view=True)
+    field = w.form.widget().findChild(QLineEdit, "f:pitch")
+    field.setText("3.5")
+    field.editingFinished.emit()
+    edited = w.doc.job.feature(feat.id).params["pitch"]
+    assert edited != pytest.approx(25.4 / 6)
+    w.form.widget().findChild(QPushButton, "thread_use_custom").click()
+    p = w.doc.job.feature(feat.id).params
+    assert p["custom"] and p["pitch"] == edited and "thread_class" not in p
+    assert w.form.widget().findChild(QWidget, "thread_conflict").isHidden()

@@ -794,6 +794,8 @@ class ContextForm(QScrollArea):
             pf.build(schema, f.params, self.units)
             pf.edited.connect(lambda k, v: self._param_edit(pf, f"Feature {k}", lambda j: _set_param(j.feature(fid).params, k, v)))
             lay.addWidget(pf)
+            if f.kind == "thread":
+                self._thread_conflict_bar(lay, fid, pf)
         extra = {k: v for k, v in unknown_keys(schema, f.params).items() if not (f.kind == "profile" and k == "vertices")}
         ex = ExtraParams()
         ex.set(extra)
@@ -984,6 +986,44 @@ class ContextForm(QScrollArea):
         b.clicked.connect(lambda: self.doc.edit("Assign split profile", assign))
         row.addWidget(b)
         lay.addWidget(box)
+
+
+    def _thread_conflict_bar(self, lay, fid: str, pf) -> None:
+        """Pitch or form edited away from a catalogued designation: offer
+        "Use custom thread" or "Restore standard" (Codex T7 follow-up). Shown
+        while the stored values conflict; planning refuses until resolved."""
+        from ..threads.resolve import conflicts, restore_standard, use_custom_thread
+        box = QWidget()
+        box.setObjectName("thread_conflict")
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        lab = QLabel()
+        lab.setWordWrap(True)
+        lab.setProperty("role", "hint")
+        row.addWidget(lab, 1)
+        custom = QPushButton("Use custom thread")
+        custom.setObjectName("thread_use_custom")
+        custom.setToolTip("Keep the edited form and pitch; drop the standard class and use the basic PD")
+        std = QPushButton("Restore standard")
+        std.setObjectName("thread_restore_standard")
+        std.setToolTip("Form and pitch from the designation again")
+        row.addWidget(custom)
+        row.addWidget(std)
+        lay.addWidget(box)
+
+        def update(*_):
+            f = self.doc.job.feature(fid)
+            con = conflicts(f.params) if f is not None else ()
+            box.setVisible(bool(con))
+            if con:
+                lab.setText(f"Differs from {f.params.get('designation')}: "
+                            + "; ".join(c.text() for c in con) + ".")
+        custom.clicked.connect(lambda: self.doc.edit("Use custom thread",
+                                                     lambda j: use_custom_thread(j.feature(fid).params)))
+        std.clicked.connect(lambda: self.doc.edit("Restore standard thread",
+                                                  lambda j: restore_standard(j.feature(fid).params)))
+        pf.edited.connect(update)
+        update()
 
 
 def _set_param(params: dict, key: str, value) -> None:

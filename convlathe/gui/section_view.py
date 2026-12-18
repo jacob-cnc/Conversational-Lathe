@@ -78,6 +78,9 @@ LEGEND_PATHS = [("Feed / cut", "cut", Qt.SolidLine), ("Entry", "entry", Qt.Solid
                 ("Rapid", None, Qt.DashLine), ("Transfer", "transfer", Qt.SolidLine)]
 
 
+_KEEP = object()
+
+
 def _pt(p) -> QPointF:
     return QPointF(p[0], -p[1])
 
@@ -161,8 +164,10 @@ class SectionView(QGraphicsView):
         self.plan = None
         self.section = None
         self.zones = None                # PartZones for the shown stage
-        self.refined = None              # (PartZones, (z0, z1), dz) or None
+        self.refined = None              # (PartZones, (z0, z1), dz[, playback position]) or None
         self.refine_note = ""
+        self.stock_note = ""             # Preview E: "Stock: before operation" ...
+        self._zone_items: List = []      # scene items of the stock layers (zone-only redraws)
         self.playback_index: Optional[int] = None      # span index in self.sequence
         self.playback_fraction: float = 1.0
         self.tool_note = ""
@@ -231,6 +236,38 @@ class SectionView(QGraphicsView):
         self.refined = refined
         self.refine_note = note
         self.rebuild()
+
+    def update_stock(self, zones=_KEEP, refined=_KEEP, note=None, refine_note=None) -> None:
+        """Replace only the stock layers (Preview E): path items, the tool
+        and the cursor stay alive, so progressive stock during playback does
+        not rebuild thousands of path items."""
+        if zones is not _KEEP:
+            self.zones = zones
+        if refined is not _KEEP:
+            self.refined = refined
+        if note is not None:
+            self.stock_note = note
+        if refine_note is not None:
+            self.refine_note = refine_note
+        sc = self.scene()
+        for it in self._zone_items:
+            if it.scene() is sc:
+                sc.removeItem(it)
+        self._zone_items = []
+        self._draw_zones(self._r_cap())
+        self.viewport().update()
+
+    def set_stock_note(self, note: str) -> None:
+        if note != self.stock_note:
+            self.stock_note = note
+            self.viewport().update()
+
+    def prime_loops(self, zones, r_cap: float, loops) -> None:
+        """Seed the loop cache with loops traced off the GUI thread."""
+        cache = self.__dict__.setdefault("_loop_cache", OrderedDict())
+        cache[(id(zones), round(float(r_cap), 6))] = (zones, loops)
+        while len(cache) > 24:
+            cache.popitem(last=False)
 
     def set_debug(self, on: bool) -> None:
         """F12 visual debug overlay (display only)."""
@@ -318,6 +355,7 @@ class SectionView(QGraphicsView):
     def rebuild(self) -> None:
         sc = self.scene()
         sc.clear()
+        self._zone_items = []
         self._marker = None
         self._tool_item = None          # (shape, group); scene.clear() deleted the items
         seq = self._ensure_sequence()
@@ -377,6 +415,7 @@ class SectionView(QGraphicsView):
                 bg = sc.addRect(QRectF(window[0], -r_cap, window[1] - window[0], 2 * r_cap),
                                 QPen(Qt.NoPen), QBrush(QColor(t.view_bg)))
                 bg.setZValue(-14)
+                self._zone_items.append(bg)
             for zi, zone in enumerate(ZONE_ORDER):
                 if not self.layers.get(zone, False) or not loops.get(zone):
                     continue
@@ -412,6 +451,7 @@ class SectionView(QGraphicsView):
                         if not mask.isEmpty():
                             path = path.subtracted(mask)
                     item = sc.addPath(path, edge, brush)
+                    self._zone_items.append(item)
                     item.setZValue(-12 + zi * 0.1 + (0.05 if window else 0))
                     if not flip:
                         item.setData(0, ("zone", zone))
@@ -434,6 +474,7 @@ class SectionView(QGraphicsView):
                 for p in run[1:]:
                     path.lineTo(f(p))
                 item = self.scene().addPath(path, pen)
+                self._zone_items.append(item)
                 item.setZValue(-11)
 
     def _draw_features(self) -> None:
@@ -656,6 +697,7 @@ class SectionView(QGraphicsView):
         painter.setPen(QColor(t.muted))
         xdir = "+X ↓ toward operator" if self.x_down else "+X ↑"
         painter.drawText(10, 16, f"Z → right · {xdir} · X shown as Ø ({self.units.value})"
+                         + (f" · {self.stock_note}" if self.stock_note else "")
                          + (f" · {self.refine_note}" if self.refine_note else ""))
         painter.restore()
         if self.debug:
