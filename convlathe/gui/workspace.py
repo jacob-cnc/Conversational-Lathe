@@ -199,17 +199,11 @@ class Toast(QFrame):
         self._timer.start(ms)
 
 
-# Playback speed (Jacob 2026-12-18): 100 % is one quarter of the original
-# 100 % (60 ms -> 240 ms per move), adjustable from 1 % to 200 %. Stored under
-# QSettings "playback_pct" so percentages saved on the old scale are ignored.
+# Playback speed (Jacob 2026-12-18): 1–200 %, saved as QSettings "playback_pct".
+# 100 % is a quarter of the original rate; since preview PR C the rate is
+# distance based (preview/timing.py: a 5 mm feed takes 240 ms at 100 %).
 PLAY_BASE_MS = 240
 PLAY_SPEED_MIN, PLAY_SPEED_MAX, PLAY_SPEED_DEFAULT = 1, 200, 100
-
-
-def play_interval_ms(percent: int) -> int:
-    """Timer interval per move for a playback speed in percent."""
-    p = min(max(int(percent), PLAY_SPEED_MIN), PLAY_SPEED_MAX)
-    return max(1, int(round(PLAY_BASE_MS * 100.0 / p)))
 
 
 class ReadoutRow(QWidget):
@@ -242,7 +236,7 @@ class ReadoutRow(QWidget):
         self.readout.setFont(theme.mono_font(9.5))
         self.readout.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.readout.setMinimumWidth(self.readout.fontMetrics().horizontalAdvance("Z -0000.0000   Ø 0000.0000 mm") + 8)
-        # playback speed, percent of the base rate (PLAY_BASE_MS per move)
+        # playback speed, percent of the 100 % visual rate (preview/timing.py)
         self.speed = QSlider(Qt.Horizontal)
         self.speed.setRange(PLAY_SPEED_MIN, PLAY_SPEED_MAX)
         self.speed.setValue(PLAY_SPEED_DEFAULT)
