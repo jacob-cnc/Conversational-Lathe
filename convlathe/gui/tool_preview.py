@@ -135,8 +135,11 @@ def _turning(tool, g: ToolGeometry) -> Tuple[Pt, float]:
     left, internal = pose(tool)
     hs = -1.0 if internal else 1.0            # holder side in r (away from the work)
     fs = 1.0 if left else -1.0                # feed direction in z
-    front, back = tool.front_angle, tool.back_angle
-    assumed_angles = False
+    from ..tools.mounting import axis_angles
+    front, back, known = axis_angles(tool)    # AXIS values by the tool's convention (TE-1)
+    assumed_angles = front is not None and back is not None and not known
+    if assumed_angles:
+        g.notes.append("angle convention unknown")
     if front is None or back is None:         # catalog default in the RH OD pose, mounted once
         f0 = float(extra.get("kappa") or (60.0 if tool.kind.startswith("thread") else 95.0))
         inc = spec.included if spec and spec.included else (60.0 if tool.kind.startswith("thread") else 80.0)
@@ -144,10 +147,10 @@ def _turning(tool, g: ToolGeometry) -> Tuple[Pt, float]:
         front = mf if front is None else front
         back = mb if back is None else back
         assumed_angles = True
-    front, back = float(front), float(back)   # mounted LinuxCNC angles, drawn as they are (TE-1)
+    front, back = float(front), float(back)   # AXIS angles: edge outward along (cos a, sin a)
     if assumed_angles:
         g.notes.append("edge angles assumed")
-    u1, u2 = _dir(180.0 - front), _dir(180.0 - back)
+    u1, u2 = _dir(front), _dir(back)
     L, assumed_len = (spec.edge if spec and spec.edge else None), False
     if L is None:
         L, assumed_len = (10.0 if tool.kind.startswith("thread") else 12.0), True
@@ -184,14 +187,14 @@ def _turning(tool, g: ToolGeometry) -> Tuple[Pt, float]:
     # angle arcs: LinuxCNC measures clockwise from a line parallel to Z+
     ra = min(L * 0.55, 7.0)
     for key, ang, rr_, lab in (("front_angle", front, ra, "front"), ("back_angle", back, ra * 0.7, "back")):
-        a0 = 180.0 - ang                       # edge direction (CCW from +Z)
+        a0 = ang                               # edge direction (AXIS: CCW from +Z)
         a1 = 180.0 if fs < 0 else 0.0          # the feed direction
         d = (a1 - a0 + 180) % 360 - 180
         g.prims.append(Prim("arc", _arc(s, rr_, a0, a0 + d), key, label=f"{lab} {_fmt(ang)}°",
                             label_at=_add(s, _dir(a0 + d / 2), rr_ * 1.2), assumed=assumed_angles))
     kap = extra.get("kappa")
     if kap is not None:
-        a0 = 180.0 - front
+        a0 = front
         a1 = 180.0 if fs < 0 else 0.0
         d = (a1 - a0 + 180) % 360 - 180
         g.prims.append(Prim("arc", _arc(s, ra * 1.3, a0, a0 + d), "kappa",

@@ -65,6 +65,8 @@ def set_value(tool, key: str, value) -> None:
         tool.lateral = bool(value)
     else:
         setattr(tool, key, value)
+        if key in ("front_angle", "back_angle") and not (tool.extra or {}).get("angle_convention"):
+            tool.extra["angle_convention"] = "axis"      # the editor's angle fields are LinuxCNC values
     inserts.mark_override(tool, key)
 
 
