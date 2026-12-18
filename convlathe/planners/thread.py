@@ -25,7 +25,8 @@ from typing import List, Optional
 from ..model.document import Operation
 from ..plan.moves import Move, MoveKind, OpResult, Purpose
 from ..threads.g76 import g76_motion
-from ..threads.pd_target import effective_tip, thread_roots, tip_diameter, tool_flank_angle
+from ..threads.pd_target import tip_diameter, tool_flank_angle
+from ..threads.resolve import resolve_thread, thread_dims
 from ..threads import thread_data as td
 from ..threads.sync import check_starts, check_sync, path_k, start_offsets, start_phases
 from ..units import MM_PER_IN
@@ -33,47 +34,8 @@ from ..validation.findings import Finding, Severity
 from .base import PlanContext, Planner, register
 
 
-def _resolve(fp: dict, side: str = "od") -> dict:
-    """Feature params -> crest/root diameters (mm), pitch, form, entry angle.
-    Internal comes from an explicit ``internal`` param, else the feature side."""
-    internal = bool(fp.get("internal", side == "id"))
-    out = {"internal": internal, "starts": int(fp.get("starts", 1)),
-           "z_front": float(fp["z_front"]), "z_back": float(fp["z_back"]),
-           "taper": float(fp.get("taper_per_dia", 0.0)), "source": "custom"}
-    desig = fp.get("designation")
-    if desig:
-        s = td.size(desig)
-        cls = fp.get("thread_class") or (td.classes(s.type, internal)[0] if td.classes(s.type, internal) else "")
-        der = td.derive(s.type, desig, cls, s.form, internal, s.pitch)
-        pitch = s.pitch * MM_PER_IN
-        major = float(fp.get("d_major", s.major * MM_PER_IN))
-        root = (s.major + der.root_offset) * MM_PER_IN
-        if s.type == "NPT":
-            npt = td.npt_data(desig)
-            out["taper"] = td.NPT_TAPER
-            major = float(fp.get("d_major", npt.major_small_end * MM_PER_IN))
-            root = major - 2 * der.form_depth * MM_PER_IN if not internal else major
-        out.update(pitch=pitch, form=s.form, entry=der.entry_angle, d_major=major, d_root=root,
-                   source=der.source)
-        if internal:
-            out["d_crest"] = float(fp.get("d_crest", (der.pilot or s.tap_drill[1]) * MM_PER_IN))
-    else:
-        form = fp.get("form", "60")
-        pitch = float(fp["pitch"])
-        major = float(fp["d_major"])
-        depth = td.basic_depth(form, pitch / MM_PER_IN, internal) * MM_PER_IN
-        out.update(pitch=pitch, form=form, entry=td.FORMS[form][1], d_major=major,
-                   source=f"basic {form}")
-        if internal:
-            out["d_crest"] = float(fp.get("d_crest", major - 2 * depth))
-            out["d_root"] = major
-        else:
-            out["d_root"] = major - 2 * depth
-    if internal:
-        out["depth"] = (out["d_root"] - out["d_crest"]) / 2.0
-    else:
-        out["depth"] = (out["d_major"] - out["d_root"]) / 2.0
-    return out
+# the single thread resolution (Codex T7 follow-up); kept here under its old name
+_resolve = thread_dims
 
 
 def depth_schedule(total: float, passes: Optional[int], first_doc: Optional[float],
@@ -105,18 +67,27 @@ class ThreadPlanner(Planner):
             res.findings.append(Finding("THREAD_NO_FEATURE", Severity.REFUSE,
                                         "thread operation needs a thread feature", op_id=op.id))
             return res
-        try:
-            t = _resolve(feat.params, getattr(feat, "side", "od") or "od")
-        except (KeyError, ValueError) as exc:
+        rt = resolve_thread(ctx.job, feat)
+        if rt.dims is None:
             res.findings.append(Finding("THREAD_DEFINITION", Severity.REFUSE,
-                                        f"thread definition incomplete: {exc}", op_id=op.id,
+                                        f"thread definition incomplete: {rt.error}", op_id=op.id,
                                         feature_id=feat.id))
             return res
+        if rt.conflicts:
+            res.findings.append(Finding(
+                "THREAD_INPUT_CONFLICT", Severity.REFUSE,
+                f"{feat.name or feat.id}: stored " + "; ".join(c.text() for c in rt.conflicts)
+                + f" disagree with the designation {feat.params.get('designation')!r}. Nothing is "
+                "planned from a contradictory thread definition", op_id=op.id, feature_id=feat.id,
+                inputs={c.key: {"stored": c.stored, "standard": c.standard} for c in rt.conflicts},
+                actions=["use custom thread", "restore standard"]))
+            return res
+        t = dict(rt.dims)
         p = op.params
         prof = ctx.profile
         internal = t["internal"]
-        if not internal and feat.params.get("pd_target") is not None:
-            self._root_from_pd(t, feat, ctx.tool, res, op, ctx.job)
+        if not internal and rt.pd_target is not None:
+            self._root_from_pd(t, feat, ctx.tool, res, op, rt)
         sgn = 1.0 if internal else -1.0          # direction of cutting into the part, in r
         lead = t["pitch"] * t["starts"]
         rpm = float(p.get("rpm", prof.spindle.get("default_rpm", 300)))
@@ -246,14 +217,18 @@ class ThreadPlanner(Planner):
         return res
 
     @staticmethod
-    def _root_from_pd(t: dict, feat, tool, res: OpResult, op: Operation, job) -> None:
+    def _root_from_pd(t: dict, feat, tool, res: OpResult, op: Operation, rt) -> None:
         """T5: the root comes from ``pd_target`` and the tool tip, not the class
-        minor max. Optional ``minor_max`` / ``minor_min`` (mm) on the feature bound it."""
+        minor max. Optional ``minor_max`` / ``minor_min`` (mm) on the feature
+        bound it. Root, tip and the final operation come from the single
+        resolution ``rt`` (``threads.resolve``)."""
         fp = feat.params
-        tip = effective_tip(tool, t["form"]) if tool is not None else None
+        mine = rt.op(op.id)
+        tip = mine.tip if mine is not None else None
         radius, flat = (tip.radius, tip.flat) if tip else (0.0, None)
-        pd = float(fp["pd_target"])
-        root = tip_diameter(pd, t["pitch"], t["form"], radius, flat)
+        pd = rt.pd_target
+        root = mine.root if mine is not None and mine.root is not None else \
+            tip_diameter(pd, t["pitch"], t["form"], radius, flat)
         t["d_root"], t["depth"] = root, (t["d_major"] - root) / 2.0
         t["source"] = f"{t['source']}, PD target"
         res.stats.update(pd_target=pd, d_root=root, tip_radius=radius, tip_flat=flat)
@@ -265,32 +240,38 @@ class ThreadPlanner(Planner):
                 (f"T{tool.number} declares a {tool_angle:g}° flank" if tool_angle is not None
                  else f"T{tool.number} has no flank angle (insert code or flank_angle)")
                 + f"; the thread form is {form_angle:g}°. Depth uses the form angle, the material "
-                + ("simulation the tool's" if tool_angle is not None else "simulation assumes 60°"), op_id=op.id, feature_id=feat.id,
+                + ("simulation the tool's" if tool_angle is not None else "simulation assumes 60°"),
+                op_id=op.id, feature_id=feat.id,
                 inputs={"tool_angle": tool_angle, "form_angle": form_angle}, actions=["set the tool's flank angle"]))
-        roots = thread_roots(job, feat)
-        if len(roots) > 1:
-            final_op, final_root = roots[-1]
-            if final_op.id == op.id:
-                res.findings.append(Finding(
-                    "THREAD_FINAL_OP", Severity.INFO,
-                    f"{len(roots)} thread operations cut this feature; this last one sets the finished "
-                    f"root Ø{final_root:.4f} mm", op_id=op.id, feature_id=feat.id,
-                    inputs={"roots": {o.name or o.id: r for o, r in roots}}))
-            elif root < final_root - 1e-3:
-                res.findings.append(Finding(
-                    "THREAD_ROOT_BELOW_FINAL", Severity.WARNING,
-                    f"this operation cuts to Ø{root:.4f} mm, deeper than the finished root Ø{final_root:.4f} mm "
-                    f"set by {final_op.name or final_op.id}", op_id=op.id, feature_id=feat.id,
-                    inputs={"root": root, "final_root": final_root, "final_op": final_op.id},
-                    actions=["reorder the operations", "change tool"]))
-        saved = fp.get("d_root")
-        if saved is not None and abs(float(saved) - root) > 1e-3:
-            # T7: a saved derived root is kept for offline review only
+        final = rt.op(rt.final_op_id) if rt.final_op_id else None
+        is_final = rt.final_op_id == op.id
+        if is_final and len(rt.ops) > 1:
+            res.findings.append(Finding(
+                "THREAD_FINAL_OP", Severity.INFO,
+                f"{len(rt.ops)} thread operations cut this feature; this last one sets the finished "
+                f"root Ø{root:.4f} mm", op_id=op.id, feature_id=feat.id,
+                inputs={"roots": rt.roots_by_op, "names": {o.op_id: o.op_name for o in rt.ops}}))
+        elif not is_final and rt.final_root is not None and root < rt.final_root - 1e-3:
+            res.findings.append(Finding(
+                "THREAD_ROOT_BELOW_FINAL", Severity.WARNING,
+                f"this operation cuts to Ø{root:.4f} mm, deeper than the finished root "
+                f"Ø{rt.final_root:.4f} mm set by {final.op_name}", op_id=op.id, feature_id=feat.id,
+                inputs={"root": root, "final_root": rt.final_root, "final_op": rt.final_op_id},
+                actions=["reorder the operations", "change tool"]))
+        elif not is_final and rt.final_root is None and rt.status == "missing_tool":
+            res.findings.append(Finding(
+                "THREAD_FINAL_UNRESOLVED", Severity.WARNING,
+                f"the finishing thread operation {final.op_name} has no tool, so the finished root "
+                "and the linked relief are unresolved; this operation's root is not used in its place",
+                op_id=op.id, feature_id=feat.id, inputs={"final_op": rt.final_op_id}))
+        saved = rt.saved_root
+        if is_final and saved is not None and rt.final_root is not None and abs(saved - rt.final_root) > 1e-3:
+            # T7: a saved derived root is a review snapshot of the FINISHED root
             res.findings.append(Finding(
                 "THREAD_ROOT_STALE", Severity.INFO,
-                f"saved root Ø{float(saved):.4f} mm is stale; this tool cuts to Ø{root:.4f} mm "
+                f"saved root Ø{saved:.4f} mm is stale; the finishing tool cuts to Ø{rt.final_root:.4f} mm "
                 "for the PD target, which is what planning and checks use", op_id=op.id,
-                feature_id=feat.id, inputs={"saved": float(saved), "current": root}))
+                feature_id=feat.id, inputs={"saved": saved, "current": rt.final_root}))
         lo, hi = fp.get("minor_min"), fp.get("minor_max")
         if (hi is not None and root > float(hi) + 1e-6) or (lo is not None and root < float(lo) - 1e-6):
             res.findings.append(Finding(

@@ -122,14 +122,26 @@ def setup_sheet_html(job: Job, profile=None, plan=None, post_result=None,
     if not stock:
         stock.append("Stock not declared")
     dims = []
-    from ..threads.pd_target import resolved_root
+    from ..threads.pd_target import relief_state
+    from ..threads.resolve import resolve_thread
     for f in job.features:
-        root = resolved_root(job, f) if f.kind == "thread" else None
-        if root is not None:          # T7: the planner's current root, not a saved one
-            dims.append(f"<li>{_e(f.name or f.id)} PD target: {_n(f.params['pd_target'], u, Kind.DIAMETER)}, "
-                        f"root with the current tool: {_n(root, u, Kind.DIAMETER)}</li>")
+        rt = resolve_thread(job, f) if f.kind == "thread" else None
+        pd_thread = rt is not None and rt.pd_target is not None
+        skip = set()
+        if pd_thread:                 # T7: the resolved finished root, never a saved one
+            skip = {"d_root", "pd_target"}
+            root = (_n(rt.final_root, u, Kind.DIAMETER) if rt.final_root is not None
+                    else f"<b>unresolved</b> ({_e(rt.status.replace('_', ' '))})")
+            dims.append(f"<li>{_e(f.name or f.id)} PD target: {_n(rt.pd_target, u, Kind.DIAMETER)}, "
+                        f"finished root with the final tool: {root}</li>")
+        if f.kind == "groove" and (f.params or {}).get("relief_for"):
+            skip = {"d_floor"}
+            rf, why = relief_state(job, f)
+            dims.append(f"<li>{_e(f.name or f.id)} relief floor (thread root - clearance): "
+                        + (_n(rf, u, Kind.DIAMETER) if rf is not None else f"<b>unresolved</b> ({_e(why)})")
+                        + "</li>")
         for k, v in f.params.items():
-            if root is not None and k in ("d_root", "pd_target"):
+            if k in skip:
                 continue
             if isinstance(v, (int, float)) and (k.startswith(("d", "z", "pitch", "width", "depth"))):
                 kind = Kind.DIAMETER if k.startswith("d") else Kind.LENGTH

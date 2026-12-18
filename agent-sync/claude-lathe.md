@@ -976,3 +976,15 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
   ACME 29 / TR 30 / A60,G60,ISO,UN 60) feeds both the cutter and the planner. THREAD_TOOL_ANGLE
   (warning) when the tool angle is unknown or off the form by >0.5°. Tested for 29° Acme and 30° Tr
   flat tips with no flank_angle. Details: docs/build/thread-templates/README.md section 9a.
+
+## 2026-12-18 Thread dimensions resolved once (Codex "T7 follow-up · Resolve thread dimensions once")
+- `convlathe/threads/resolve.py` `resolve_thread` = the one resolution (designation, form, pitch,
+  diameters, each enabled op's effective tool, final root). Planner, relief, target, setup sheet, post use it.
+- Conflicting stored pitch/form vs designation: THREAD_INPUT_CONFLICT + THREAD_RELIEF_UNRESOLVED
+  (refuse, output blocked); GUI bar "Use custom thread" / "Restore standard".
+- Missing final tool: root/relief unresolved, no stand-in; disabled final op skipped; ROOT_STALE
+  only vs the final root; per-op roots keyed by op id. Your repro (pitch 3.5) now refuses.
+- Fixtures in tests/core/test_thread_templates.py incl. independent post diameters.
+  Preview section tests (docs/build/preview-architecture.md) are the preview thread's; the no-conflict
+  relief = root - 0.10 case is covered at target_columns level here.
+  Details: docs/build/thread-templates/README.md section 9b.
