@@ -44,6 +44,8 @@ class TargetColumns:
     outer: List[Optional[float]] = field(default_factory=list)   # OD bound (radius) or None
     inner: List[Optional[float]] = field(default_factory=list)   # ID bound (radius) or None
     approximate: List[str] = field(default_factory=list)         # features drawn nominally
+    approx_outer: List[bool] = field(default_factory=list)       # binding OD bound is nominal
+    approx_inner: List[bool] = field(default_factory=list)       # binding ID bound is nominal
 
     def z(self, i: int) -> float:
         return self.z_min + (i + 0.5) * self.dz
@@ -91,10 +93,11 @@ def _feature_bounds(f) -> List[Tuple[str, List[Tuple[float, float]]]]:
 
 
 def target_columns(job, z_min: float, dz: float, n: int) -> TargetColumns:
-    tc = TargetColumns(z_min, dz, n, [None] * n, [None] * n)
+    tc = TargetColumns(z_min, dz, n, [None] * n, [None] * n, [], [False] * n, [False] * n)
     for f in job.features:
         for side, pts in _feature_bounds(f):
-            if f.kind in ("thread", "hole") or (f.kind == "groove" and not (f.params or {}).get("profile")):
+            approx = f.kind in ("thread", "hole") or (f.kind == "groove" and not (f.params or {}).get("profile"))
+            if approx:
                 tc.approximate.append(f.id)
             for (za, ra), (zb, rb) in zip(pts, pts[1:]):
                 lo, hi = min(za, zb), max(za, zb)
@@ -108,10 +111,12 @@ def target_columns(job, z_min: float, dz: float, n: int) -> TargetColumns:
                     r = ra + t * (rb - ra)
                     if side == "od":
                         cur = tc.outer[i]
-                        tc.outer[i] = r if cur is None else min(cur, r)
+                        if cur is None or r < cur:
+                            tc.outer[i], tc.approx_outer[i] = r, approx
                     else:
                         cur = tc.inner[i]
-                        tc.inner[i] = r if cur is None else max(cur, r)
+                        if cur is None or r > cur:
+                            tc.inner[i], tc.approx_inner[i] = r, approx
     return tc
 
 
