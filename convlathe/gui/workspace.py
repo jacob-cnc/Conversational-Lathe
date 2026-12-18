@@ -220,6 +220,14 @@ class ReadoutRow(QWidget):
         self.play_btn.setFixedWidth(36)
         self.play_btn.setCheckable(True)
         self.play_btn.setToolTip("Play the toolpath")
+        # single step: one motion move back / forward, pauses playback
+        self.step_back = QPushButton("⏮")
+        self.step_fwd = QPushButton("⏭")
+        for b, tip in ((self.step_back, "Step back one move (pauses playback)"),
+                       (self.step_fwd, "Step forward one move (pauses playback)")):
+            b.setFixedWidth(32)
+            b.setToolTip(tip)
+            b.setEnabled(False)
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setEnabled(False)
         self.play_label = QLabel("No moves")
@@ -243,7 +251,9 @@ class ReadoutRow(QWidget):
         self.speed_label.setProperty("role", "muted")
         self.speed_label.setMinimumWidth(self.speed_label.fontMetrics().horizontalAdvance("200 %") + 6)
         self.speed.valueChanged.connect(lambda v: self.speed_label.setText(f"{v} %"))
+        lay.addWidget(self.step_back)
         lay.addWidget(self.play_btn)
+        lay.addWidget(self.step_fwd)
         lay.addWidget(self.speed)
         lay.addWidget(self.speed_label)
         lay.addWidget(self.slider, 3)
