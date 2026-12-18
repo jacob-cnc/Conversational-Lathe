@@ -94,3 +94,32 @@ Timing references: [Qt timer overruns](https://doc.qt.io/qt-6/qtimer.html#accura
 ### Scope boundaries
 
 No new tool offsets, automatic table changes, inferred chuck model, extra thread standards, live machine control or mandatory 3D dependencies. Preserve the lightweight workflow. Surface missing physical dimensions where they matter without requiring an operator to finish a catalog record just to preview a simple move.
+
+## Preview B · Measured tool geometry and acceptance fixtures
+
+Measured the Python geometry returned by the [tool editor](../../convlathe/gui/tool_preview.py) and [material cutter](../../convlathe/material/cutter.py) on ea83a25. Measurements are in local (Z, radial X) millimetres before any view transform. These checks exercise data and geometry, not rendering performance or machine accuracy.
+
+### Geometry worth reusing
+
+- For turning and boring, the editor's trailing nose tangency minus its nose-center marker matched the resolved end-edge tangent to within 3 × 10⁻¹⁶ mm on Q1–4. Used the corresponding stock turning and boring inserts with the mounted versions of local 95°/175°. This checks internal consistency only. Keep TE-1 provenance and the installed-controller check.
+- For the stock OD groove, ID groove and parting blades, all nine compatible back/front/center cases matched the cutter at both ends of the straight cutting edge after anchoring the editor's nose marker. Exercise Q1/2/6 externally and Q3/4/8 internally.
+- For a 3 mm face blade touching a Z−3 floor between Ø40 and Ø46, with 0.2 mm inner and 0.4 mm outer radii, inner Q2, center Q7 and outer Q3 all gave the same straight edge from (−3, 20.2) to (−3, 22.6). Preserve this invariant through stepping, zoom and unit changes.
+
+### Threading needs its own working end
+
+Building all 70 job templates with [thread_templates](../../convlathe/thread_templates/__init__.py) exposed the same discrepancy on ea83a25 and PR 36 at b1f791c. Measure the included angle between the two editor edge rays pointing away from the nose. Compare it with the resolved flat or radius and angle, then check the cutter endpoints. This test concerns the **tool drawing**, not the correctness of any tolerance table.
+
+| Template group | Count | Current editor geometry | Required working end |
+|---|---:|---|---|
+| Inch and metric 60° | 57 | Rounded 60°, generic Q marker | Round form centered on the programmed thread point, using the effective tip radius |
+| Acme | 9 | Rounded 60° | 29° flanks meeting the resolved tip flat |
+| Metric Tr | 4 | Rounded 60° | 30° flanks meeting the resolved tip flat |
+
+The editor routes thread tools through the turning builder. A threading move's [tip reference](../../convlathe/planners/thread.py) is **the center of the cutting form at depth**. Placing the editor's generic Q tip there would shift the round contact in +Z by 0.05 mm in 39 templates, 0.15 mm in 17 and 0.04375 mm in one. This is a prospective anchoring error if that marker is reused. The old crosshair does not yet animate the editor shape.
+
+**Contract for Claude.** Resolve a thread cutting profile once, with the same effective tip and confidence as T7. Give it an explicit thread-point anchor at (0, 0). For a flat F use endpoints (−F/2, 0) and (+F/2, 0). At radial distance h toward the holder, half-width is F/2 + h tan(α/2), with α the included angle. For a round tip of radius R, set its center at (0, sR) where s = +1 OD or −1 ID. The tangent points are (±R cos(α/2), sR[1 − sin(α/2)]). Extend each flank tangentially and clip to known insert limits. Reflect only the radial direction for ID. Preserve the machine Q for other references. Do not feed the display anchor back into the post.
+
+- **Acme 3/4-6** template `acme/3-4-6-acme-3g` must touch at Z ±0.71886233 mm relative to the tip midpoint. **Tr20×4** template `tr/tr20x4-7e` must touch at Z ±0.665 mm. Use these as fixed expectations independent of drawing code.
+- In `un/1-4-20-unc-3a`, change only `extra.tip_radius` from 0.05 to 0.17 mm. Today the cutter radius changes but the editor geometry stays identical. The editor and playback must both update. The contact midpoint stays fixed while the nose center moves 0.12 mm radially. Invalidate cached geometry even when T and generic nose radius stay unchanged.
+- Compare the tip under a 60° OD and ID fixture at the same axial station. For R = 0.2 mm the two tangencies must be at Z ±0.17320508 mm and radial offset +0.1 mm OD or −0.1 mm ID. Show any generic Q marker separately in diagnostics only. Never imply the modeled flank beyond a round nose proves material removal where the cutter model lacks it.
+- Leave the previous [drill reference finding](../../agent-sync/codex-lathe.md) independent of this rendering change. Compare generated text before and after the thread drawing change to confirm that only visualization changed.

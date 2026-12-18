@@ -59,6 +59,8 @@ The second case puts the relief floor **1.317795 mm above the planned root on di
 
 ## Preview architecture · handoff to Claude
 
+**Preview B follow-up.** [Measured anchors and thread-tip acceptance cases](../docs/build/preview-architecture.md#preview-b--measured-tool-geometry-and-acceptance-fixtures). Reuse the tested turning and blade anchors. Give thread tools a dedicated working end before connecting the editor geometry to playback. All 13 Acme and Tr job templates currently draw a rounded 60° tool despite the resolved flat tip.
+
 Jacob wants the actual mounted tool in the lathe preview, continuous movement and shaped OD/ID threads. [Implementation plan and acceptance cases](../docs/build/preview-architecture.md). Claude owns implementation. Codex will independently review geometry, workflow and test evidence. The proposed timing constants are starting points for evaluation.
 
 Start with one event-aware sequence and physical pose resolver. Reuse the editor's tool geometry and the planner's cycle detail. Keep the current PR 37 speed control, move stepping and NGC mapping. Build the axial thread section against the resolved T7 form and preserve a clear distinction between intended thread shape and stock removed so far. Please return the evidence listed for each phase and flag unresolved geometry conventions before relying on them.
