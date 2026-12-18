@@ -126,9 +126,26 @@ def describe(job, op, units: Units = Units.MM) -> ProfileSummary:
     if s.rough_on and s.single_d is not None:
         s.rough_d = s.single_d + sign * 2.0 * s.leave_x
     if s.finish_on:
-        left, probs = finish_schedule(s.leave_x, s.leave_z, s.passes, fin.get("final_x"), fin.get("final_z"))
+        fx, fz = s.leave_x, s.leave_z
+        auto_incoming = False
+        if not s.rough_on and s.passes > 1:
+            # R2-Q3: finish only divides the incoming stock
+            from .profile_op import incoming_setting
+            inc = incoming_setting(fin)
+            if inc["mode"] == "manual":
+                fx, fz = inc["x"] or 0.0, inc["z"] or 0.0
+                if inc["x"] is None and inc["z"] is None:
+                    s.problems.append("Manual incoming stock needs the X and Z stock on the part.")
+            else:
+                auto_incoming = True
+                s.notes.append(f"{s.passes} finish cuts divide the incoming stock measured from the material "
+                               "(Auto). Enter Manual X and Z when the material is not modelled.")
+        if auto_incoming:
+            probs = []
+        else:
+            left, probs = finish_schedule(fx, fz, s.passes, fin.get("final_x"), fin.get("final_z"))
         s.problems += probs
-        if not probs:
+        if not probs and not auto_incoming:
             s.finish_left = list(left)
             if s.single_d is not None:
                 s.finish_ds = [s.single_d + sign * 2.0 * x for x, _z in left]
@@ -265,3 +282,105 @@ def set_section_value(op, section: Optional[str], key: str, value) -> None:
 
 def is_profile(op) -> bool:
     return op is not None and op.type == PROFILE_TYPE
+
+
+# ---------------------------------------------------------------------------
+# face stock front in the inspector (R6-Q5, R2-Q4)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class FaceStock:
+    state: str = "unknown"        # measured | material | empty | unknown | pending
+    front: Optional[float] = None
+    source: str = ""
+    removal: Optional[float] = None
+    stale: bool = False           # from a plan of an earlier revision
+    text: str = ""
+
+
+def face_stock(job, op, plan=None, units: Units = Units.MM) -> FaceStock:
+    """The face's stock front for the inspector: the measured value, or
+    Auto's front, source and material to remove from the current plan's
+    first face stage. Without a plan, a lightweight calculation when this
+    profile is the first enabled toolpath (the incoming material is then
+    the declared setup); otherwise "pending". A plan from an earlier
+    revision is shown but marked stale. Nothing here changes planning."""
+    prm = normalized(op)
+    face = prm["face"]
+    out = FaceStock()
+    leave = float(prm.get("leave_axial") or 0.0)
+    z = face.get("z")
+    if z is None:                       # blank = the profile's front
+        st = next((x for x in expand_stages(op, job).stages if x.key in ("face_rough", "face_finish")), None)
+        z = st.op.params.get("z") if st is not None else None
+    if face.get("stock_front") is not None:
+        out.state, out.front, out.source = "measured", float(face["stock_front"]), "measured"
+        if z is not None:
+            out.removal = max(0.0, out.front - float(z))
+    else:
+        stats, stale = _face_stats(job, op, plan)
+        if stats is None:
+            out.state = "pending"
+        else:
+            out.stale = stale
+            out.state = stats.get("auto_status") or ("unknown" if stats.get("material_to_remove") is None
+                                                       else "material")
+            out.front = stats.get("stock_front")
+            out.source = stats.get("stock_source", "")
+            out.removal = stats.get("material_to_remove")
+    out.text = _face_stock_text(out, leave, units)
+    return out
+
+
+def _face_stats(job, op, plan):
+    """(stats of the first face stage, stale) from ``plan``, else from a
+    lightweight plan of that stage alone when nothing runs before it."""
+    keys = ("face_rough", "face_finish")
+    if plan is not None:
+        by_id = {o.op_id: o for o in getattr(plan, "ops", [])}
+        for k in keys:
+            r = by_id.get(f"{op.id}#{k}")
+            if r is not None and r.stats.get("stock_source") is not None:
+                return r.stats, getattr(plan, "job_revision", None) != getattr(job, "revision", None)
+    first = next((o for o in job.operations if o.enabled), None)
+    if first is None or first.id != op.id:
+        return None, False
+    try:
+        from ..material.section import Section
+        from ..planners import PlanContext, get_planner
+        from ..plan.job_planner import _load_planners
+        from ..profiles import get_profile
+        _load_planners()
+        ex = expand_stages(op, job)
+        st = next((x for x in ex.stages if x.key in keys), None)
+        if st is None:
+            return None, False
+        tool = job.tool(st.op.tool_id) if st.op.tool_id else None
+        ctx = PlanContext(job=job, profile=get_profile(job.machine), material=Section.from_setup(job),
+                          tool=tool)
+        res = get_planner("face").plan(st.op, ctx)
+        return (res.stats if res.stats.get("stock_source") is not None else None), False
+    except Exception:            # a display aid never takes the inspector down
+        return None, False
+
+
+def _face_stock_text(fs: FaceStock, leave: float, units: Units) -> str:
+    ax = lambda v: _n(v, Kind.AXIAL, units)       # noqa: E731
+    lv = f"Z leave {ax(leave)} {units.value} (the profile's Z stock to leave)."
+    stale = " (from the last preview; edited since, updating)" if fs.stale else ""
+    if fs.state == "measured":
+        if fs.removal is None:
+            return f"Stock front: measured Z{ax(fs.front)}. {lv}"
+        return f"Material to remove: {ax(fs.removal)} {units.value} (measured front Z{ax(fs.front)}). {lv}"
+    if fs.state == "pending":
+        return f"Stock front: Auto, resolved from the material in the face band at the next preview. {lv}"
+    if fs.state == "unknown":
+        return ("Stock front: Auto cannot establish it: the space in front of the face is unknown, not air"
+                f"{stale}. One finish pass at the face Z is assumed; enter the measured front in "
+                f"Stock front Z above to rough it. {lv}")
+    if fs.state == "empty":
+        return f"Stock front: Auto found no stock in the face band{stale}: nothing to face. {lv}"
+    rem = f"{ax(fs.removal)} {units.value}" if fs.removal is not None else "unknown"
+    front = f"Z{ax(fs.front)}" if fs.front is not None else "unknown"
+    src = fs.source.replace("Auto: ", "") if fs.source else "the material in the face band"
+    return f"Auto stock front {front} ({src}){stale}. Material to remove: {rem}. {lv}"

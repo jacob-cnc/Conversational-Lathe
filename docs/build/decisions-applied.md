@@ -316,3 +316,20 @@ Evidence and numbers: `agent-sync/claude-lathe.md` "Rev 5 follow-up · N1". Simu
 | Equivalence checks and tolerances | unchanged | uncertainty terms are N6's |
 
 Readings and numbers: `agent-sync/claude-lathe.md` "Rev 5 follow-up · N3". Programmed geometry only; no machine runs.
+
+## Rev 5 follow-up · N2 · profile finishing and face stock (branch claude/project-thread-xv6jou)
+
+| Item | Status | Where |
+|---|---|---|
+| Prove intermediate cuts keep the next allowance after simplification and posting | done | `planners/envelope_check.py` (`qualify`: planned, posted mm, posted inch), `finish.Finish._intermediate`; test re-measures the replayed NGC |
+| Check block counts and motion quality | done | `stats["intermediate"]`, `FINISH_SHORT_BLOCKS` |
+| Detect overhangs before the height field; refuse with an alternative | done | `envelope_check.overhang`, `FINISH_OVERHANG` |
+| Prefer analytic lines and arcs | done | `envelope_check.fit_arcs` + Douglas-Peucker line runs |
+| Disclose mixed compensation | done | `FINISH_MIXED_COMP` |
+| Remove the fixed .5 mm face extension; reach from local stock, tool and approach; no residual ring; no extra skim | done | `rough._face_ring_reach`, `profile_op.expand_stages` |
+| Finish-only multiple cuts from reliable incoming material; Manual X/Z | done | `finish.measure_incoming`, `_incoming_totals`, profile `finish.incoming*`, inspector fields |
+| Unknown ≠ air; explain why Auto cannot rough; single-pass assumption | done | `face.py` `STOCK_ASSUMED`, `FINISH_INCOMING_UNKNOWN`, `FRONT_REACH_ASSUMED` |
+| Inspector shows Auto front, source, removal; stale/unknown marked | done | `profile_summary.face_stock`, `profile_form._FaceStockLabel` |
+| N1 finding: bead-contour / bead-recess native replay mismatch | done | `finish._drop_ambiguous`; `tests/post/test_native_replay.py` 37/37 with rs274 |
+
+Evidence: `agent-sync/claude-lathe.md` "Rev 5 follow-up · N2". Planner and simulator runs only; no machine runs.
