@@ -198,3 +198,29 @@ Programmed geometry only. No machine or application acceptance run is implied.
 
 Fixed on the way: a stored `"native": "auto"` on a drill was truthy and requested native G83; now Auto. SectionView's viewport timer now calls a bound method (the stored `signal.emit` aborted the offscreen GUI suite once PyQt5 was installed).
 Implementation and machine behaviour remain unverified; no machine runs.
+
+## Rev 5.2 · R6 Quick turning and profile inspector (branch claude/project-thread-q5ykjo)
+
+| Item | Status | Where |
+|---|---|---|
+| A1 Two turning choices: OD Profile and ID Profile in the Add menu; separate rough / finish / contour presets kept for saved jobs, not offered | done | `gui/quick.PRESETS` (`listed=False`), `new_operation_from_preset` |
+| A1 inspector: geometry line, profile extent (read-only, R7 edits), Include front face + face fields, Roughing and Finishing sections | done | `gui/profile_form.py` |
+| Checkbox and T stay visible when a section is folded; separate fold arrow; fold state kept across rebuilds | done | `profile_form._Section` |
+| Stage off keeps its inputs and both allowances (Q4); controls of an off stage hidden | done | `profile_summary.set_stage` |
+| Rough only: resulting targets + **Zero X and Z** as one undo | done | `profile_zero_xz` button → `profile_op.zero_allowances` |
+| Both off: not runnable, **Disable toolpath** offered | done | `profile_disable` |
+| Step label follows method/direction: Max DOC (ΔØ) along Z, Max Z step along X, Step (normal) for Contour | done | `profile_form.rough_fields` |
+| Finish: cutting passes, final X (ΔØ) / Z cut, spring passes separate; impossible split flagged at the input | done | `FINISH_FIELDS`, `profile_summary.describe` (`finish_schedule` problems) |
+| Summary "T1 rough to Ø28.4 → T2 finish to Ø28", finish cut targets, stage order with tool changes, separate-finish reason | done | `profile_summary.summary_line`, `finish_targets_text` |
+| Finish face before profile roughing shown only when face, rough and finish are all on | done | `profile_face_first` |
+| Stock front Z Auto / measured and Material to remove (measured front only) | partial | Auto material is computed by the planner at generation; the inspector shows it only for a measured front |
+| Per-stage tool problems (kind, reach, min bore) | done | `profile_form._tool_hint` |
+| Tree: one row "OD Profile · T1 → T2", rough only / finish only; needs-a-tool per enabled stage | done | `profile_summary.tree_detail`, `quick.needs_tool` |
+| §3 A.1 Ø focused on entry, visible OD / ID toggle (Alt+O / Alt+I), Tab Ø → Z front → Z back → stock, Existing bore Ø for ID | done | `gui/panels.QuickEntry` |
+| Return advances while incomplete, then commits; Ctrl+Enter and the Add button from any field | done | `QuickEntry._return`, shortcuts |
+| §3 A.2 consequence line before commit; assumed new tool flagged; Options: stages, tool pair, direction | done | `quick.journal_preview`, Options disclosure (feeds/DOC edited in the inspector) |
+| §3 A.3 reversed Z: normalized pair + Swap; commit swaps the texts so fields match the feature | done | `QuickEntry.swap` |
+| §3 A.4 commit selects ONE profile linked to the new span; Edit rough / Edit finish / Add next diameter; one undo; second Return does not duplicate | done | `api.quick_profile`, `MainWindow.quick_turn`, `QuickEntry.committed` |
+| CLI journal command | open | `cli.py` still calls `api.quick_journal` (separate rough_turn + finish ops) |
+
+Offscreen tests only (`tests/gui/test_r6_profile_inspector.py`); not run in a desktop session or on the machine.

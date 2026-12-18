@@ -1066,6 +1066,9 @@ class ContextForm(QScrollArea):
                            + "Advanced options · " + entry.summary(s, self.units.value))
         head.setObjectName("approach_toggle")
         head.setProperty("inspectKey", head_key)
+        from PyQt5.QtWidgets import QSizePolicy
+        head.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)   # narrow inspector: clip, full text in tip
+        head.setToolTip(head.text()[2:])
         head.setFlat(True)
         head.setCheckable(True)
         head.setChecked(bool(getattr(self, "_approach_open", False)))
@@ -1086,6 +1089,8 @@ class ContextForm(QScrollArea):
                         "entries; drill pecks, threads, Quick Moves and custom blocks keep their own rules.")]
         form = ParamForm()
         form.build(fields, dict(s.overridden), self.units)
+        for lab in form.findChildren(QLabel):      # long labels wrap in a 280 px inspector (R6)
+            lab.setWordWrap(True)
         for f in fields:
             w = form.widgets.get(f.key)
             if isinstance(w, QLineEdit):
@@ -1093,6 +1098,7 @@ class ContextForm(QScrollArea):
         bl.addWidget(form)
         dia = QLabel(f"X clearance on diameter: {fmt_display(s.x_position_diameter_mm, Kind.DIAMETER, self.units)} {u}")
         dia.setObjectName("approach_diameter")
+        dia.setWordWrap(True)
         dia.setProperty("role", "hint")
         bl.addWidget(dia)
         status = QLabel("")

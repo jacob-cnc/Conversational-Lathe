@@ -323,6 +323,10 @@ def build(form, lay, op) -> None:
     _wire_section(form, fsec, oid, "finish", edit)
     lay.addWidget(fsec)
 
+    # ---- Advanced options -> Approach (R3), shared by every stage ----------------------
+    if hasattr(form, "_approach"):
+        form._approach(lay, job, op)
+
 
     def _refresh_summary():
         if sip.isdeleted(line):
