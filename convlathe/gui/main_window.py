@@ -426,7 +426,10 @@ class MainWindow(QMainWindow):
             return                      # already fine enough here
         stages = (self._stage[0], self._stage[1]) if self._stage[1] != self._stage[0] else (self._stage[0],)
         self.readout_row.section_label.setText(f"refining {dz:g} mm…")
-        self._refine_key = self.refiner.request(self.doc.job, self.result.plan, stages, win, dz)
+        # publish the expected identity before any callback can fire: a cache hit
+        # is delivered synchronously from inside request() (Codex preview E)
+        self._refine_key = self.refiner.key(self.doc.job.revision, self.result.plan, stages, win, dz)
+        self.refiner.request(self.doc.job, self.result.plan, stages, win, dz)
 
     def _on_refined(self, r) -> None:
         if r.key != self._refine_key or self._stage is None:
@@ -910,7 +913,8 @@ class MainWindow(QMainWindow):
                 + (f"{'pass' if sp.cycle == 'G76' else 'peck'} {sp.stroke}" if sp.stroke else sp.kind.value) \
                 + " (predicted)"
         tool = f"T{sp.tool}  " if sp.tool is not None else ""
-        self.play_label.setText(f"{span + 1}/{len(seq.spans)}  {tool}{sp.move_id or ''}  {what}  {loc}")
+        note = f"  · {self.view.tool_note}" if self.view.tool_note else ""
+        self.play_label.setText(f"{span + 1}/{len(seq.spans)}  {tool}{sp.move_id or ''}  {what}  {loc}{note}")
         self.play_label.setToolTip(sp.move_id or "")
         if sp.op_id and (prev is None or seq.spans[prev[0]].op_id != sp.op_id):
             self._show_section_for(sp.op_id)

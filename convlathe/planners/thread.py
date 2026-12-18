@@ -159,11 +159,18 @@ class ThreadPlanner(Planner):
                 # Z end and the cycle finishes with a traverse to (Z end, X start)
                 i_r = crest_r(z0) - r_drive
                 expand = []
-                for kind, ez, er in g76_motion((zs, r_drive), z1, i_r, sched[0], t["depth"],
-                                               math.degrees(angle), 2.0, int(p.get("spring_passes", 1))):
+                steps = g76_motion((zs, r_drive), z1, i_r, sched[0], t["depth"],
+                                   math.degrees(angle), 2.0, int(p.get("spring_passes", 1)))
+                n_strokes = sum(1 for kind, _, _ in steps if kind == "thread")
+                n_spring = int(p.get("spring_passes", 1))
+                ordinal = 0
+                for kind, ez, er in steps:
                     if kind == "thread":
+                        ident = {"start": k, "pass": ordinal, "spring": ordinal >= n_strokes - n_spring,
+                                 "full": ordinal >= n_strokes - n_spring - 1, "parent": "g76"}
+                        ordinal += 1
                         expand.append(Move(MoveKind.THREAD, (ez, er), Purpose.CUT, feed=lead, pass_id=k,
-                                           ref="tip", comp="off", cycle={"k": lead}))
+                                           ref="tip", comp="off", cycle={"k": lead, "thread": ident}))
                     else:
                         expand.append(Move(MoveKind.RAPID, (ez, er), Purpose.LINK, removes=False,
                                            pass_id=k, ref="tip", comp="off"))
@@ -182,7 +189,8 @@ class ThreadPlanner(Planner):
         else:
             for k, off in enumerate(offs):
                 zs = z0 + approach + off
-                moves += self._passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, dr_dz, k)
+                moves += self._passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, dr_dz, k,
+                                      n_spring=int(p.get("spring_passes", 1)), full_depth=t["depth"])
         res.moves = moves
         # L4: per-pass multi-start checks at the common Z datum
         z_work = z0
@@ -284,7 +292,7 @@ class ThreadPlanner(Planner):
 
     @staticmethod
     def _passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, dr_dz, start,
-                final_return: bool = True) -> List[Move]:
+                final_return: bool = True, n_spring: int = 0, full_depth: Optional[float] = None) -> List[Move]:
         out: List[Move] = []
         for i, depth in enumerate(sched):
             shift = depth * math.tan(angle)              # compound infeed along the flank
@@ -297,8 +305,11 @@ class ThreadPlanner(Planner):
                             ref="tip", comp="off"))
             out.append(Move(MoveKind.RAPID, (za, ra), Purpose.ENTRY, removes=False, pass_id=pid,
                             ref="tip", comp="off"))
+            # explicit identity (Codex thread-start finding): never decoded from pass_id
+            ident = {"start": start, "pass": i, "spring": i >= len(sched) - n_spring,
+                     "full": full_depth is None or depth >= full_depth - 1e-9, "parent": "g33"}
             out.append(Move(MoveKind.THREAD, (z1, rb), Purpose.CUT, feed=lead, pass_id=pid,
-                            ref="tip", comp="off", cycle={"k": k}))
+                            ref="tip", comp="off", cycle={"k": k, "thread": ident}))
             out.append(Move(MoveKind.RAPID, (z1, r_drive), Purpose.EXIT, removes=False, pass_id=pid,
                             ref="tip", comp="off"))
             if final_return or i < len(sched) - 1:

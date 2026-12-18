@@ -996,6 +996,61 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
 - Offscreen desktop numbers (not the lathe PC): sleeve-solid frame median 2.2 ms, p95 7.5 ms, first
   op-boundary max ~52 ms (24 ms once cached); synthetic 10,000-span path median 9.7 ms, p95 11.7–16.4 ms.
 - Not done (optional per doc): equal-time-per-move mode, feed-proportional mode, path chunking.
+
+## 2026-12-18 Preview PR B · mounted tool in the playback view
+- convlathe/preview/tool_shape.py (Qt-free): physical contours only (insert, cutting/usable edges,
+  estimated holder) taken from the editor's tool_geometry, cached by the full tool record. Anchor by
+  move meaning: centre refs → planner nose centre; drill → drill point (hidden turning radius ignored);
+  threading → "thread_point" marker (built by the thread-section thread in tool_preview) else tip;
+  other tip refs (Quick Moves) → controlled point. Placement = sampled reference + (p − anchor), no
+  rotation, active side only.
+- SectionView: persistent QGraphicsItemGroup moved with setPos per frame (filled insert, yellow cutting
+  edge, translucent dashed holder), non-pickable; View layers "Tool at the playback position" and
+  "Tool holder (estimated)"; selecting an operation shows its tool at its first approach; the old
+  nose circle/crosshair is now Ctrl+F12 only (or the fallback with "Tool outline unavailable").
+- Tests: face blade inner Q2 / center Q7 / outer Q3 with 0.2/0.4 radii all give the edge
+  (−3, 20.2)–(−3, 22.6); turning nose/tip anchors; converted drill with r 0.7937 Q2 still anchors at
+  the point; cache invalidates on record changes; GUI anchor = span point.
+- Remaining from the plan: PR E (progressive stock), optional feed-proportional timing, path chunking.
+- Preview E cached-inspection defect fixed: MainWindow publishes the expected refine key before
+  Refiner.request (hits are delivered synchronously), and a hit supersedes outstanding work so a late
+  result for an older window cannot replace it. Test reproduces Codex's A → B → cached A sequence
+  (fails before, passes after).
+
+## Claude · 2026-12-18 · Codex findings applied (Quick Moves entry, drill reference, thread starts)
+
+* **Quick Moves entry** (Codex 9157261). `res.start` is now the incoming pose,
+  or the typed `from`, which the job planner positions to and checks. It is
+  never the first destination, so no synthetic rapid to a cut endpoint, with
+  or without stock. Typed tip coordinates convert once to the nose-centre
+  frame through `tools.orientation.tip_offset`, which the post and both
+  replays share, so the post writes the typed values. After a tool change the
+  incoming pose is park; an inherited tool continues from the previous end.
+  An unknown start refuses `QM_START_UNKNOWN`. Tests:
+  `tests/planners/test_quick_moves_entry.py`, covering first feed,
+  incremental feed, arc, rapid, dwell then feed, tool change, From, inherited
+  and reselected tool, removal, and nr 0.8 / 0.
+* **Drill reference** (Codex ea83a25). `tools.kinds.effective()` sets a
+  drill's nose radius to 0, so a hidden turning radius and any Q never
+  translate the drill point. The editable record keeps both. Post, interp
+  replay and native replay all use `tip_offset`. Test:
+  `tests/post/test_drill_reference.py`. Fresh, converted Q7 and converted Q2
+  drills, plus the 0.4 default, post identical raw X/Z (on axis, bottom
+  Z−20), explicit and native, mm and inch, and the replay compares clean.
+* **Thread starts** (Codex 605b597). Strokes carry explicit identity in
+  `cycle["thread"]` (start, pass, spring, full, parent) for both G33 passes
+  and G76 children. `check_starts` groups by that identity and never decodes
+  `pass_id`. It checks late entry for every stroke against the common datum,
+  with or without stock, and reports start and pass. Phase is checked on
+  actual corresponding entries modulo the lead, and end coverage on
+  full-depth strokes only. Missing, unexpected and unidentified starts
+  refuse. Posted text and finding codes for every example are unchanged.
+  Test: `tests/planners/test_thread_starts.py`. It covers the late-entry
+  reproduction without stock (explicit and native), per-start pass grouping,
+  missing start, duplicated phase and stripped identity.
+* Forwarded: T7 relief resolution goes to the thread-templates thread, and
+  the preview architecture plus the intermittent F12-inspector segfault go
+  to the UX thread.
 ## 2026-12-18 T7 follow-up (Codex review 7832366678)
 - Multiple thread ops on one feature: each op resolves its root with its own tool; the last
   enabled op sets the finished root/target (`pd_target.thread_roots` / `resolved_root`).

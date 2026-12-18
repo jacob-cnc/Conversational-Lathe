@@ -34,7 +34,7 @@ from typing import Dict, List, Optional
 
 from PyQt5.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QTransform
-from PyQt5.QtWidgets import QGraphicsScene, QGraphicsView
+from PyQt5.QtWidgets import QGraphicsItemGroup, QGraphicsScene, QGraphicsView
 
 from ..geometry.entities import Arc
 from ..units import Kind, Units, from_internal
@@ -59,6 +59,8 @@ LAYERS = {
     "mirror": ("Mirrored half (full silhouette)", True),
     "features": ("Feature outlines", True),
     "paths": ("Toolpaths", True),
+    "tool": ("Tool at the playback position", True),
+    "holder": ("Tool holder (estimated)", True),
 }
 ZONE_ORDER = ("unknown", "stock", "residual", "allowance", "target", "approx", "overcut")
 ZONE_STYLE = {   # zone -> (theme colour attr, alpha, pattern)
@@ -162,10 +164,12 @@ class SectionView(QGraphicsView):
         self.refine_note = ""
         self.playback_index: Optional[int] = None      # span index in self.sequence
         self.playback_fraction: float = 1.0
+        self.tool_note = ""
         self.sequence = None                           # preview.sequence.Sequence for self.plan
         self._seq_key = None
         self._segments: List[tuple] = []
         self._marker = None
+        self._tool_item = None
         self.debug = False
         self._vp_timer = QTimer(self)
         self._vp_timer.setSingleShot(True)
@@ -312,6 +316,7 @@ class SectionView(QGraphicsView):
         sc = self.scene()
         sc.clear()
         self._marker = None
+        self._tool_item = None          # (shape, group); scene.clear() deleted the items
         seq = self._ensure_sequence()
         # one execution sequence (preview PR A): first approach, cycle children, park
         self._segments = [(sp.move_index, sp, sp.points()) for sp in seq.spans] if seq else []
@@ -482,39 +487,109 @@ class SectionView(QGraphicsView):
             it.setToolTip(f"{m.move_id or i}  {m.kind.value} / {m.purpose.value}"
                           + (f"  F{m.feed:g}" if m.feed else ""))
 
+    def _current_span(self):
+        """(span, fraction) to show the tool at: the playback cursor, else the
+        first span of the selected operation (inspection without extra clicks)."""
+        seq = self.sequence
+        if seq is None or not seq.spans or self.plan is None:
+            return None, 1.0
+        if self.playback_index is not None:
+            return seq.spans[min(self.playback_index, len(seq.spans) - 1)], self.playback_fraction
+        if self.selected_op is not None:
+            sp = next((x for x in seq.spans if x.op_id == self.selected_op and x.start is not None), None)
+            if sp is not None:
+                return sp, 1.0
+        return None, 1.0
+
+    def _tool_group(self, shape):
+        """Persistent item group for a mounted shape: filled insert, bright
+        cutting edge, subdued holder. Moved with setPos each frame."""
+        if self._tool_item is not None and self._tool_item[0] is shape \
+                and self._tool_item[2] == self.layers.get("holder", True):
+            return self._tool_item[1]
+        sc = self.scene()
+        if self._tool_item is not None:
+            sc.removeItem(self._tool_item[1])
+        t = theme.current()
+        grp = QGraphicsItemGroup()
+        grp.setAcceptedMouseButtons(Qt.NoButton)
+        def poly_path(polys, closed):
+            path = QPainterPath()
+            for poly in polys:
+                if len(poly) < 2:
+                    continue
+                path.moveTo(_pt(poly[0]))
+                for q in poly[1:]:
+                    path.lineTo(_pt(q))
+                if closed:
+                    path.closeSubpath()
+            return path
+        if self.layers.get("holder", True) and shape.holder:
+            pen = QPen(_color(t.muted, 150), 1, Qt.DashLine)
+            pen.setCosmetic(True)
+            it = sc.addPath(poly_path(shape.holder, True), pen, QBrush(_color(t.muted, 45)))
+            grp.addToGroup(it)
+        pen = QPen(_color(t.text, 220), 1, Qt.DashLine if shape.estimated else Qt.SolidLine)
+        pen.setCosmetic(True)
+        it = sc.addPath(poly_path(shape.insert, True), pen, QBrush(_color("#cbd5e1", 225)))
+        grp.addToGroup(it)
+        pen = QPen(QColor("#facc15"), 2.4)
+        pen.setCosmetic(True)
+        pen.setCapStyle(Qt.RoundCap)
+        it = sc.addPath(poly_path(shape.edges, False), pen)
+        grp.addToGroup(it)
+        sc.addItem(grp)
+        grp.setZValue(22)
+        self._tool_item = (shape, grp, self.layers.get("holder", True))
+        return grp
+
+    def _hide_tool(self) -> None:
+        if self._tool_item is not None:
+            self._tool_item[1].setVisible(False)
+
     def _draw_marker(self) -> None:
+        """The mounted tool at true scale at the playback position (preview PR B).
+        The old nose circle/crosshair stays in the Ctrl+F12 diagnostics, and is
+        the fallback when no tool outline is available."""
         sc = self.scene()
         if self._marker is not None:
             sc.removeItem(self._marker)
             self._marker = None
-        if self.playback_index is None or self.plan is None:
+        sp, frac = self._current_span()
+        if sp is None:
+            self._hide_tool()
+            return
+        from ..preview.tool_shape import mounted_shape, tool_for_span
+        pos, op_id = sp.point_at(frac), sp.op_id
+        tl = tool_for_span(self.job, sp)
+        shape = mounted_shape(tl) if self.layers.get("tool", True) else None
+        if shape is not None and shape.insert:
+            grp = self._tool_group(shape)
+            dz, dr = shape.offset(pos, sp.ref)
+            grp.setPos(QPointF(dz, -dr))
+            grp.setVisible(True)
+            self.tool_note = "estimated tool outline" if shape.estimated else ""
+        else:
+            self._hide_tool()
+            self.tool_note = "Tool outline unavailable" if self.layers.get("tool", True) else ""
+        if self.playback_index is None:
+            return            # operation inspection: tool only, no marker
+        if shape is not None and shape.insert and not self.debug:
             return
         if self.debug and not self.overlay.layers.get("marker", True):
             return
-        seq = self.sequence
-        if seq is None or not seq.spans:
-            return
-        sp = seq.spans[min(self.playback_index, len(seq.spans) - 1)]
-        pos, op_id = sp.point_at(self.playback_fraction), sp.op_id
-        nr = 0.4
-        if self.job is not None:
-            tl = next((t for t in self.job.tools if t.number == sp.tool), None) if sp.tool is not None else None
-            if tl is None and op_id:
-                op = self.job.operation(op_id)
-                tl = self.job.tool(op.tool_id) if op else None
-            if tl and tl.nose_radius:
-                nr = tl.nose_radius
+        nr = float(getattr(tl, "nose_radius", 0) or 0.4)
         pen = QPen(QColor(theme.current().text), 1.5)
         pen.setCosmetic(True)
         path = QPainterPath()
         path.addEllipse(_pt(pos), nr, nr)
-        s = max(nr * 3, 1.0)
-        path.moveTo(pos[0] - s, -pos[1])
-        path.lineTo(pos[0] + s, -pos[1])
-        path.moveTo(pos[0], -pos[1] - s)
-        path.lineTo(pos[0], -pos[1] + s)
+        s_ = max(nr * 3, 1.0)
+        path.moveTo(pos[0] - s_, -pos[1])
+        path.lineTo(pos[0] + s_, -pos[1])
+        path.moveTo(pos[0], -pos[1] - s_)
+        path.lineTo(pos[0], -pos[1] + s_)
         self._marker = sc.addPath(path, pen, QBrush(QColor(250, 204, 21, 200)))
-        self._marker.setZValue(20)
+        self._marker.setZValue(23)
         self._marker.setData(0, ("marker", op_id))
 
     # ---- grid and labels ------------------------------------------------------------
