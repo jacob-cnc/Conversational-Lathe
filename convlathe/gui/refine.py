@@ -89,6 +89,11 @@ class Refiner:
         key = self.key(job.revision, plan, stages, window, dz)
         hit = self.cached(key)
         if hit is not None:
+            # a hit supersedes outstanding work too: a late result for an older
+            # window must not replace it (Codex preview E: cold A, slow B, cached A)
+            with self._lock:
+                self._token += 1
+            self.busy = False
             self.on_done(Refined(key, hit, 0.0))
             return key
         snap = job.clone()
