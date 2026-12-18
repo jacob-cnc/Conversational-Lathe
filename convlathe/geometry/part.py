@@ -32,8 +32,9 @@ from typing import Dict, List, Optional, Tuple
 Interval = Tuple[float, float]
 
 OVERCUT_TOL = 0.02     # mm, display tolerance for the column model
+CHORD_TOL = 0.0005     # mm, target sampling (steep walls amplify chord sag in r)
 
-ZONES = ("stock", "allowance", "residual", "target", "overcut", "unknown")
+ZONES = ("stock", "allowance", "residual", "target", "approx", "overcut", "unknown")
 
 
 @dataclass
@@ -86,7 +87,7 @@ def _feature_bounds(f) -> List[Tuple[str, List[Tuple[float, float]]]]:
         ch = feature_chain(f).chain
         if not len(ch):
             return []
-        pts = ch.polyline(0.02)
+        pts = ch.polyline(CHORD_TOL)
         return [(side if side in ("od", "id") else "od", [(float(a), float(b)) for a, b in pts])]
     except Exception:
         return []
@@ -194,6 +195,33 @@ class PartZones:
             out[zone] = g._loops(zone, r_cap)
         return out
 
+    def outlines(self) -> List[List[Tuple[float, float]]]:
+        """UX-B2: (z, r) polylines of an ID bound with no known exterior. Such
+        a chain is drawn as an outline only, never filled to an assumed OD."""
+        tc, out, run = self.target, [], []
+        for i in range(self.n):
+            ri = tc.inner[i] if tc.outer[i] is None else None
+            if ri is None:
+                if len(run) > 1:
+                    out.append(run)
+                run = []
+                continue
+            z0 = self.z_min + i * self.dz
+            run += [(z0, ri), (z0 + self.dz, ri)]
+        if len(run) > 1:
+            out.append(run)
+        return out
+
+    def confidence(self) -> dict:
+        """Coverage and confidence carried with the shared target (UX-B2)."""
+        tc = self.target
+        known = [i for i in range(self.n) if tc.outer[i] is not None]
+        approx = [i for i in known if tc.approx_outer[i] or tc.approx_inner[i]]
+        return {"coverage": round(len(known) / max(self.n, 1), 3),
+                "approximate": round(len(approx) / max(len(known), 1), 3),
+                "approximate_features": list(dict.fromkeys(tc.approximate)),
+                "outline_only": bool(self.outlines())}
+
     def area(self, zone: str) -> float:
         return sum((b - a) * self.dz for c in self.cols.get(zone, []) for a, b in c)
 
@@ -223,6 +251,8 @@ def part_zones(job, grid, before=None, after=None, allowance: Tuple[float, float
     for i in range(n):
         t = tgt[i]
         zones["target"][i] = t
+        if tc.approx_outer[i] or tc.approx_inner[i]:
+            zones["approx"][i] = t       # nominal thread/groove/hole target (UX-B2)
         # allowance band: target dilated by ax_r radially and ax_z axially
         band: List[Interval] = []
         if ax_r > 0 or ax_z > 0:

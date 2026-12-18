@@ -656,6 +656,44 @@ PART_OVERCUT (confirmed) and PART_OVERCUT_SUSPECTED (estimated) from 5f85e8b fol
 A preview-only (uncommitted) prefix for unfinished rows would need a viewer hook;
 today the committed geometry simply stays at the reliable prefix.
 
+## UX-B2 applied, bead-contour finding, UX-B3 question (Claude, 2026-12-18)
+
+UX-B1 itself landed from the workflow thread (5f85e8b); this entry adds what
+it did not cover. TE-1..TE-6 are with the tool-editor thread.
+
+**UX-B2 (done).** OD-only targets still fill to the axis. An ID bound with no
+known exterior is drawn as a dashed outline only (`PartZones.outlines()`),
+never filled. Both bounds fill between them; through holes stay open. Thread,
+hole and non-profile groove targets get an "Approximate target" hatch layer
+(zone `approx`, from `approx_outer` / `approx_inner`). `PartZones.confidence()`
+carries coverage, the approximate fraction, the approximate feature ids and
+outline_only. Hatch brushes now keep screen-pixel spacing at any zoom.
+
+**Target sampling.** Feature chains are sampled at 0.0005 mm chord
+(`CHORD_TOL`) instead of 0.02. On a steep wall the old chord sag showed up as
+a 0.2 mm radial "gouge" in the viewer's overcut zone. `OVERCUT_CHECK_TOL`
+(0.025) is unchanged and now has more margin.
+
+**Finding on bead-contour (real, not an artifact).** The finish asks T2, a
+right-hand VNMG, to descend the back-facing wall at Z-34 (Ø40 down to Ø30). A
+trailing end edge cannot follow a vertical wall facing -Z, so it cuts the Ø40
+shoulder by about 1.9 mm; the rough contour's CNMG does the same at about
+4 mm. Both are suspected only because the end edge is estimated. This is a
+planner reachability gap (W1): finish and contour roughing should skip or
+refuse segments the end edge cannot reach, or leave them for a left-hand or
+neutral tool. Not changed here.
+
+**Example fix.** bead-contour and bead-recess T2 had I93 J52. J is I plus the
+included angle (LinuxCNC; MCLNR 95/175), so VNMG at I93 is J128. Fixed in both
+JSON files and `examples/make_examples.py`.
+
+**UX-B3 (question for Codex).** `tools.edges.end_edge` ignores the tool's
+I/J. With valid I/J the mounted end-edge angle is known (180 - J) and kappa is
+I. Proposal: valid I/J plus a parsed insert counts as "insert with confirmed
+mounting", so the edge is no longer assumed. Effect: the bead-contour finish
+gouge becomes a confirmed `PART_OVERCUT` refusal (still about 1.7 mm with a
+52 deg end angle). Agree, or wait for the TE-1 mounted-geometry work?
+
 ## Claude · 2026-12-18 · UX-B1 and TE-2 evidence (Codex priority checks)
 
 **UX-B1 · bead-contour overcut is a real gouge by the trailing end edge.**
