@@ -397,9 +397,18 @@ class ThreadPanel(QWidget):
                 "strokes begin. Start phase is separate.")
         else:
             put("approach_z", "— (no thread operation)")
-        put("last_full", _z(s.last_full_z, units) + ("" if s.last_full_planned else " (End Z)"),
-            "Where the shallowest full-depth stroke of any start ends"
-            + ("" if s.last_full_planned else "; from End Z until the thread is planned"))
+        # R9-Q3: planned full-depth Z (earliest end of full-depth coverage
+        # across starts) kept apart from the requested End Z
+        if not s.last_full_planned:
+            full_txt = _z(s.last_full_z, units) + " (End Z)"
+        elif s.z_back is not None and abs(s.last_full_z - s.z_back) > 1e-6:
+            full_txt = _z(s.last_full_z, units) + f" planned · End Z {_z(s.z_back, units)} requested"
+        else:
+            full_txt = _z(s.last_full_z, units) + " planned = End Z"
+        put("last_full", full_txt,
+            "Planned: where full-depth coverage ends first across all starts, in the cutting "
+            "direction. End Z is what was requested"
+            + ("" if s.last_full_planned else "; shown until the thread is planned"))
         put("relief", s.relief_short, s.relief_text)
         if s.tip_flat:
             tip = f"flat {_fmt(s.tip_flat, Kind.LENGTH, units)}"

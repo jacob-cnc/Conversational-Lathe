@@ -3,6 +3,8 @@
 Suggested actions used to live mainly in tooltips. :func:`fixes` turns a
 finding into at most three concrete buttons the main window can run:
 
+* a short entry the measured air still allows → *Set feed approach to …*
+  (one undoable override, R3-Q5);
 * a short approach or entry → *Edit approach* (the operation, focused on the
   approach / lead-in field);
 * insufficient bar reach or bore entry → *Choose boring bar* (the searchable
@@ -34,7 +36,7 @@ STOCK_CODES = frozenset({"NO_STOCK", "STOCK_UNKNOWN", "STOCK_ASSUMED", "FACE_NO_
 @dataclass
 class Fix:
     label: str
-    action: str          # edit_op | choose_tool | edit_tool | compare_tools | edit_stock | edit_feature
+    action: str          # set_approach | edit_op | choose_tool | edit_tool | compare_tools | edit_stock | edit_feature
     payload: object = None
 
 
@@ -60,6 +62,10 @@ def fixes(f, job) -> List[Fix]:
     op = job.operation(f.op_id) if f.op_id else None
     tool = job.tool(op.tool_id) if op is not None and op.tool_id else None
     code = f.code
+    alt = (f.inputs or {}).get("suggested_feed_approach_mm")
+    if op is not None and alt is not None:
+        # R3-Q5: the editable valid alternative the refusal names
+        out.append(Fix(f"Set feed approach to {alt / 25.4:.4f}\"", "set_approach", (op.id, float(alt))))
     if op is not None and is_approach(code):
         out.append(Fix("Edit approach", "edit_op", (op.id, _approach_field(op))))
     if op is not None and code in REACH_CODES:

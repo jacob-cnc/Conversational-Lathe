@@ -381,6 +381,8 @@ class Entry:
     status: str = "ok"               # ok | short | below_min | unverified
     adjusted: str = ""               # "" | extended | tightened
     extendable: Optional[float] = None   # rapid route available behind a short entry, mm
+    control: bool = False            # controller-compensated: never reported as verified (R3-Q4)
+    refined: Optional[dict] = None   # posted check: local fine re-measure (R3-Q2)
 
     def as_dict(self) -> dict:
         r = lambda p: None if p is None else (round(p[0], 4), round(p[1], 4))  # noqa: E731
@@ -390,7 +392,9 @@ class Entry:
                 "measured": None if self.measured is None else round(self.measured, 4),
                 "available": None if self.available is None else round(self.available, 4),
                 "requested": round(self.requested, 4), "status": self.status, "adjusted": self.adjusted,
-                "extendable": None if self.extendable is None else round(self.extendable, 4)}
+                "extendable": None if self.extendable is None else round(self.extendable, 4),
+                "verified": self.status == "ok" and not self.control and self.contact_state != "unknown",
+                "control": self.control, "refined": self.refined}
 
 
 def _is_cut(m) -> bool:
@@ -429,19 +433,37 @@ def is_transition(moves, i) -> bool:
     return j is not None and _is_cut(moves[j]) and not is_peck_return(moves, i)
 
 
+PECK_TOL = 0.003                      # mm: posted rounding allowed off the just-cut line
+
+
 def is_peck_return(moves, i) -> bool:
-    """Rapid straight back along the cut that just ended, followed by feed
-    continuing that cut (a groove chip-break peck). Not a new entry."""
-    from ..plan.moves import MoveKind
+    """R3-Q3: the only rapid-to-feed transition that is not a new entry.
+
+    Both planner intent and geometry are required: ``moves[i]`` carries the
+    :data:`~convlathe.plan.moves.CHIP_BREAK` tag, the previous motion is a
+    straight feed of the same operation and compensation, the rapid goes
+    straight back along that just-cut line (no further than its start, at
+    most :data:`PECK_TOL` off it), and the next motion is a straight feed of
+    the same operation that immediately continues the cut in its direction
+    past where it stopped. Full withdrawals, untagged reversals and returns
+    that leave the cut line follow the normal entry rules; the rapid itself
+    is still judged by the rapid interference checks."""
+    from ..plan.moves import CHIP_BREAK, MoveKind
+    m = moves[i]
+    if getattr(m, "tag", None) != CHIP_BREAK or m.kind is not MoveKind.RAPID or m.end is None:
+        return False
     prev = None
     for q in range(i - 1, -1, -1):
         if moves[q].is_motion() and moves[q].end is not None:
             prev = q
             break
     j = next_motion(moves, i)
-    if prev is None or j is None or moves[prev].kind is not MoveKind.FEED:
+    if prev is None or j is None or prev == 0:
         return False
-    if moves[j].kind is not MoveKind.FEED or prev == 0:
+    pm, fm = moves[prev], moves[j]
+    if pm.kind is not MoveKind.FEED or fm.kind is not MoveKind.FEED:
+        return False
+    if not (pm.op_id == m.op_id == fm.op_id) or "control" in (pm.comp, m.comp, fm.comp):
         return False
     a = None
     for q in range(prev - 1, -1, -1):
@@ -450,16 +472,22 @@ def is_peck_return(moves, i) -> bool:
             break
     if a is None:
         return False
-    p, r, f = moves[prev].end, moves[i].end, moves[j].end
-    cut = (p[0] - a[0], p[1] - a[1])
-    back = (r[0] - p[0], r[1] - p[1])
-    fwd = (f[0] - r[0], f[1] - r[1])
-    lc, lb, lf = (math.hypot(*v) for v in (cut, back, fwd))
-    if min(lc, lb, lf) < 1e-9 or lb > lc + 1e-9:
+    p, r, f = moves[prev].end, m.end, fm.end
+    lc = math.hypot(p[0] - a[0], p[1] - a[1])
+    if lc < 1e-9:
         return False
-    cos_b = (cut[0] * back[0] + cut[1] * back[1]) / (lc * lb)
-    cos_f = (cut[0] * fwd[0] + cut[1] * fwd[1]) / (lc * lf)
-    return cos_b < -0.9999 and cos_f > 0.9999
+    u = ((p[0] - a[0]) / lc, (p[1] - a[1]) / lc)          # cut direction
+
+    def along(q):
+        return (q[0] - p[0]) * u[0] + (q[1] - p[1]) * u[1]
+
+    def off(q):
+        return abs(-(q[0] - p[0]) * u[1] + (q[1] - p[1]) * u[0])
+
+    back, ahead = along(r), along(f)
+    return (-lc - PECK_TOL <= back < -1e-9            # back along the cut, not past its start
+            and off(r) <= PECK_TOL and off(f) <= PECK_TOL
+            and ahead > 1e-9)                         # continues beyond where it stopped
 
 
 def measure_entry(sec, tool, moves, i, requested: float, op_id=None) -> Entry:
@@ -531,6 +559,23 @@ def enforce(moves: List, section, tool, start: Optional[Pt], settings: ApproachS
                         if e2.contact_state != "material" or e2.measured is None:
                             break
                         need += target - e2.measured + 1e-6
+                    else:
+                        new = None
+                    if new is None and not adjusted and c.state == "material":
+                        # R3-Q5: the clear route is shorter than the cushion. If
+                        # the rapids only link two cuts of this operation, keep
+                        # the feed continuous instead: no new entry remains.
+                        cont = _continuous(moves, i)
+                        if cont is not None:
+                            moves, k0, back = cont
+                            f0 = moves[j]
+                            entries.append(Entry(op_id or f0.op_id, f0.move_id, back, tuple(m.end),
+                                                 c.point, c.state, None, None, req, "ok", "continuous",
+                                                 extendable))
+                            # the converted links now remove material: re-sweep
+                            # them from the cut they continue (rapids removed none)
+                            i, pos = k0, back
+                            continue
                     # else: the route behind is not known air (unknown space or a
                     # rapid that itself meets material); keep the plan and report
                 elif tighten and c.state == "material" and c.distance > target + 1e-3:
@@ -545,6 +590,7 @@ def enforce(moves: List, section, tool, start: Optional[Pt], settings: ApproachS
                         i += 1
             e = measure_entry(sec, comps, moves, i, req, op_id)
             e.adjusted = adjusted
+            e.control = control
             if extendable is not None:
                 e.extendable = extendable
             entries.append(e)
@@ -619,12 +665,46 @@ def _extend(moves, i, start_pos, need):
     return new, new_last, total
 
 
+def _continuous(moves, i):
+    """R3-Q5 fallback when the rapid route behind a short entry is shorter
+    than the cushion: if the rapid chain ending at ``moves[i]`` only links a
+    cut of the same operation (no event, tool change or controller
+    compensation between) to the feed that follows, turn the whole chain into
+    feed. Returns (new moves, index of the first converted move, the pose the
+    chain starts from) or None."""
+    from ..plan.moves import Move, MoveKind, Purpose
+    j = next_motion(moves, i)
+    if j is None:
+        return None
+    feed, op = moves[j].feed, moves[j].op_id
+    k = i
+    while k >= 0 and moves[k].kind is MoveKind.RAPID and moves[k].end is not None:
+        if moves[k].comp == "control" or moves[k].op_id != op:
+            return None
+        k -= 1
+    if k < 0 or not _is_cut(moves[k]) or moves[k].op_id != op or moves[k].comp == "control" \
+            or moves[k].end is None:
+        return None
+    k0 = k + 1
+    new = list(moves[:k0])
+    for q in range(k0, i + 1):
+        mq = moves[q]
+        new.append(Move(MoveKind.FEED, mq.end, Purpose.LINK, feed=feed, op_id=mq.op_id,
+                        pass_id=mq.pass_id, removes=True, comp=mq.comp, ref=mq.ref, tag="continuous"))
+    new += moves[i + 1:]
+    return new, k0, tuple(moves[k].end)
+
+
 def _tighten(moves, i, j, extra):
-    """Rapid further along a straight first feed by ``extra`` mm of known air."""
-    from ..plan.moves import Move, MoveKind
+    """Rapid further along a straight first feed by ``extra`` mm of known air.
+    The caller has established that air: the earliest touch of material *or
+    unknown space* on the planned and the four shifted paths lies beyond it.
+    Intentional leads (tag LEAD) and controller-compensated entries are
+    never tightened."""
+    from ..plan.moves import LEAD, Move, MoveKind
     f = moves[j]
-    if f.kind is not MoveKind.FEED:
-        return moves, ""
+    if f.kind is not MoveKind.FEED or getattr(f, "tag", None) == LEAD:
+        return moves, ""          # an intentional lead keeps its length (R3-Q1)
     a, b = tuple(moves[i].end), tuple(f.end)
     L = math.hypot(b[0] - a[0], b[1] - a[1])
     if L <= extra + 1e-6:
@@ -640,38 +720,70 @@ def _tighten(moves, i, j, extra):
 # findings
 # ---------------------------------------------------------------------------
 
-def entry_findings(e: Entry, add, units_note: str = "", posted: bool = False) -> None:
-    """Report one measured entry through ``add(code, severity, msg, **kw)``."""
+def _fmt(mm: float) -> str:
+    return f"{mm:.3f} mm ({mm / IN:.4f}\")"
+
+
+def suggested_approach(e: Entry) -> Optional[float]:
+    """R3-Q5 editable alternative: the largest feed approach the measured
+    air supports, rounded down to .0001", when that is still at least the
+    .010" minimum; None when no override can authorize the entry."""
+    if e.available is None or e.status not in ("short",):
+        return None
+    v = math.floor(e.available / IN * 1e4 + 1e-9) / 1e4 * IN
+    return round(v, 4) if v >= FEED_APPROACH_MIN_MM - 1e-9 else None
+
+
+def entry_findings(e: Entry, add, units_note: str = "", posted: bool = False, op_name: str = "") -> None:
+    """Report one measured entry through ``add(code, severity, msg, **kw)``.
+    Refusals state requested, available and extendable distances (R3-Q5) and,
+    where one exists, an editable valid alternative."""
     from ..validation.findings import Severity
     if e.status == "ok":
         return
     pre = "POSTED_" if posted else ""
     where = "posted program" if posted else "plan"
+    who = f"{op_name}, entry {e.move_id}" if op_name else f"entry {e.move_id}"
     req, av = e.requested, e.available or 0.0
-    txt = f"requested {req:.3f} mm ({req / IN:.4f}\"), available {av:.3f} mm ({av / IN:.4f}\")"
+    txt = f"requested {_fmt(req)}, available {_fmt(av)}"
+    if e.extendable is not None:
+        txt += f", clear route behind the rapid {_fmt(e.extendable)}"
     inputs = {"requested_mm": round(req, 4), "available_mm": round(av, 4),
               "contact": e.contact, "last_rapid": e.last_rapid}
+    if e.extendable is not None:
+        inputs["extendable_mm"] = round(e.extendable, 4)
+    if e.refined is not None:
+        inputs["refined"] = e.refined
     if e.status == "unverified":
         add(pre + "APPROACH_UNVERIFIED", Severity.WARNING,
-            f"Approach unverified ({where}): the entry meets unknown material before the requested "
-            f"feed approach ({txt}). Unknown space is not proof of air.",
+            f"Approach unverified ({where}, {who}): the entry meets unknown material before the "
+            f"requested feed approach ({txt}). Unknown space is not proof of air.",
             op_id=e.op_id, move_id=e.move_id, loc=e.contact, inputs=inputs,
             key=f"{e.op_id}:{pre}unverified",
             actions=["Declare stock", "Declare a blank", "Edit approach"])
     elif e.status == "below_min":
         add(pre + "ENTRY_BELOW_MINIMUM", Severity.REFUSE,
-            f"Rapid entry inside the .010\" minimum ({where}): {txt}. No override can authorize "
-            "this rapid entry; revise the route or the stock definition for this pass.",
+            f"Rapid entry inside the .010\" minimum ({where}, {who}): {txt}. Extending feed along the "
+            "clear route or keeping the feed continuous could not resolve it, and no override can "
+            "authorize this rapid entry; start the pass further out or revise the stock definition.",
             op_id=e.op_id, move_id=e.move_id, loc=e.contact, inputs=inputs,
             key=f"{e.op_id}:{pre}below_min",
-            actions=["Edit approach", "Edit the operation", "Declare stock"])
-    else:
+            actions=["Edit the operation", "Declare stock", "Edit approach"])
+    elif e.status == "short":
+        alt = suggested_approach(e)
+        if alt is not None:
+            inputs["suggested_feed_approach_mm"] = alt
+            fix = f" Valid alternative: set this operation's feed approach to {_fmt(alt)}."
+            actions = [f"Set feed approach to {alt / IN:.4f}\"", "Edit approach", "Edit the operation"]
+        else:
+            fix = ""
+            actions = ["Edit approach", "Edit the operation"]
         add(pre + "ENTRY_SHORT", Severity.REFUSE,
-            f"Feed approach too short ({where}): {txt}. The cushion is never reduced automatically; "
-            "choose a different entry or set an explicit smaller override (at least .010\").",
+            f"Feed approach too short ({where}, {who}): {txt}. Extending feed along the clear route "
+            "or keeping the feed continuous could not resolve it; the cushion is never reduced "
+            "automatically." + fix,
             op_id=e.op_id, move_id=e.move_id, loc=e.contact, inputs=inputs,
-            key=f"{e.op_id}:{pre}short",
-            actions=["Edit approach", "Edit the operation"])
+            key=f"{e.op_id}:{pre}short", actions=actions)
 
 
 def settings_findings(op, profile) -> list:
@@ -689,6 +801,95 @@ def settings_findings(op, profile) -> list:
 # ---------------------------------------------------------------------------
 # posted program
 # ---------------------------------------------------------------------------
+
+REFINE_DZ = 0.001                     # mm: local re-measure column width (R3-Q2)
+REFINE_CHORD = 0.0005                 # mm: arc sampling inside the local re-measure
+REFINE_MARGIN = 0.05                  # mm: extra Z window either side of the swept tool
+
+
+def _sub_path(pts: Sequence[Pt], s0: float, s1: float) -> List[Pt]:
+    """The part of polyline ``pts`` between arc lengths ``s0`` and ``s1``."""
+    out: List[Pt] = []
+    travelled = 0.0
+    for a, b in zip(pts, pts[1:]):
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        if L < 1e-12:
+            continue
+        lo, hi = max(s0, travelled), min(s1, travelled + L)
+        if hi >= lo:
+            p0, p1 = _lerp(a, b, (lo - travelled) / L), _lerp(a, b, (hi - travelled) / L)
+            if not out:
+                out.append(p0)
+            out.append(p1)
+        travelled += L
+        if travelled > s1:
+            break
+    return out
+
+
+def refine_posted_entry(job, seq, i: int, e: Entry, u0: float, dz: float = REFINE_DZ) -> Optional[dict]:
+    """R3-Q2: re-measure one posted entry that fails only by the coarse
+    bound, on a fresh fine section built from the declared stock and the
+    posted motion before it, limited to the Z window the cutting components
+    sweep around the coarse contact. The coarse check stays the conservative
+    screen; this replaces its answer for that entry only, so a refinement can
+    also make a result stricter. Returns the refined record (or None when it
+    cannot be made: no contact in the window). ``u0`` is the coarse
+    section's uncertainty."""
+    from ..material.cutter import SweptComponent
+    from ..material.section import Section
+    from ..plan.moves import MoveKind
+    if e.measured is None or e.contact is None:
+        return None
+    moves = [m for m, _ in seq]
+    tool = seq[i][1]
+    comps = cutting_components(tool)
+    run = _feed_run(moves, next_motion(moves, i))
+    pts = path_points(tuple(moves[i].end), run, REFINE_CHORD)
+    s0 = max(0.0, e.measured - u0 - 2 * ROUND_PAD)
+    s1 = e.measured + u0 + 2 * ROUND_PAD + e.requested
+    sub = _sub_path(pts, s0, s1)
+    if len(sub) < 2:
+        return None
+    z_lo, z_hi = math.inf, -math.inf
+    for c in comps:
+        for a, b in zip(sub, sub[1:]):
+            sw = SweptComponent(c, a, b)
+            z_lo, z_hi = min(z_lo, sw.z0), max(z_hi, sw.z1)
+    fine = Section.from_setup(job, dz=dz, z_window=(z_lo - REFINE_MARGIN, z_hi + REFINE_MARGIN))
+    fine.chord_tol = REFINE_CHORD
+    fine.check_holder = False
+    pos = None
+    for m, t in seq[:i + 1]:
+        if pos is not None and m.end is not None and t is not None:
+            sweep = m.expand if (m.kind is MoveKind.CYCLE and m.expand) else [m]
+            if not (m.kind is MoveKind.CYCLE and not m.expand):
+                fine.apply([x for x in sweep if x.is_motion()], t, start=pos)
+        if m.end is not None:
+            pos = tuple(m.end)
+    c = first_contact(fine, comps, sub, limit=s1 - s0)
+    if c is None:
+        return None
+    measured = s0 + c.distance
+    available = max(0.0, measured - uncertainty(fine))
+    return {"dz": dz, "measured": round(measured, 5), "available": round(available, 5),
+            "uncertainty": round(uncertainty(fine), 5), "state": c.state,
+            "coarse_available": None if e.available is None else round(e.available, 5),
+            "window": (round(fine.z_min, 4), round(fine.z_max, 4)), "contact": c.point}
+
+
+def _apply_refined(e: Entry, r: dict) -> None:
+    e.refined = {k: v for k, v in r.items() if k != "contact"}
+    e.measured, e.available, e.contact_state, e.contact = r["measured"], r["available"], r["state"], r["contact"]
+    e.status = "ok"
+    if r["state"] == "unknown":
+        if e.available < e.requested - 1e-6:
+            e.status = "unverified"
+    elif e.available < FEED_APPROACH_MIN_MM - 1e-6:
+        e.status = "below_min"
+    elif e.available < e.requested - 1e-6:
+        e.status = "short"
+
 
 def check_posted(plan, job, profile, post_result, section=None) -> Tuple[list, List[Entry]]:
     """Re-measure every covered entry on the posted text as replayed
@@ -746,6 +947,7 @@ def check_posted(plan, job, profile, post_result, section=None) -> Tuple[list, L
                   removes=rm.kind != "rapid", comp="control" if rm.comp != "off" else "computer")
         mv.move_id = ids[-1] if ids else f"line{rm.line}"
         mv.unverified = unver
+        mv.tag = next((p.tag for p in pms if getattr(p, "tag", None)), None)   # planner intent (R3-Q3)
         seq.append((mv, tool))
 
     sec = (section or Section.from_setup(job)).copy()
@@ -759,19 +961,35 @@ def check_posted(plan, job, profile, post_result, section=None) -> Tuple[list, L
                              location=None if loc is None else (round(loc[0], 4), round(loc[1], 4)),
                              actions=list(actions or []), inputs=dict(inputs or {})))
 
+    def name(op_id):
+        op = job.operation(op_id) if op_id else None
+        return (op.name or op.type) if op is not None else (op_id or "")
+
     pos = None
+    comp_entries: Dict[str, List[Move]] = {}
     for i, (m, tool) in enumerate(seq):
         op = covered_op(job, m.op_id)
         if (pos is not None and op is not None and tool is not None
                 and m.end is not None and is_transition(moves, i)):
             j = next_motion(moves, i)
             run = _feed_run(moves, j)
-            if (moves[j].op_id == m.op_id and not getattr(m, "unverified", False)
-                    and not any(getattr(x, "unverified", False) for x in run)):
+            if moves[j].op_id == m.op_id:
                 s = resolve(op, profile)
-                e = measure_entry(sec, tool, moves, i, s.feed_approach_mm, m.op_id)
-                entries.append(e)
-                entry_findings(e, add, posted=True)
+                if getattr(m, "unverified", False) or any(getattr(x, "unverified", False) for x in run):
+                    # R3-Q4: never measured from a guessed nose, never "verified"
+                    e = Entry(m.op_id, moves[j].move_id, tuple(m.end), tuple(moves[j].end), None, None,
+                              None, None, s.feed_approach_mm, "comp_unverified", control=True)
+                    entries.append(e)
+                    comp_entries.setdefault(m.op_id, []).append(moves[j])
+                else:
+                    e = measure_entry(sec, tool, moves, i, s.feed_approach_mm, m.op_id)
+                    e.control = m.comp == "control" or any(x.comp == "control" for x in run[:1])
+                    if e.status != "ok" and section is None:
+                        r = refine_posted_entry(job, seq, i, e, uncertainty(sec))
+                        if r is not None:
+                            _apply_refined(e, r)
+                    entries.append(e)
+                    entry_findings(e, add, posted=True, op_name=name(m.op_id))
         if pos is not None and m.end is not None and tool is not None:
             sweep = m.expand if (m.kind is MoveKind.CYCLE and m.expand) else [m]
             if not (m.kind is MoveKind.CYCLE and not m.expand):
@@ -779,10 +997,17 @@ def check_posted(plan, job, profile, post_result, section=None) -> Tuple[list, L
         if m.end is not None:
             pos = tuple(m.end)
     for op_id, m in unverifiable.items():
+        ents = comp_entries.get(op_id)
+        what = (f"entr{'y' if len(ents) == 1 else 'ies'} " + ", ".join(x.move_id for x in ents)) if ents \
+            else f"compensated motion from {m.move_id}"
         add("ENTRY_COMP_UNVERIFIED", Severity.WARNING,
-            "Controller-compensated entry cannot be reconstructed from the posted program, so its "
-            "feed approach is unverified. Computer compensation makes it checkable.",
-            op_id=op_id, move_id=m.move_id, actions=["Use Computer compensation", "Edit approach"])
+            f"{name(op_id)}: controller-compensated {what} cannot be reconstructed from the posted "
+            "program. The controller places the nose from the tool table at run time, so the feed "
+            "approach before first contact is not measured and is not verified. Computer "
+            "compensation posts the nose path itself and makes the entry checkable.",
+            op_id=op_id, move_id=(ents[0].move_id if ents else m.move_id),
+            inputs={"entries": [x.move_id for x in ents or []]},
+            actions=["Use Computer compensation", "Edit approach"])
     # one finding per (code, op)
     merged: Dict[tuple, Finding] = {}
     for f in found:

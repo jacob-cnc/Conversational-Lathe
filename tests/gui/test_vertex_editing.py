@@ -41,7 +41,7 @@ def window(tmp_path, monkeypatch):
     w.doc.edit("setup", setup)
     _APP.processEvents()
     yield w
-    w.doc.svc._saved_digest = w.doc.svc._digest()
+    w.doc.mark_clean()
     w.quick.clear_draft()                    # R1: otherwise the discard prompt waits offscreen
     w.close()
 
@@ -133,7 +133,7 @@ def test_chamfer_then_clear_restores_corner_one_undo_each(window):
     vt.select_vertex(1)
     ed = window.form._row_editor
     assert "Meets A–B at Z-19.2" in ed.status.text()
-    n0 = len(window.doc.svc._undo)
+    n0 = window.doc.svc.undo_depth
     ed.corner_combo.setCurrentIndex(1)                    # Chamfer
     ed.size.setText("0.6")
     ed._corner_changed()
@@ -143,7 +143,7 @@ def test_chamfer_then_clear_restores_corner_one_undo_each(window):
     _APP.processEvents()
     v = _feat(window).params["vertices"][1]
     assert v["corner"] == {"type": "chamfer", "size": 0.6} and (v["z"], v["d"]) == (-20.0, 24.0)
-    assert len(window.doc.svc._undo) == n0 + 1
+    assert window.doc.svc.undo_depth == n0 + 1
     ed = window.form._row_editor                         # rebuilt for the same row
     assert ed is not None and ed.i == 1
     ed.clear_corner()

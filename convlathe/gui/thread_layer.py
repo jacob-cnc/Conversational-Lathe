@@ -13,11 +13,12 @@ empty space. Overcut and the other zones stay on top or untouched.
 Display modes (rev 5.2 §F 4), ``ThreadLayer.mode``:
 
 * ``target``  the designed thread, labelled *Target* (the default);
-* ``stock``   the stock at the playback cursor only: no analytic teeth, the
-  approximate-target hatch stays, and a local note says the stock follows a
-  planar sweep, so no helical flank is shown cut to size;
-* ``overlay`` the stock at the cursor with the target boundary drawn on top
-  as an outline only.
+* ``stock``   the simulated removal at the playback cursor only: no analytic
+  teeth and no hatch over the thread band (R9-Q5: no dominant hatch marks);
+  the planar-model limitation is a subtle muted label, so no helical flank
+  is implied cut to size;
+* ``overlay`` the stock at the cursor with a thin contrasting (accent)
+  outline of the target on top, same muted limitation cue.
 
 Provisional phase and missing tool dimensions stay labelled in every mode,
 at every zoom, without interrupting playback.
@@ -106,9 +107,10 @@ class ThreadLayer:
         """Region where the thread-specific approximate hatch is replaced.
         Covers the thread band; for an OD thread also the core below it unless
         an ID feature there is itself nominal (and the reverse for ID). Empty
-        unless the target is drawn filled (``target`` mode)."""
+        in every mode (R9-Q5: Stock and Overlay show the simulated removal
+        without a dominant hatch over the band)."""
         path = QPainterPath()
-        if not self.enabled() or self.mode != "target":
+        if not self.enabled():
             return path
         zones = self.view.zones
         tc = getattr(zones, "target", None)
@@ -224,11 +226,11 @@ class ThreadLayer:
                 if self.mode == "stock":
                     continue
                 if self.mode == "overlay":
-                    # outline only over the stock at the cursor
-                    pen = QPen(QColor(t.text), 1.4 if not flip else 0.8, Qt.SolidLine)
+                    # R9-Q5: thin contrasting target outline over the stock
+                    pen = QPen(QColor(t.accent), 1.0 if not flip else 0.7, Qt.SolidLine)
                     pen.setCosmetic(True)
                     if flip:
-                        c = QColor(t.text)
+                        c = QColor(t.accent)
                         c.setAlpha(t.mirror_alpha)
                         pen.setColor(c)
                     line = reg["boundary"] if self.detail else reg["top"]
@@ -278,7 +280,7 @@ class ThreadLayer:
         t = theme.current()
         text = self.label_text(s)
         lab = self.view.scene().addSimpleText(text)
-        lab.setBrush(QColor(t.muted if self.mode == "target" else t.text))
+        lab.setBrush(QColor(t.muted))          # R9-Q5: the cue stays subtle in every mode
         lab.setFlag(lab.ItemIgnoresTransformations, True)
         # start of the text over the back of the thread, so it runs along it
         lab.setPos(_pt((s.z_lo, s.crest_r(s.z_lo) + (-0.6 if s.internal else 0.6) * s.depth)))

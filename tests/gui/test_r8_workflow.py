@@ -477,3 +477,19 @@ def test_help_expand_restores_drawer(window):
     assert w._drawer_h >= h
     w.help.expand.setChecked(False)
     assert w._drawer_h == h
+
+
+def test_set_feed_approach_fix_is_one_undoable_override(window):
+    """N3 / R3-Q5: the refusal's valid alternative is a fix row that stores
+    the suggested feed approach as one undoable operation override."""
+    from convlathe.plan import entry
+    w, app = window
+    assert w.open_path(str(EX / "sleeve-tube.json"))
+    op = next(o for o in w.doc.job.operations if o.type == "rough_turn")
+    w.run_fix("set_approach", (op.id, 0.4572))
+    app.processEvents()
+    job = w.doc.job
+    assert entry.overrides(job.operation(op.id)) == {"feed_approach_mm": 0.4572}
+    w.doc.undo_action.trigger()
+    app.processEvents()
+    assert entry.overrides(w.doc.job.operation(op.id)) == {}

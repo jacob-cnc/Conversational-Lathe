@@ -34,9 +34,33 @@ def _diameter_mode(lines, upto: int) -> bool:
 G83_RAPID_DELTA_IN = 0.010       # interp_internal.hh, LinuxCNC 2.9.10
 
 
+def posted_drill_points(g: str, r: float, z: float, q: float, to_mm: float) -> List[tuple]:
+    """(kind, z mm) sequence of LinuxCNC 2.9.10 G81/G83/G73 in G99, run the
+    way interp_cycles.cc runs it: in the *posted* units, on the values the
+    words carry, with the same float steps (``cur = r - q``, ``cur -= q``
+    while ``cur > z``), converted to mm only at the end. Ties and the
+    accumulated error of a rounded Q come out as the controller sees them
+    (N1)."""
+    delta = G83_RAPID_DELTA_IN
+    if abs(to_mm - 1.0) < 1e-12:
+        delta = delta * 25.4                     # interp: rapid_delta * 25.4 in G21
+    pts = []
+    if g in ("G83", "G73") and q > 0:
+        cur = r - q
+        while cur > z:
+            pts.append(("feed", cur))
+            if g == "G83":
+                pts.append(("rapid", r))
+            pts.append(("rapid", cur + delta))
+            cur = cur - q
+    pts.append(("feed", z))
+    pts.append(("rapid", r))
+    return [(k, v * to_mm) for k, v in pts]
+
+
 def drill_points(g: str, r: float, z: float, q: float, delta: float) -> List[tuple]:
-    """(kind, z) sequence of LinuxCNC 2.9.10 G81/G83/G73 from R (interp_cycles.cc),
-    ending with the G99 return to R."""
+    """(kind, z) sequence from mm values (kept for callers that model the
+    plan side; the posted check uses :func:`posted_drill_points`)."""
     pts = []
     if g in ("G83", "G73") and q > 0:
         cur = r - q
@@ -51,24 +75,42 @@ def drill_points(g: str, r: float, z: float, q: float, delta: float) -> List[tup
     return pts
 
 
+def planned_drill_points(m) -> List[tuple]:
+    return [("feed" if e.kind.value in ("feed", "cut") else "rapid", e.end[0])
+            for e in m.expand if e.is_motion()]
+
+
+def drill_residual(pts, planned):
+    """(worst |dz| mm, first problem or None) comparing every peck, return
+    and the final depth one for one."""
+    if len(planned) != len(pts):
+        return None, f"{len(pts)} controller moves vs {len(planned)} planned"
+    worst, where = 0.0, None
+    for i, (a, b) in enumerate(zip(pts, planned)):
+        if a[0] != b[0]:
+            return None, f"move {i + 1}: controller {a[0]} vs planned {b[0]}"
+        d = abs(a[1] - b[1])
+        if d > worst:
+            worst, where = d, i
+    return worst, where
+
+
 def _check_drill(m, words, lns, to_mm, units, out) -> None:
     g = m.cycle["g"]
-    delta = G83_RAPID_DELTA_IN * 25.4          # 0.010 in, or exactly 0.254 in G21
-    pts = drill_points(g, words["R"] * to_mm, words["Z"] * to_mm, words.get("Q", 0.0) * to_mm, delta)
-    planned = [("feed" if e.kind.value in ("feed", "cut") else "rapid", e.end[0])
-               for e in m.expand if e.is_motion()]
+    pts = posted_drill_points(g, words["R"], words["Z"], words.get("Q", 0.0), to_mm)
+    planned = planned_drill_points(m)
     tol = 2 * 10 ** -units.decimals * to_mm
-    problems = []
-    if len(planned) != len(pts):
-        problems.append(f"{len(pts)} controller moves vs {len(planned)} planned")
-    else:
-        for i, (a, b) in enumerate(zip(pts, planned)):
-            if a[0] != b[0] or abs(a[1] - b[1]) > tol:
-                problems.append(f"move {i + 1}: controller {a[0]} Z{a[1]:.4f} vs planned {b[0]} Z{b[1]:.4f}")
-                break
-    if problems:
+    worst, where = drill_residual(pts, planned)
+    problem = None
+    if worst is None:
+        problem = where
+    elif worst > tol:
+        a, b = pts[where], planned[where]
+        problem = (f"move {where + 1}: controller {a[0]} Z{a[1]:.4f} vs planned {b[0]} Z{b[1]:.4f} "
+                   f"(worst residual {worst:.4f} mm > {tol:.4f})")
+    if problem:
         out.append(Finding("CYCLE_EQUIVALENCE", Severity.WARNING,
-                           f"{g} line {lns[0]} does not match the planned pecks: " + "; ".join(problems),
+                           f"{g} line {lns[0]} does not match the planned pecks: " + problem,
                            op_id=m.op_id, move_ids=[m.move_id]))
 
 

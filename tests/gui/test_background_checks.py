@@ -55,7 +55,7 @@ def test_window_shows_checks_when_they_finish(tmp_path, monkeypatch):
     assert "checked" in w.findings.status.text()
     res = w.generate(want_post=True)        # reuses the checked plan
     assert res.plan is plan
-    w.doc.svc._saved_digest = w.doc.svc._digest()
+    w.doc.mark_clean()
     w.close()
 
 

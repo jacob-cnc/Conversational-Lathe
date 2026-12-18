@@ -30,7 +30,7 @@ import math
 from ..geometry.entities import Arc, Chain, Line, add, dist, dot, left, mul, sub
 from ..geometry.features import extent_chain, feature_chain
 from ..geometry.offset import offset_chain
-from ..plan.moves import Move, MoveKind, OpResult, Purpose
+from ..plan.moves import LEAD, Move, MoveKind, OpResult, Purpose
 from ._common import (chain_gap_finding, clearances, defaults, finish_result, geometry_findings, info, p, pf,
                       refuse, spindle_for,
                       tool_for, warn, MoveBuilder, Frame, HeightField, NEG, profile_u, simplify)
@@ -318,7 +318,7 @@ class Finish(Planner):
             else:
                 mb.rapid(p_in[0], r_safe, pur)
                 mb.rapid(p_in[0], p_in[1], pur)
-            mb.feed(path.start[0], path.start[1], feed, Purpose.ENTRY)
+            mb.feed(path.start[0], path.start[1], feed, Purpose.ENTRY, tag=LEAD)
             for s in path.segs:
                 if isinstance(s, Arc):
                     mb.moves.append(Move(MoveKind.ARC_CCW if s.ccw else MoveKind.ARC_CW, s.end, Purpose.CUT,
