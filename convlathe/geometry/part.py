@@ -112,7 +112,8 @@ def _feature_bounds(f, job=None) -> List[Tuple[str, List[Tuple[float, float]]]]:
             return [("id", [(zf, float(p["d"]) / 2), (zf - float(p.get("depth", 0.0)), float(p["d"]) / 2)])]
         if f.kind == "thread" and "d_major" in p:
             r = float(p["d_major"]) / 2      # OD silhouette at the crest (T7)
-            sd = "id" if p.get("internal") else "od"
+            # one side rule with the planner: an explicit internal flag, else the feature side
+            sd = "id" if bool(p.get("internal", side == "id")) else "od"
             return [(sd, [(float(p.get("z_front", 0.0)), r), (float(p.get("z_back", 0.0)), r)])]
         if f.kind == "face":
             return []

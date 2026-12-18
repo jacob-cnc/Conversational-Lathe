@@ -969,6 +969,42 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
   highlight (#4a90d9, alpha 100). Lathe additions: G33/G76 and G7/G8 colours, J/P/Q/L/E/H/D words amber.
   Light theme darkens the colours. F12 code appended: F9 ngc.text.gutter.
 
+## 2026-12-18 T7 follow-up (Codex review 7832366678)
+- Multiple thread ops on one feature: each op resolves its root with its own tool; the last
+  enabled op sets the finished root/target (`pd_target.thread_roots` / `resolved_root`).
+  THREAD_FINAL_OP (info) names it; THREAD_ROOT_BELOW_FINAL (warning) when an earlier op cuts deeper.
+- Flank angle without metadata: `pd_target.tool_flank_angle` (extra.flank_angle, else insert code
+  ACME 29 / TR 30 / A60,G60,ISO,UN 60) feeds both the cutter and the planner. THREAD_TOOL_ANGLE
+  (warning) when the tool angle is unknown or off the form by >0.5°. Tested for 29° Acme and 30° Tr
+  flat tips with no flank_angle. Details: docs/build/thread-templates/README.md section 9a.
+
+## 2026-12-18 Preview D · thread sections (Codex preview-architecture.md, Preview B/D thread items)
+- `convlathe/threads/section.py` (no Qt): `resolve(job, feature)` once per thread from `planners.thread._resolve`
+  (side: explicit `internal` flag, else feature side), the T7 root of the LAST enabled thread op
+  (`pd_target.resolved_root`) and that op's tool tip. `profile(theta)` = finished axial boundary: design-form
+  flanks, tip flat / tangent radius / sharp V at the root (nominal, flagged, when no tool), crest clipped on
+  the (tapered) crest envelope, sharp crest where flanks meet first. Tool form is never sheared by the taper.
+  Phase: combined grooves every P, shifted hand x L x theta / 2pi from a groove centred on z_front at theta 0;
+  opposite half = theta pi (single start half-pitch stagger, two starts align). Absolute clocking always
+  "Phase illustrative". `regions(theta, caps)` clips against the other same-side feature bounds (chamfer,
+  shoulder, relief) by an exact piecewise-linear envelope.
+- `working_end(tool)`: thread-point anchor (0, 0), flat endpoints (+-F/2, 0) or round centre (0, R) with
+  tangencies (+-R cos a/2, R(1 - sin a/2)), from `effective_tip`. `tool_preview._thread` draws it for
+  thread_od/thread_id and emits Marker("thread_point"); the generic Q tip marker stays (diagnostic, dotted).
+- `gui/thread_layer.py`: layer "Thread sections" replaces the approximate hatch over a resolved thread
+  (mask = thread band, plus the core unless another nominal feature is there). Teeth in part fill, grooves as
+  stock while the shown stage's incoming material fills them (sampled from the stage section), else empty.
+  Overcut stays on top. LOD: < 3 px per pitch -> band + crest/root outlines, back to teeth above 5 px; cue
+  text above 12 px.
+- geometry/part.py thread side now uses the planner's rule (Codex Preview D internal case). Same Ø40 bound
+  either way; validation otherwise unchanged.
+- Evidence: tests/core/test_thread_section.py (Codex fixtures: three crest widths, all 70 templates P/4 at PD,
+  M3x0.35 crest, NPT envelopes + axial pitch 1.814286, 1:16 taper, two-start alignment, quarter-turn hand,
+  ID by side or flag, chamfer/relief clipping, Acme +-0.71886233, Tr +-0.665, R0.2 tangencies OD/ID editor =
+  cutter, tip_radius 0.05 -> 0.17 moves the nose 0.12 with the thread point fixed, posted text unchanged);
+  tests/gui/test_thread_layer.py (LOD hysteresis, mask, layer toggle).
+- Not done here (Preview E): pass-by-pass groove removal, G33 vs expanded G76 section comparison.
+
 ## 2026-12-18 Preview PR A · one execution sequence (Codex preview handoff)
 - convlathe/preview/sequence.py (Qt-free, read-only): Span per predicted motion seeded from the job
   planner's start pose; native G76/G83 children expanded once from Move.expand, addressed by parent

@@ -288,6 +288,54 @@ def _face_blade(tool, g: ToolGeometry) -> Tuple[Pt, float]:
     return (0.0, 0.0), fb.nr
 
 
+def _thread(tool, g: ToolGeometry) -> Tuple[Pt, float]:
+    """Thread tool working end (Preview B/D): the planner's programmed point
+    for threading is the thread point, the form centre at cutting depth
+    (``ref="tip"``), drawn at the origin. The form is
+    ``threads.section.working_end``: the same effective flat or radius and
+    flank angle the planner and material model use (T7), symmetric about the
+    thread point, holder on the +X side for OD, reflected radially for ID."""
+    from ..threads.section import working_end
+    we = working_end(tool)
+    internal = tool.kind == "thread_id"
+    s = -1.0 if internal else 1.0
+    m = lambda pts: [(z, s * h) for z, h in pts]          # noqa: E731
+    form = we.outline()
+    H = we.height
+    g.prims.append(Prim("body", m(form + [(form[-1][0], H * 1.6), (form[0][0], H * 1.6)]), "insert",
+                        closed=True, assumed=True))
+    (lz, lh), (rz, rh) = we.tangent_points()
+    g.prims.append(Prim("edge", m([form[0], (lz, lh)]), "front_angle"))
+    g.prims.append(Prim("edge", m([(rz, rh), form[-1]]), "back_angle"))
+    if we.flat:
+        g.prims.append(Prim("edge", m([(lz, lh), (rz, rh)]), "tip_flat"))
+        g.prims.append(_dim(*m([(lz, 0.0), (rz, 0.0)]), (0.0, -s * 1.2), "tip_flat", f"flat {_fmt(we.flat)}"))
+    if not we.angle_known:
+        g.notes.append(f"flank angle assumed {_fmt(we.included)}°")
+    g.notes.append("insert size assumed")
+    g.prims.append(Prim("arc", m(_arc((0.0, 0.0), H * 0.8, 90 - we.included / 2, 90 + we.included / 2)),
+                        "flank_angle", label=f"{_fmt(we.included)}°", label_at=(0.0, s * H * 0.95),
+                        assumed=not we.angle_known))
+    w_top = we.half_width(H * 1.6)
+    if internal:
+        reach = tool.reach or 40.0
+        bar = min(max((tool.min_bore or 16.0) * 0.6, 6.0), 25.0)
+        top = -H * 1.6
+        g.prims.append(Prim("holder", [(-w_top - 1, top), (reach, top), (reach, top - bar), (-w_top - 1, top - bar)],
+                            "holder", closed=True, assumed=True))
+        g.prims.append(_dim((0.0, 0.0), (reach, 0.0), (0.0, 3.5), "reach",
+                            f"reach {_fmt(reach)}" + ("" if tool.reach else " (assumed)"), assumed=not tool.reach))
+    else:
+        g.prims.append(Prim("holder", [(-w_top - 3, H * 1.6), (w_top + 9, H * 1.6), (w_top + 9, H * 1.6 + 12),
+                                       (-w_top - 3, H * 1.6 + 12)], "holder", closed=True, assumed=True))
+    c = (0.0, s * we.radius)
+    g.markers.append(Marker("thread_point", (0.0, 0.0), "orientation", "thread point"))
+    if not we.flat:
+        g.prims.append(Prim("dim", [], "nose_radius", label=f"r {_fmt(we.radius)}",
+                            label_at=(0.0, -s * (we.radius + 1.2))))
+    return c, we.radius
+
+
 def _drill(tool, g: ToolGeometry) -> Tuple[Pt, float]:
     dia = float(tool.diameter or 0.0) or 10.0
     pa = float(tool.point_angle or 118.0)
@@ -323,6 +371,9 @@ def tool_geometry(tool) -> ToolGeometry:
         mz, mr = False, False
     elif kind == "drill":
         c, nr = _drill(tool, g)
+        mz, mr = False, False
+    elif kind in ("thread_od", "thread_id"):
+        c, nr = _thread(tool, g)            # thread point at the origin (Preview D)
         mz, mr = False, False
     elif kind == "custom" and tool.front_angle is None and tool.width:
         c, nr = _blade(tool, g)
@@ -457,16 +508,22 @@ class ToolPreview(QWidget):
                 at = self._map(pr.label_at, fit)
                 p.setPen(accent if hot else muted)
                 p.drawText(QRectF(at.x() - 70, at.y() - 16, 140, 14), Qt.AlignCenter, pr.label)
+        threaded = any(m.kind == "thread_point" for m in self.geom.markers)
         for m in self.geom.markers:
             hot = m.role in active
             at = self._map(m.at, fit)
-            if m.kind == "tip":
+            if m.kind == "tip" and threaded:
+                # generic Q marker: diagnostic only for a thread tool (Preview B)
+                p.setPen(QPen(muted, 1, Qt.DotLine))
+                p.drawEllipse(at, 2.5, 2.5)
+            elif m.kind in ("tip", "thread_point"):
                 col = QColor(t.warn) if not hot else accent
                 p.setPen(QPen(col, 2))
                 p.drawLine(QPointF(at.x() - 6, at.y()), QPointF(at.x() + 6, at.y()))
                 p.drawLine(QPointF(at.x(), at.y() - 6), QPointF(at.x(), at.y() + 6))
                 p.drawEllipse(at, 3.5, 3.5)
-                p.drawText(QPointF(at.x() + 7, at.y() - 5), m.label + " controlled point")
+                p.drawText(QPointF(at.x() + 7, at.y() - 5),
+                           m.label + (" (programmed)" if m.kind == "thread_point" else " controlled point"))
             elif m.kind == "nose":
                 p.setPen(QPen(muted if not hot else accent, 1))
                 p.setBrush(muted if not hot else accent)
