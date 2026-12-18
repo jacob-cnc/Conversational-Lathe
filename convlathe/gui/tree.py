@@ -45,13 +45,13 @@ def add_feature_menu(menu: QMenu, emit) -> QMenu:
     return m
 
 
-def add_tool_menu(menu: QMenu, emit) -> QMenu:
+def add_tool_menu(menu: QMenu, emit, job=None) -> QMenu:
     """Tool editor stream (A) owns the real menu; fall back to kinds."""
     try:
         from . import tool_editor
         if hasattr(tool_editor, "add_tool_menu"):
             m = menu.addMenu("Add tool")
-            tool_editor.add_tool_menu(m, emit)
+            tool_editor.add_tool_menu(m, emit, job)
             return m
     except ImportError:
         pass
@@ -85,6 +85,7 @@ class JobTree(QTreeWidget):
                                if t in OP_SCHEMAS else 99)
 
     def populate(self, job, keep: Optional[tuple] = None) -> None:
+        self.job = job
         self._suspend = True
         self.clear()
         root_job = QTreeWidgetItem(self, [job.name or "Untitled", f"{job.units.value} · {job.machine}"])
@@ -176,7 +177,7 @@ class JobTree(QTreeWidget):
             return sub
         if group == "features":
             return add_feature_menu(m, emit)
-        return add_tool_menu(m, emit)
+        return add_tool_menu(m, emit, getattr(self, "job", None))
 
     def open_add_menu(self, group: str, global_pos) -> None:
         self.build_add_menu(group).exec_(global_pos)
@@ -189,7 +190,7 @@ class JobTree(QTreeWidget):
         m = QMenu(self)
         add_operation_menu(m, self.request.emit, self.registered)
         add_feature_menu(m, self.request.emit)
-        add_tool_menu(m, self.request.emit)
+        add_tool_menu(m, self.request.emit, getattr(self, "job", None))
         if kind in ("op", "feature", "tool"):
             m.addSeparator()
             if kind == "op":

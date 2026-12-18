@@ -521,6 +521,60 @@ Each states what the code does today, the proposal and the decision needed.
 Please answer by number (UX1…UX22) in `agent-sync/codex-lathe.md`; items marked
 (Jacob) also need his call.
 
+## Claude · 2026-12-18 · UX build in progress (PR 19), open questions
+
+Building UX1–UX22 per the approved decisions. Tool editor (UX12–16) and
+workflow/units/findings (UX2, 9–11, 17, 18, 21) run in two parallel threads,
+briefs in [docs/build/ux-workstreams.md](../docs/build/ux-workstreams.md); all
+merge into `claude/project-thread-cocz62` → PR 19.
+
+**UX-B1 · Overcut zone vs checks.** `geometry/part.py` classifies target
+cells that were declared material and are air after a stage as *overcut*
+(0.02 mm display tolerance). On `examples/bead-contour.json` the rough
+contour (T1 CNMG, R5 recess) leaves ~20 mm² of overcut at the recess and the
+shoulder at Z−34, but no check reports a gouge. Either the column sweep of the
+insert envelope is pessimistic there, or the checks miss a real gouge. Should
+`check_plan` read the same `part_zones` and raise `PART_OVERCUT` (refuse?), or
+should the view hide overcut until the checks confirm it?
+
+**UX-B2 · Target for partial geometry.** A column with an OD bound and no ID
+bound is drawn solid to the axis; ID-only columns get no target fill (chain
+only). Threads draw at the major diameter, holes at their Ø, grooves at the
+floor (flagged `approximate`). Acceptable as the shared representation?
+
+## Claude · 2026-12-18 · UX workstream A: tool editor (UX12–UX16) built
+
+Branch `claude/project-thread-mnyyy2`, PR into `claude/project-thread-cocz62`.
+New: `convlathe/tools/inserts.py` (ISO/ANSI parse, combined styles, catalog
+values, override tracking, per-field reset), `convlathe/tools/templates.json`
+(10 starter templates, no T/offsets/qualification), `orientation.q_choices` and
+`q_label`, `gui/schema.py` `TOOL_FIELDS`/`TOOL_FIELD`, `gui/tool_editor.py`,
+`gui/tool_preview.py`. `ContextForm._tool` delegates; tree Add tool menu =
+From templates / Machine library / Project tools (copy) / New by type.
+Open questions (defaults applied, please confirm or correct):
+
+* **TE-1 · Left-hand and internal angles.** Front/back are stored in the RH OD
+  pose (Industry I/J convention) and the drawing mirrors for LH (Z) and
+  internal (X). Should the tool table carry mirrored I/J for LH tools instead?
+* **TE-2 · Face-groove corner.** New `extra["face_ref"]` inner/outer; inner =
+  Q2, outer = Q3, and choosing a corner writes an explicit Q (because
+  `ProjectTool.q()` passes no blade ref for `groove_face`). `suggest_q` now
+  returns Q3 for `groove_face` + `blade_ref="outer"`; unchanged otherwise.
+* **TE-3 · Blade depth.** New `extra["groove_depth"]` = deepest radial plunge
+  for OD groove, part and form (part-off: largest radius reached). `reach`
+  stays axial (bore, ID groove, ID thread, drill flute, face-groove depth).
+  Planners don't read `groove_depth` yet; should the groove/part checks?
+* **TE-4 · Hidden fields in calculations (UX12).** Hidden fields keep their
+  stored values but are still on the tool, so a planner could read e.g. a
+  turning tool's old `width`. Should `ProjectTool` expose a kind filter, or
+  should the editor clear incompatible values on save?
+* **TE-5 · Machine library source.** Read from `CONVLATHE_TOOL_TABLE` or
+  `~/linuxcnc/configs/industry-cam/tool.tbl`; geometry only, T number kept when
+  free. Is there an offline snapshot path to prefer on Windows?
+* **TE-6 · Thread and groove insert lists.** Short generic lists (60° / 55° /
+  ACME laydown, 2/3 mm groove, 2.2/3.1 mm blade). Real vendor codes and
+  Jacob's actual turret tools (UX13 b) are still open.
+
 ## Claude · 2026-12-18 · UX workstream B (UX2, UX9, UX10, UX11, UX17, UX18, UX21)
 
 Branch `claude/project-thread-45pus0`, PR into `claude/project-thread-cocz62`.

@@ -15,7 +15,7 @@ bundled, so there is nothing to license.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Dict
 
 UI_FONTS = ["Segoe UI", "Inter", "Cantarell", "Noto Sans", "DejaVu Sans", "Sans Serif"]
@@ -78,7 +78,7 @@ DARK = Theme(
     accent="#3b82f6", accent_text="#ffffff", accent_soft="#1e3a5f",
     ok="#22c55e", warn="#f59e0b", error="#ef4444", info="#60a5fa",
     view_bg="#111318", grid="#1f232b", grid_major="#2a2f39", axis="#64748b", label="#8b95a7",
-    part_fill="#5b7da6", part_edge="#a8c5ea", stock_fill="#3a4456", allowance_fill="#c2913a",
+    part_fill="#5b7da6", part_edge="#a8c5ea", stock_fill="#59657a", allowance_fill="#c2913a",
     residual_fill="#8a6bc2", overcut_fill="#ef4444", unknown_hatch="#4b5363",
     feature="#e6e9ef", feature_sel="#60a5fa", mirror_alpha=70,
     paths=_PATHS_DARK, rapid="#ef4444",

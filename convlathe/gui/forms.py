@@ -784,35 +784,8 @@ class ContextForm(QScrollArea):
             lay.addWidget(QLabel(f"⚠ geometry: {exc}"))
 
     def _tool(self, lay, t) -> None:
-        self._title(lay, f"T{t.number}  {t.description or t.kind}", f"Tool · {t.kind} · {t.id}")
-        pf = ParamForm()
-        pf.build(TOOL_SCHEMA, t.to_dict(), self.units)
-        tid = t.id
-
-        def edit(key, value):
-            def fn(j):
-                tool = j.tool(tid)
-                if key == "number" and value is not None and any(
-                        x.number == value and x.id != tid for x in j.tools):
-                    raise ValueError(f"T{value} is already used")
-                if key == "number" and value is None:
-                    return
-                if key in ("ref_corner",):
-                    tool.extra[key] = value          # stored with the tool's extras
-                else:
-                    setattr(tool, key, value if key not in ("lateral",) else bool(value))
-            try:
-                self.doc.edit(f"Tool {key}", fn)
-            except ValueError as exc:
-                from PyQt5.QtWidgets import QMessageBox
-                QMessageBox.warning(self, "Tool", str(exc))
-                self.refresh()
-        pf.edited.connect(edit)
-        lay.addWidget(pf)
-        note = QLabel("Direct T number. Measured offsets and wear stay in the controller tool table.")
-        note.setWordWrap(True)
-        note.setStyleSheet("color:#666")
-        lay.addWidget(note)
+        from . import tool_editor
+        tool_editor.build(self, lay, t)
 
     def _op(self, lay, op) -> None:
         job = self.doc.job
