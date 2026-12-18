@@ -1,5 +1,49 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## Approved UX review 1 decisions
+
+Jacob reviewed [UX1–UX22 in PR 19](https://github.com/jacob-cnc/Conversational-Lathe/blob/f1857403/docs/build/ux-review-questions.md). His final choices are **diameter for operator-facing X values including depth increments, full silhouette, a populated starter tool library and a dark theme**. UX9 supersedes the earlier radial DOC suggestion. Preserve fast direct entry for a simple cut. The guided workflow must remain optional.
+
+### Viewer and editing
+
+* **UX1 — F12.** Give every visible layer a legend entry and a toggle. Identify individual marks on hover, allow click to pin details, and label selected features and regions without flooding the viewport. Include nose, controlled point, their link, material state and extent, contacts, findings, playback marker and move origin. No additional list of missing labels is needed from Jacob.
+* **UX2 — Live editing.** Remove Apply from profile and stock tables. Debounce valid edits, update existing geometry promptly and commit new rows when complete. Keep incomplete input local with the last valid preview and highlight the affected cell. One undo per meaningful edit, completed row or multirow paste.
+* **UX3 — Navigation.** Left-click selects. Left-drag on empty space past the drag threshold pans even when the part fits. Dragging an editable handle edits it. Middle-drag also pans, wheel zooms at cursor, right-click opens context actions, Escape cancels, F or middle double-click fits. Use the arrow normally and a closed hand during pan. Preserve the view on edits.
+* **UX4 — Unknown material.** Empty job shows grid, origin and centerline only. Show defined geometry immediately and fill only declared stock as stock. Offer a subtle optional hatch and explicit F12 state for unknowns. Hiding them never changes clearance evidence.
+* **UX5 — Operator view.** Default to a full silhouette with a faint mirrored half, detailed working half and a half-section toggle. Industry ZX displays +X down. Use one invertible view transform for rendering, picking, dimensions, tool preview, overlays and playback. Keep labels upright and machine arc semantics unchanged. Mirroring adds no stock, cuts or duplicate toolpaths.
+* **UX6 — Readout.** Put fixed-width Z, X Ø and display units on the right of the playback row, including when there are no moves. Relocate transient notices to an unobtrusive footer or toast before removing the redundant status bar.
+* **UX7 — High resolution.** Prioritize crash logging and responsive recovery. The crash cause is unconfirmed. Use cancellation, immutable job snapshots, revision and viewport checks, bounded caching and background refinement restricted to relevant swept regions. Keep painting on the GUI thread and the normal section visible while computing. Support automatic zoom refinement plus a manual 0.001 mm inspection option. Show effective spacing. Keep inspection independent of validation and posting.
+
+### Part geometry and profile builder
+
+* **UX8 — Part and material zones.** Derive a shared part representation in the model so rendering and checks agree. Support partial and open geometry without inventing a closed solid or requiring complete stock. Distinguish target, declared stock to remove, allowance, residual, overcut and unknown. Show the selected operation's allowance. For a feature or the whole job show target and relevant remaining material. Playback follows the selected stage.
+* **UX9 — Diameter throughout the operator-facing X workflow.** Use Ø for X positions and sizes, X finish allowance, maximum and minimum DOC, radial groove and thread depth, and X peck or step increments. Apply the same convention to entry, readouts, previews, summaries and setup sheets. Explicitly label diameter changes, e.g. “DOC (ΔØ)” and “X allowance (Ø)”. Preserve physical radius internally for radial fields. Use a separate diametral-depth type that halves on entry and doubles on display. Do not double existing diameter fields. Keep Z, axial stepovers, blade widths, nose and corner radii and other actual radii in their own conventions. Preserve controller-native word semantics and authored G-code.
+
+  Acceptance case in inches — OD 1.5000 to 1.2500 with X allowance 0.0100 Ø and maximum DOC 0.1000 ΔØ gives rough target Ø1.2600, radial leave 0.0050 and maximum radial cut 0.0500. An existing job with 0.0500 radial DOC must reopen as 0.1000 ΔØ with identical physical motion. Repeat on ID with the allowance toward the bore interior and check inch/mm round trips.
+* **UX10 — Blank rows.** Ignore fully blank rows anywhere. Never connect across an incomplete row as if it were intentionally blank. Support keyboard navigation, automatic trailing rows, insertion, renumbering, spreadsheet paste and an explicit new-chain action.
+* **UX11 — Naming.** Use “Straight OD” and “Straight bore” in the UI. Keep the stored `span` key.
+
+### Tools
+
+* **UX12 — Tool-specific forms.** Hide irrelevant fields and exclude them from unrelated calculations. Retain compatible values for switching back. Fill empty fields only. Collapse advanced geometry and cutting data.
+* **UX13 — Populated starter templates.** Ship editable examples for OD turning, boring, OD/ID/face grooving, parting, drilling, external/internal threading and form tools. Keep new projects free of unused tools. Offer visible Machine library, Project tools, Templates and Custom choices. Prefer the actual machine library or its offline snapshot. Templates carry no presumed installed T numbers, measured offsets or qualification. Use direct T numbers when selected for a job.
+* **UX14 — Graphical Q picker.** Keep the shared orientation map authoritative. Show Auto with the resolved suggestion, a reference graphic and common choices first. Offer other supported orientations in advanced controls. Conventional RH/LH OD suggests Q2/Q1, boring Q3/Q4. Negative-Z, positive-Z and center blade references suggest Q2/Q1/Q6 externally and Q3/Q4/Q8 internally. Q7 is a drill suggestion. Resolve face grooving from mounting and touched-off corner. Keep custom selection and distinguish explicit Q0 from unset. Correct the proposed Q2 label to −Z, −X relative to nose center. Screen orientation does not change the signs.
+* **UX15 — Insert presets.** Offer combined tool styles with independently editable holder and insert. Parse recognized ISO and ANSI designations using the correct system. Populate nose radius, shape, size, thickness, clearance and edge angles where known, with mounting data for derived angles. Preserve manual overrides and Custom. Provide reset-to-catalog per field and review before replacing edited values.
+* **UX16 — Tool graphic.** Draw the mounted operator view below the form using the same geometry and Q mapping as the planner and checks. Highlight the focused dimension. Show the insert, usable edge, reference point, nose center, relevant reach or blade dimensions and minimal holder. Visually distinguish assumptions. Catalog pose is optional.
+
+### Controller, workflow and packaging
+
+* **UX17 — Encoder and qualification.** Keep Industry encoder support and feed per revolution enabled by default. Do not promote evidence status just to remove a notice. Move routine qualification information to a single Review summary. Reserve prominent findings for missing feedback, incompatibilities or faults. Say what evidence is pending without implying that the encoder is disabled. The exact message seen on Windows was not independently confirmed.
+* **UX18 — Operation picker.** Group visible actions by machining family, including facing, OD, ID, threading, drilling, grooving, parting, manual and events. Use existing planner types with saved preset identifiers and effective parameters. Show available capabilities. Keep side editable where compatible, reassess dependent tooling, geometry, direction and clearance, and offer explicit conversion when needed. Keep cycle strategy inside the operation.
+* **UX19 — Guided workflow.** Use a nonmodal Setup → Part → Tools → Operations → Review strip, accessible tree and visible Add actions. Offer Quick turning, Create profile, New part, Open and Templates on the empty workspace. No mandatory setup sequence or chuck-face entry for an ordinary cut.
+* **UX20 — Theme.** Default to dark charcoal with an optional light mode. Stay on PyQt5 widgets with a shared palette and QSS. Include viewer and F12 colors, accessible contrast, consistent numeric typography, licensed icons and fonts with fallbacks. Use line styles and symbols alongside color.
+* **UX21 — Finding timing.** Start with a quiet workspace. Show incomplete input locally, actionable findings when the affected item is edited and confirmed interference promptly. Keep optional stock coverage as a contextual hint. Show all applicable validation on Generate. Group consequences by cause and preserve required checks.
+* **UX22 — Application identity.** Keep the per-user environment. Give the Windows process and shortcuts a consistent stable AppUserModelID and application icon. Provide desktop and Start menu shortcuts. Test pinning, relaunch and upgrades without Python grouping. Set the corresponding Linux desktop icon and window class. Defer frozen packaging.
+
+**Recommended sequence.** Address UX7 first. Fix editing, navigation, readout and startup friction next. Establish shared transforms, dimension conventions and zone representation before the tool editor. Follow with the operation picker and guided flow. Establish styling primitives early, then finish theme, desktop identity and F12 inspection. This is a decision record only.
+
+---
+
 ## Approved planner defaults from PR 13
 
 Jacob approved these six responses to the [planner follow-up](https://github.com/jacob-cnc/Conversational-Lathe/pull/13). They refine the earlier W1 and L4 decisions. No capability is promoted by this review.
