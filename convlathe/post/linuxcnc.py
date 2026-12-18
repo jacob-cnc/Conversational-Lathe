@@ -462,6 +462,9 @@ def post(plan: Plan, job: Job, profile, units: Optional[Units] = None) -> PostRe
             op = w.ops.get(m.op_id)
             jop = job.operation(m.op_id)
             name = (jop.name or jop.type) if jop else m.op_id
+            if jop is not None and "#" in m.op_id:      # profile stage (model/profile_op.py)
+                from ..model.profile_op import stage_label
+                name = f"{name} - {stage_label(m.op_id)}"
             w.emit("")
             w.emit(f"; === {_ascii(name)} ({m.op_id}) ===")
             w.op_id = m.op_id
@@ -640,6 +643,9 @@ def _event(w: _Writer, m: Move, mid: str, first_tool: bool):
             w.emit("M0", [mid], "separation pause")
         else:
             w.emit("; part separates here", [mid])
+    elif t == "message":
+        # operator message without a stop (rev 5 R4): LinuxCNC shows it
+        w.emit(f"(MSG, {msg})", [mid])
     elif t == "comment":
         w.emit(f"; {msg}", [mid])
     elif t == "spindle":

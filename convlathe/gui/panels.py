@@ -101,9 +101,19 @@ def group_by_cause(findings) -> List[tuple]:
     return out
 
 
+SEV_GLYPH = {"refuse": "✖", "acknowledge": "◆", "warning": "▲", "info": "ℹ"}
+WIDE, COMPACT = Qt.UserRole + 1, Qt.UserRole + 2
+
+
 class FindingsPanel(QWidget):
     """Findings grouped by cause. Quiet until the operator edits something or
-    generates (UX21); routine qualification notices go to Review (UX17)."""
+    generates (UX21); routine qualification notices go to Review (UX17).
+
+    Rev 5 F1/W12: narrower than ``layout.COMPACT_FINDINGS`` the list reflows to
+    one column (severity glyph, concise cause, operation); location and the
+    available actions appear under the list for the selected row.
+    :meth:`top_blocker` gives the drawer summary its highest unresolved
+    blocker."""
 
     focus_finding = pyqtSignal(object)          # Finding
     acknowledge = pyqtSignal(str)               # finding key
@@ -119,6 +129,13 @@ class FindingsPanel(QWidget):
         self.tree.setColumnWidth(2, 180)
         self.tree.itemClicked.connect(self._clicked)
         lay.addWidget(self.tree)
+        self.detail = QLabel("")
+        self.detail.setObjectName("finding_detail")
+        self.detail.setWordWrap(True)
+        self.detail.setProperty("role", "muted")
+        self.detail.hide()
+        lay.addWidget(self.detail)
+        self.compact = False
         self.hint = QLabel("")
         self.hint.setProperty("role", "hint")
         self.hint.setWordWrap(True)
@@ -149,8 +166,15 @@ class FindingsPanel(QWidget):
         op = job.operation(f.op_id) if f.op_id else None
         cert = certainty(f)
         sev = f.severity.value + (f" · {cert}" if cert else "") + (" ✓" if f.key in acked else "")
-        cols = [text or f.message, sev, (op.name if op else (f.op_id or "")), self._loc(f)]
+        opname = op.name if op else (f.op_id or "")
+        cols = [text or f.message, sev, opname, self._loc(f)]
         it = QTreeWidgetItem(parent, cols) if parent is not None else QTreeWidgetItem(cols)
+        it.setData(0, WIDE, cols[0])
+        it.setData(0, COMPACT, f"{SEV_GLYPH.get(f.severity.value, '•')} {cols[0]}"
+                   + (f"  · {cert}" if cert else "") + (f"  — {opname}" if opname else ""))
+        if self.compact:
+            it.setText(0, it.data(0, COMPACT))
+            it.setForeground(0, QColor(sev_color(f.severity.value)))
         it.setForeground(1, QColor(sev_color(f.severity.value)))
         it.setToolTip(0, f"{f.code}: {f.message}" + ("\nActions: " + ", ".join(f.actions) if f.actions else ""))
         it.setData(0, Qt.UserRole, f)
@@ -160,6 +184,8 @@ class FindingsPanel(QWidget):
                      generated: bool = False) -> None:
         self._last = (list(findings), job, list(notes), set(touched or ()), generated)
         self.tree.clear()
+        self.detail.setText("")
+        self.detail.hide()
         self._findings = list(findings)
         rows, hints, review, hidden = visible_findings(self._findings, job, touched, generated)
         self.review_findings = review
@@ -168,7 +194,12 @@ class FindingsPanel(QWidget):
             if len(fs) == 1:
                 self.tree.addTopLevelItem(self._item(None, fs[0], job, acked))
                 continue
-            head = QTreeWidgetItem([f"{_cause_title(code, fs)}  ({len(fs)})", worst, "", ""])
+            title = f"{_cause_title(code, fs)}  ({len(fs)})"
+            head = QTreeWidgetItem([title, worst, "", ""])
+            head.setData(0, WIDE, title)
+            head.setData(0, COMPACT, f"{SEV_GLYPH.get(worst, '•')} {title}")
+            if self.compact:
+                head.setText(0, head.data(0, COMPACT))
             head.setForeground(1, QColor(sev_color(worst)))
             head.setToolTip(0, code)
             f0 = head.font(0)
@@ -201,6 +232,56 @@ class FindingsPanel(QWidget):
         self._summary = summary
         self.status.setText(self._summary + self._check_note)
 
+    def set_compact(self, on: bool) -> None:
+        on = bool(on)
+        if on == self.compact:
+            return
+        self.compact = on
+        for c in (1, 2, 3):
+            self.tree.setColumnHidden(c, on)
+        self.tree.setHeaderHidden(on)
+        stack = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
+        while stack:
+            it = stack.pop()
+            stack += [it.child(c) for c in range(it.childCount())]
+            txt = it.data(0, COMPACT if on else WIDE)
+            if txt:
+                it.setText(0, txt)
+        self.detail.setVisible(on and bool(self.detail.text()))
+
+    def resizeEvent(self, ev) -> None:
+        from .layout import COMPACT_FINDINGS
+        super().resizeEvent(ev)
+        self.set_compact(self.width() < COMPACT_FINDINGS)
+        if not self.compact:
+            w = self.tree.viewport().width()
+            self.tree.setColumnWidth(0, max(260, int(w * 0.55)))
+            self.tree.setColumnWidth(1, 110)
+            self.tree.setColumnWidth(2, max(120, int(w * 0.18)))
+
+    def top_blocker(self):
+        """The highest unresolved finding on the list (refuse first, then an
+        unacknowledged acknowledge, then warnings), or None."""
+        if self._last is None:
+            return None
+        findings, job, _n, touched, generated = self._last
+        rows = visible_findings(findings, job, touched, generated)[0]
+        acked = set(job.acknowledged)
+        open_ = [f for f in rows if not (f.severity.value == "acknowledge" and f.key in acked)
+                 and f.severity.value in ("refuse", "acknowledge", "warning")]
+        if not open_:
+            return None
+        return min(open_, key=lambda f: SEV_ORDER.index(f.severity.value))
+
+    def counts(self) -> Dict[str, int]:
+        if self._last is None:
+            return {}
+        findings, job, _n, touched, generated = self._last
+        out: Dict[str, int] = {}
+        for f in visible_findings(findings, job, touched, generated)[0]:
+            out[f.severity.value] = out.get(f.severity.value, 0) + 1
+        return out
+
     def refresh_units(self) -> None:
         if self._last is not None:
             findings, job, notes, touched, generated = self._last
@@ -226,6 +307,13 @@ class FindingsPanel(QWidget):
     def _clicked(self, it, _col) -> None:
         f = it.data(0, Qt.UserRole)
         self.ack_btn.setEnabled(bool(f) and f.severity.value == "acknowledge")
+        if f:
+            loc = self._loc(f)
+            self.detail.setText((f"At {loc}" if loc else "")
+                                + ("   Actions: " + ", ".join(f.actions) if f.actions else ""))
+        else:
+            self.detail.setText("")
+        self.detail.setVisible(self.compact and bool(self.detail.text()))
         if f:
             self.focus_finding.emit(f)
 

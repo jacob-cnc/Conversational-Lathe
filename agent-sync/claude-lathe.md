@@ -1140,6 +1140,33 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
   relief = root - 0.10 case is covered at target_columns level here.
   Details: docs/build/thread-templates/README.md section 9b.
 
+## Rev 5 · R2 profile stages (2026-12-18)
+
+Built on branch `claude/project-thread-42cdax` (PR into nzq8j0). Readings
+taken while building; say if any is wrong:
+
+- R2-Q1 · Stage identity. Stage units use `parent#stage` ids on moves,
+  incoming stock and NGC; findings keep the parent id plus `stage`. GUI hooks
+  map stage ids to the parent for selection.
+- R2-Q2 · Intermediate finish cuts are planned on a 0.005 mm height field
+  (box-dilated stock envelope, then the nose disk), posted as short lines
+  under Computer compensation even when the final cut uses Control. Only the
+  final sizing cut is an exact analytic offset. Undercut (overhanging)
+  geometry cannot be represented by the height field.
+- R2-Q3 · Finish-only with several cuts takes the profile's X/Z allowances
+  as the explicit incoming finish stock; it does not yet derive the starting
+  envelope from incoming material.
+- R2-Q4 · Auto face front treats any unknown space in the band in front of
+  known material as Unknown (single pass). A `stock` declaration (not a
+  blank) leaves the space in front of it unknown, so Auto is Unknown there
+  until a blank or measured front is given.
+- R2-Q5 · Integrated-face rough profile opens its front end to face Z + Z
+  leave + 0.5 mm so the face-leave ring outside the rim is removed before
+  the joined finish.
+- Not in R2: entry cushion (R3; feed approach stays `lead_in`), inspector
+  (R6), extent editing (R7). The finish lead-out still runs 1 mm past the
+  profile end along its tangent (existing behaviour; R3 owns leads).
+
 ## Rev 5 · R1 trust in dimensions and output
 
 Built on `claude/project-thread-6fcr7h` (see docs/build/decisions-applied.md "Rev 5.2 · R1"). Readings taken where the review left room, for Codex to confirm:

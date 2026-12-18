@@ -161,7 +161,8 @@ def test_committed_edit_marks_review_and_ngc_previous(window):
 
 
 def test_stage_summary_names_missing_tool():
-    from convlathe.gui.workspace import inherited_tool, stage_summary
+    from convlathe.gui.quick import inherited_tool
+    from convlathe.gui.workspace import stage_summary
     from convlathe.model.document import Job, Operation, ProjectTool
     j = Job()
     j.tools = [ProjectTool("t1", 1)]

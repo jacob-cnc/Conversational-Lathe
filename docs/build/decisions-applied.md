@@ -95,6 +95,70 @@ machining limits.
 
 Tests: `test_independent_extend_and_trim_per_end`, `test_open_back_needs_operator_chuck_face`, plus the earlier open-front and legacy trim tests.
 
+## Rev 5.2 · R2 profile stages, finish schedule and face (2026-12-18)
+
+Planning model only; the inspector is R6, extent editing R7, entry
+approach R3. Nothing here was run on the machine.
+
+| Item | Applied | Where |
+|---|---|---|
+| A1 one profile toolpath | `profile` operation (OD/ID) owns side, geometry, stages, tools, feeds, rpm, X/Z allowances, face, extent and finish extent; expanded into ordered stage requests with stable `parent#stage` ids through moves, stock, findings (`stage`), NGC headers. Both stages off: `PROFILE_EMPTY` (warning, action Disable toolpath), no motion. Existing rough_turn/finish ops are not merged. | `model/profile_op.py`, `plan/job_planner.py` |
+| Q2/Q9 face order | Rough face first whenever roughing is on. Default: rough face → rough profile → finish face continuously into the profile (one chain from the centre/band edge across the rim, entered along −Z). `finish_first`: rough face → finish face → rough profile → finish profile. When the join is infeasible (finish range not at the rim, face Z ≠ profile front, left-hand tool, comp off, internal tool on OD) the face and profile finish separately with `FACE_SEPARATE_FINISH` naming the reason. Rough-only: face then profile, no finish. Finish-only: joined finish. | `model/profile_op.py`, `planners/finish.py` |
+| Q3 finish schedule | One cut default; equal cuts over independent X and Z stock; optional `final_x`/`final_z` reserved first; impossible splits refused at planning (`FINISH_SPLIT`); spring passes separate (`pass_kinds`). Intermediate cuts follow the profile dilated by the remaining stock as an axis-aligned box then the nose disk (no scalar normal offset, no uniform Z shift); the last cut is the exact offset. Old finish ops (no `leave_radial`/`leave_axial`) keep the legacy scalar `allowance`. | `planners/finish.py` |
+| Q4 rough only | Allowances retained (`ROUGH_ONLY` info names them); `profile_op.zero_allowances` is the explicit one-edit Zero X and Z. | `model/profile_op.py` |
+| Q5 tools | Rough and finish each have their own tool, feed and rpm; same T: no tool change, spindle event per stage. | `plan/job_planner.py` |
+| Q7/Q8 extent | One vertex interval for both stages, optional narrower finish extent inside it; a break at a range end belongs to the following segment unless `break_owner: "previous"`. Rough uses the extent's Z window with the whole geometry; finish slices the chain. | `geometry/profile.py`, `geometry/features.py` |
+| Face stock | Auto = most forward remaining material inside the band (a boss outside adds no passes); unknown space in front → Unknown, single pass + `STOCK_ASSUMED`; measured front declared once to incoming stock (unknown → material, discarding modeled stock refused until `confirm_discard`: `FACE_MEASURED_CONFLICT`); material to remove, rough removal max(0, front − Z − leave), thinner than leave → no rough cut + `FACE_LEAVE_ACTUAL`, `FACE_ALREADY_FINISHED`, `FACE_STOCK_SHORT`. Inferred band limits report their source. | `planners/face.py` |
+| Later-op heuristic | Profile rough stages know the linked finish stage (`_linked_finish`); standalone rough ops keep the scan. | `planners/rough.py` |
+| ID Contour | Refused as `CONTOUR_ID_UNAVAILABLE`, never Standard. | `model/profile_op.py` |
+| Form Plunge | Retired: `FORM_RETIRED` refusal, params kept, removed from the preset menu. | `planners/form.py`, `gui/quick.py` |
+
+Examples: `profile-od` (stepped shaft, integrated face, two finish cuts,
+joined rim), `profile-od-early-face` (T1→T2→T1→T2), `profile-id` (Ø20→Ø22,
+same T). Tests: `tests/planners/test_profile_stages.py`.
+
+## Rev 5 · R5 machine-PC layout and playback tool (UX review 5.2 §2, §F 1-3)
+
+Applied on `claude/project-thread-mpfo13`. Implementation only; no machine-PC
+session or operator trial yet, so sizes remain Codex's starting points.
+
+| Item | Applied as | Where |
+|---|---|---|
+| Space budget | `gui/layout.budget(width, height, text_ratio)` follows Codex's 1920/1600/1366/1280/<1280 table (linear in between), protects a 560 px canvas, collapses the drawer on short windows (< 420 px canvas). First run on a screen and **View ▸ Layout ▸ Reset layout** apply it; per-screen splitter restore kept. Tree minimum 180, inspector 280 (was 260/360); form rows wrap labels above long fields; choice boxes size to 8 characters. | `gui/layout.py`, `gui/main_window.py`, `gui/forms.py` |
+| Below 1280 / Focus preview | The job tree hides below 1280 px window width and is revealed with **Job tree** (Ctrl+Shift+T, toolbar); the operator's choice then wins. **Focus preview** (Ctrl+Shift+F) hides tree, inspector and drawer and the same action restores the exact splitters. | `gui/main_window.py` |
+| Quick Entry / tool sketch | Quick Entry folds to a "Quick turning" header once another item is selected (start card reopens it). The tool sketch is pinned above the scrolling fields at 220 px with an expand toggle (380 px). | `gui/workspace.py` Collapsible, PinnedSketch; hook in `gui/tool_editor.py`, `gui/forms.py` |
+| Tree (T1) | Repopulating keeps folded groups, scroll and selection by ID. Under 240 px: one column, one line per row (`1. Rough contour  T1  ▲`), kind and values in the tooltip. State as text: ✖ refused, ▲ warning, ○ not planned, ⊘ off. | `gui/tree.py` |
+| Transport (P2-P10) | 34 px step/play buttons; flexible scrubber; speed popover with 25/50/100/150/200 % presets and a 1-200 % field (still QSettings `playback_pct`); motion details on a second line below 850 px canvas or when they would leave the scrubber under 320 px; pointer Z/Ø fixed at the right. | `gui/workspace.py` ReadoutRow |
+| Legend (V1) | Header line moved above the plot. Key measured to its text, folds to a "Layers" chip under 640 × 380 px or on a click on its title; a swatch click toggles that layer (synced with View ▸ Layers). Overcut is a cross-hatch with a solid boundary, distinct from the dashed rapid. | `gui/section_view.py` |
+| Findings (F1/W12) | Under 760 px the list reflows to one column (severity glyph, cause, operation); location and actions show under the list for the selected row. The drawer's one-line summary shows the highest unresolved blocker (refuse, unacknowledged acknowledge, warning) while closed; clicking it focuses that finding. A blocked Generate opens the drawer. | `gui/panels.py`, `gui/workspace.py` Drawer |
+| Type scale | View ▸ Text size Standard (10 pt labels, 11 pt numerals, 9 pt plot) or Larger (11/12/10), QSettings `type_scale`; readouts use tabular numerals at the numeral size; dark default kept. | `gui/theme.py`, `gui/app.py` |
+| Step strip | Every step selects the **last** item of its group, or (empty group) shows the tree's Add menu; no step creates a record or generates. Review shows the last review or findings. Generate keeps one button; its ▾ menu has *Save job and write NGC* and *Export NGC as…* (the existing R1-owned slots). F5 and Ctrl+Shift+G unchanged. | `gui/workspace.py` StepStrip, `gui/main_window.py` go_step |
+| §F 1 shank ghost | Playback no longer draws the holder. `tool_shape.shank_ghost` derives a tapering outline one insert length behind the seat along the estimated holder direction (55 % far width), drawn as a thin muted line fading from ~18 % to 0, no fill; none for drills. View ▸ Layers ▸ **Shank ghost** (layer key `holder` kept). Display only. | `preview/tool_shape.py`, `gui/section_view.py` |
+| §F 2 controlled point | A labelled tool field (`T1  Z -25.300  Ø 47.600 mm`, 3 decimals mm / 4 inch, same as the pointer); move IDs moved to the tooltip (and F12). | `gui/main_window.py`, `gui/workspace.py` |
+| §F 3 stops | "Paused · Change T1 → T4" beside Play until resumed or stepped. | same |
+| Engineering row 5 | Tool drawing moved to `convlathe/tools/drawing.py` (Qt-free; `gui/tool_preview` re-exports). `tool_shape.resolve(tool)` returns `(shape, reason)`: missing or inconsistent dimensions are named, internal errors are logged with traceback (`tool outline: internal error (logged)`). | `tools/drawing.py`, `preview/tool_shape.py` |
+
+Not done here: the persistent editor drawing still dashes the estimated
+holder (§F 1 asks for the same visual priority there; the tool editor is R8's).
+
+## Rev 5 · R4 · Manual events, Custom G-code, Quick Moves (ux-review-5 §1 item 4, §D)
+
+| Item | Status | Where |
+|---|---|---|
+| Stop string bug: presets stored `"event": "stop"` beside its text and the planner refused it (`EVENT_TYPE`) | done | `planners/manual.event_record` reads typed records and the old flat form; presets now write `{"event": {"type": ...}}`. Regression `test_legacy_stop_string_posts_m0` |
+| Typed forms for stop, optional stop, inspection, operator message, dwell, coolant, spindle, comment, work offset | done | `gui/manual_forms.build_event`; changing the type is one undo step. New `message` type posts `(MSG, …)` with no stop |
+| Stops and custom blocks on the Manual menu, one-line tree summary | done | `gui/quick.PRESETS` (Events family folded into Manual), `quick.manual_summary` |
+| Custom G-code: editor, source-unit badge, conversion review, per-word flags | done | `CustomBlockEditor`; `blocks.convert_block` returns `words` (converted / kept / unresolved per word) |
+| Never reinterpret an untagged block | done | planner no longer defaults `units` from the current job; untagged blocks post as written with `CUSTOM_UNITS_UNTAGGED`. The unit changes only through "Written in …" (retag) or "Rewrite the text in …" (convert + retag) |
+| Unmodelled effects marked in playback | done | planner sets `event["motion"]` from the text; section view draws a fixed-size marker per manual event, custom blocks with motion dashed in the warning colour with "not modelled"; inspection now pauses playback |
+| Quick Moves table (Motion, Mode, Z, X Ø, Feed, More) | done | `MoveTable`: number-pad motion codes 0–4, mode carries forward, blank cells inherit and show the inherited value faint, selected row shows resolved start → end and length, paste = one undo, raw JSON under Advanced in mm |
+| One resolution for table and planner | done | `planners/manual.resolve_moves` |
+| Inherited tool named instead of "no tool" | done | tree "inherits T1"; step strip no longer flags a Quick Moves block that inherits a tool |
+| Quick Moves transfer finding kept as regression | kept | `tests/planners/test_quick_moves_entry.py` unchanged and passing |
+| Detach pass ("Edit this pass") | not started | later milestone per brief |
+
+Not verified on the machine or in a desktop session; offscreen tests only.
+
 ## Rev 5.2 · R1 Trust in dimensions and output (branch claude/project-thread-6fcr7h)
 
 | Item | Status | Where |

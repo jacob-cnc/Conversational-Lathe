@@ -47,10 +47,18 @@ class BuildResult:
 
 
 def build_chain(vertices: List[Vertex]) -> BuildResult:
+    return build_chain_tagged(vertices)[0]
+
+
+def build_chain_tagged(vertices: List[Vertex]):
+    """``(BuildResult, tags)``: ``tags[i]`` names the source of segment i,
+    ``("span", k)`` for the span from vertex k to k + 1 (or its remainder
+    after corner breaks) and ``("break", k)`` for a break at vertex k."""
     problems: List[str] = []
     if len(vertices) < 2:
-        return BuildResult(Chain([]), ["profile needs at least two vertices"])
+        return BuildResult(Chain([]), ["profile needs at least two vertices"]), []
     segs: List[Seg] = []
+    tags: List[tuple] = []
     for i, (a, b) in enumerate(zip(vertices, vertices[1:])):
         if dist(a.pt, b.pt) < 1e-9:
             problems.append(f"vertex {i + 1} repeats vertex {i}")
@@ -64,14 +72,18 @@ def build_chain(vertices: List[Vertex]) -> BuildResult:
                 segs.append(Line(a.pt, b.pt))
         else:
             segs.append(Line(a.pt, b.pt))
-    # corner breaks on interior vertices (between segs[i-1] and segs[i])
+        tags.append(("span", i))
+    # corner breaks on interior vertices (between the spans ending and starting there)
     out: List[Seg] = list(segs)
     for vi in range(len(vertices) - 2, 0, -1):
         corner = vertices[vi].corner
         if not corner:
             continue
-        i = vi  # segment index after the vertex
-        if i >= len(out):
+        try:
+            i = tags.index(("span", vi))        # segment index after the vertex
+        except ValueError:
+            continue
+        if i == 0 or tags[i - 1] != ("span", vi - 1):
             continue
         s0, s1 = out[i - 1], out[i]
         if not (isinstance(s0, Line) and isinstance(s1, Line)):
@@ -82,7 +94,86 @@ def build_chain(vertices: List[Vertex]) -> BuildResult:
             problems.append(f"vertex {vi}: {res}")
             continue
         out[i - 1:i + 1] = res
-    return BuildResult(Chain(out), problems)
+        tags[i - 1:i + 1] = [("span", vi - 1)] + [("break", vi)] * (len(res) - 2) + [("span", vi)]
+    return BuildResult(Chain(out), problems), tags
+
+
+VERTEX_LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def vertex_label(i: int) -> str:
+    """Display identity of vertex ``i``: A..Z, then AA, AB ..."""
+    if i < len(VERTEX_LABELS):
+        return VERTEX_LABELS[i]
+    return vertex_label(i // len(VERTEX_LABELS) - 1) + VERTEX_LABELS[i % len(VERTEX_LABELS)]
+
+
+def resolve_vertex(vertex_dicts: list, ref) -> Optional[int]:
+    """Index of the vertex named by ``ref``: an int index, a stored vertex
+    ``id`` or a display label (A, B, ...). Negative ints count from the end.
+    ``None`` -> None (the caller's default end)."""
+    if ref is None:
+        return None
+    n = len(vertex_dicts)
+    if isinstance(ref, bool):
+        raise ValueError(f"not a vertex reference: {ref!r}")
+    if isinstance(ref, int) or (isinstance(ref, str) and ref.lstrip("-").isdigit()):
+        i = int(ref)
+        i = i + n if i < 0 else i
+        if 0 <= i < n:
+            return i
+        raise ValueError(f"vertex {ref} is outside the profile (0..{n - 1})")
+    for i, v in enumerate(vertex_dicts):
+        if isinstance(v, dict) and v.get("id") == ref:
+            return i
+    for i in range(n):
+        if vertex_label(i) == str(ref).upper():
+            return i
+    raise ValueError(f"no vertex {ref!r} in the profile")
+
+
+def slice_extent(vertices: List[Vertex], start: Optional[int], end: Optional[int],
+                 owners: Optional[dict] = None) -> BuildResult:
+    """One continuous interval of a profile between vertex indices (Q7, Q8).
+
+    The chain is built from the whole profile first, so breaks keep the
+    geometry of the full drawing, then cut at the range ends. A corner break
+    at an end vertex belongs to the following segment by default (Q8): a
+    range that starts at the vertex includes it, one that ends there stops
+    where the break begins. ``owners`` maps a vertex index to "previous" to
+    give that break to the preceding segment instead (explicit override; a
+    vertex dict's ``break_owner`` key does the same)."""
+    n = len(vertices)
+    a = 0 if start is None else start
+    b = n - 1 if end is None else end
+    if a > b:
+        a, b = b, a
+    if b - a < 1:
+        return BuildResult(Chain([]), [f"profile extent {vertex_label(a)}-{vertex_label(b)} is empty"])
+    br, tags = build_chain_tagged(vertices)
+    if a == 0 and b == n - 1:
+        return br
+    owners = dict(owners or {})
+
+    def owner(k):
+        return owners.get(k) or "following"
+
+    keep = []
+    for seg, (kind, k) in zip(br.chain.segs, tags):
+        if kind == "span":
+            ok = a <= k < b
+        else:   # break at vertex k
+            if a < k < b:
+                ok = True
+            elif k == a:
+                ok = owner(k) != "previous"
+            elif k == b:
+                ok = owner(k) == "previous"
+            else:
+                ok = False
+        if ok:
+            keep.append(seg)
+    return BuildResult(Chain(keep), list(br.problems))
 
 
 def _break(s0: Line, s1: Line, corner: dict):

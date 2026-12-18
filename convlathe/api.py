@@ -55,6 +55,27 @@ def quick_journal(job: Job, d: float, z_front: float, z_back: float,
     return {"feature": feat.id, "rough": rough.id, "finish": finish.id, "tools": [rt.id, ft.id]}
 
 
+def add_profile(job: Job, feature_id: str, side: str = "od", rough_tool: Optional[int] = 1,
+                finish_tool: Optional[int] = None, name: str = "", **params) -> Operation:
+    """One OD or ID Profile toolpath (UX review 5.2 A1) on an existing
+    feature: rough and finish stages on, front face off unless ``face`` is
+    given. ``params`` merge into model.profile_op.new_params (sections as
+    dicts). Tools are referenced by T number and must exist."""
+    from .model.profile_op import PROFILE_TYPE, new_params
+    rt = job.tool_by_number(rough_tool) if rough_tool is not None else None
+    ft = job.tool_by_number(finish_tool) if finish_tool is not None else rt
+    prm = new_params(side, **params)
+    prm["rough"].setdefault("tool_id", None)
+    prm["rough"]["tool_id"] = prm["rough"]["tool_id"] or (rt.id if rt else None)
+    prm["finish"]["tool_id"] = prm["finish"]["tool_id"] or (ft.id if ft else None)
+    op = Operation(new_id("op"), PROFILE_TYPE, name=name or ("OD Profile" if side == "od" else "ID Profile"),
+                   tool_id=prm["rough"]["tool_id"] or prm["finish"]["tool_id"], feature_ids=[feature_id],
+                   params=prm)
+    job.operations.append(op)
+    job.revision += 1
+    return op
+
+
 def new_job(units: str = "mm", name: str = "Untitled") -> Job:
     return Job(name=name, units=Units.parse(units))
 

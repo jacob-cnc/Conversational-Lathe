@@ -1,0 +1,164 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "OD Profile \u00b7 stepped shaft, integrated face",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 1,
+  "setup": {
+    "held_side": "chuck",
+    "park": null,
+    "work_offset": "G54",
+    "blank": {
+      "d_outer": 40.0,
+      "d_inner": 0.0,
+      "z_front": 2.0,
+      "z_back": -60.0
+    },
+    "stock": [],
+    "start_pose": null
+  },
+  "features": [
+    {
+      "kind": "profile",
+      "name": "Stepped shaft",
+      "provenance": null,
+      "id": "feat_e879b5d467",
+      "params": {
+        "vertices": [
+          {
+            "z": 0.0,
+            "d": 24.0
+          },
+          {
+            "z": -20.0,
+            "d": 24.0,
+            "corner": {
+              "type": "fillet",
+              "radius": 0.8
+            }
+          },
+          {
+            "z": -20.0,
+            "d": 36.0,
+            "corner": {
+              "type": "chamfer",
+              "size": 0.5
+            }
+          },
+          {
+            "z": -45.0,
+            "d": 36.0
+          }
+        ]
+      },
+      "side": "od"
+    }
+  ],
+  "tools": [
+    {
+      "reach": null,
+      "hand": "right",
+      "nose_radius": 0.8,
+      "diameter": null,
+      "description": "CNMG rougher",
+      "profile": null,
+      "width": null,
+      "min_bore": null,
+      "point_angle": null,
+      "lateral": false,
+      "source": "project",
+      "front_angle": null,
+      "kind": "turn_od",
+      "insert": "CNMG",
+      "orientation": null,
+      "number": 1,
+      "back_angle": null,
+      "id": "tool_a8d3651fb5"
+    },
+    {
+      "reach": null,
+      "hand": "right",
+      "nose_radius": 0.4,
+      "diameter": null,
+      "description": "DCMT finisher",
+      "profile": null,
+      "width": null,
+      "min_bore": null,
+      "point_angle": null,
+      "lateral": false,
+      "source": "project",
+      "front_angle": null,
+      "kind": "turn_od",
+      "insert": "DCMT",
+      "orientation": null,
+      "number": 2,
+      "back_angle": null,
+      "id": "tool_8d8af63a46"
+    }
+  ],
+  "operations": [
+    {
+      "type": "profile",
+      "params": {
+        "side": "od",
+        "extent": {
+          "start": null,
+          "end": null
+        },
+        "leave_radial": 0.2,
+        "leave_axial": 0.1,
+        "face": {
+          "enabled": true,
+          "finish_first": false,
+          "z": null,
+          "d_outer": null,
+          "d_inner": null,
+          "doc": 0.5,
+          "stock_front": null,
+          "confirm_discard": false
+        },
+        "rough": {
+          "enabled": true,
+          "tool_id": "tool_a8d3651fb5",
+          "strategy": "standard",
+          "direction": "z",
+          "doc": 1.5,
+          "min_doc": 0.0,
+          "depth_mode": "equal",
+          "feed": 0.25,
+          "rpm": 800,
+          "cleanup": true
+        },
+        "finish": {
+          "enabled": true,
+          "tool_id": "tool_8d8af63a46",
+          "passes": 2,
+          "final_x": null,
+          "final_z": null,
+          "spring": 0,
+          "feed": 0.08,
+          "rpm": 1200,
+          "comp": "computer",
+          "lead_in": 1.0,
+          "lead_out": 1.0,
+          "extent": null
+        }
+      },
+      "overrides": {},
+      "feature_ids": [
+        "feat_e879b5d467"
+      ],
+      "tool_id": "tool_a8d3651fb5",
+      "enabled": true,
+      "name": "OD Profile \u00b7 shaft",
+      "id": "op_d42413283d"
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

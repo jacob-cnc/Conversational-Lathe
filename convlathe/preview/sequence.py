@@ -35,7 +35,7 @@ from ..plan.moves import Move, MoveKind, Plan, Purpose
 Pt = Tuple[float, float]
 MOTION = (MoveKind.RAPID, MoveKind.FEED, MoveKind.ARC_CW, MoveKind.ARC_CCW, MoveKind.THREAD)
 # event types that stop playback (manual action or a required stop)
-STOP_EVENTS = ("tool_change", "first_tool", "stop", "optional_stop", "manual")
+STOP_EVENTS = ("tool_change", "first_tool", "stop", "optional_stop", "inspection", "manual")
 # custom blocks may contain motion the planner cannot see
 BREAK_EVENTS = ("custom",)
 
