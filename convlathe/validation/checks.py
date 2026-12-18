@@ -26,6 +26,11 @@ CROSSES_CENTRE         refuse    an OD tool's nose centre goes below the axis (w
                                  for facing/parting cleanup beyond the nose radius)
 CENTRE_CLEANUP         info      facing/parting crosses centre within the nose radius (W2-Q5)
 RESIDUAL_STOCK         info      material left above the operation's leave
+PART_OVERCUT           refuse    an automatically planned cut removes target (part)
+                                 material: nose, or a known cutting edge, on a
+                                 non-approximate target (UX-B1)
+PART_OVERCUT_SUSPECTED warning   as above, but the target is approximate, the edge
+                                 geometry is estimated or the tool's I/J are invalid
 DETACHED_BODY          warning   a body came loose without a separation event
 PART_SEPARATED         info      separation event; the piece is no longer tracked
 HOLDER_NOT_MODELED     info      coverage: the tool has no holder geometry
@@ -44,6 +49,14 @@ from .findings import Finding, Severity
 
 TOL = 1e-6
 RESIDUAL_TOL = 0.02   # mm above leave before a residual is reported
+# UX-B1 (Codex 2026-12-18): validation tolerance, independent of the viewer's
+# display tolerance (geometry.part.OVERCUT_TOL). Intrusions at or below it are
+# numerical artifacts of the column model and are not reported as findings.
+OVERCUT_CHECK_TOL = 0.01
+# Only automatically planned cuts are judged against the target. Threads
+# (flank/form not modelled), parting, form tools, Quick Moves and events are
+# excluded (Codex UX-B1).
+OVERCUT_OPS = ("face", "rough_turn", "rough_contour", "finish", "groove", "drill")
 
 
 class _Collector:
@@ -112,6 +125,8 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
     cur_op = None
     seen_tools = set()
     separated_in_op = False
+    target = _target(job, sec)
+    overcut: Dict[Tuple[str, str], dict] = {}
 
     def finish_op(op_id):
         if op_id is None:
@@ -119,6 +134,7 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
         op = job.operation(op_id)
         if op is not None:
             _residuals(sec, job, op, col)
+        _report_overcut(overcut, op_id, target, col)
         if not separated_in_op:
             for b in sec.bodies():
                 if b.status == "detached":
@@ -245,6 +261,8 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
                 pos = m.end
                 continue
             contacts = sec.apply(sweep_moves, tool, start=pos)
+            if target is not None and op is not None and op.type in OVERCUT_OPS and m.op_id == seg_op:
+                _collect_overcut(contacts, target, sec, tool, m, overcut)
             for reg in contact_regions(contacts, sec.dz):
                 mid = reg.move_id or m.move_id
                 rapid = reg.kind == MoveKind.RAPID.value
@@ -280,6 +298,94 @@ def check_plan(plan, job, profile, section: Optional[Section] = None,
             col.log = None
     _control_comp(plan, job, profile, col)
     return col.list()
+
+
+def _target(job, sec):
+    """Target columns on the check grid, or None when no feature gives one."""
+    if not job.features:
+        return None
+    from ..geometry.part import target_columns
+    tc = target_columns(job, sec.z_min, sec.dz, sec.n)
+    return tc if tc.known() else None
+
+
+def _angles_invalid(tool) -> bool:
+    """I/J (front/back angle) that cannot describe an insert: J must exceed I
+    by less than 180 deg (back = front + included angle)."""
+    i, j = getattr(tool, "front_angle", None), getattr(tool, "back_angle", None)
+    if i is None or j is None:
+        return False
+    return not (0.0 < float(j) - float(i) < 180.0)
+
+
+def _collect_overcut(contacts, tc, sec, tool, m, acc) -> None:
+    """Raw nose/edge contacts with material inside the target, aggregated per
+    (op, component): max radial intrusion, axial extent, worst location."""
+    for c in contacts:
+        if c.state != CellState.MATERIAL.value or c.component not in ("nose", "edge"):
+            continue
+        i = int((c.z - sec.z_min) // sec.dz)
+        if not (0 <= i < tc.n):
+            continue
+        for lo, hi in tc.check_interval(i):
+            depth = min(c.r1, hi) - max(c.r0, lo)
+            if depth <= OVERCUT_CHECK_TOL:
+                continue
+            k = (m.op_id, c.component)
+            a = acc.get(k)
+            if a is None:
+                a = acc[k] = {"depth": 0.0, "z0": c.z, "z1": c.z, "loc": None, "move": None,
+                              "approx": False, "tool": tool, "count": 0, "moves": []}
+            a["count"] += 1
+            a["z0"], a["z1"] = min(a["z0"], c.z), max(a["z1"], c.z)
+            a["approx"] = a["approx"] or tc.approx[i]
+            a["assumed"] = a.get("assumed", False) or c.assumed
+            mid = c.move_id or m.move_id
+            if mid and mid not in a["moves"]:
+                a["moves"].append(mid)
+            if depth > a["depth"]:
+                a["depth"], a["loc"], a["move"] = depth, (c.z, max(c.r0, lo)), mid
+
+
+def _report_overcut(acc, op_id, tc, col) -> None:
+    for (oid, comp), a in sorted(acc.items(), key=lambda kv: kv[0][1] != "nose"):
+        if oid != op_id:
+            continue
+        tool = a["tool"]
+        reasons = []
+        if a["approx"]:
+            reasons.append("the target there is drawn nominally (thread/groove/hole approximation)")
+        if comp == "edge" and a.get("assumed"):
+            reasons.append("the end-edge length and angle are estimated, not tool facts")
+        if tool is not None and _angles_invalid(tool):
+            reasons.append(f"T{tool.number} I/J angles are invalid (J must exceed I)")
+        confirmed = not reasons
+        axial = a["z1"] - a["z0"] + tc.dz
+        part = "nose" if comp == "nose" else "trailing end edge"
+        tn = f"T{tool.number} " if tool is not None else ""
+        msg = (f"{tn}{part} cuts up to {a['depth']:.3f} mm into the part between "
+               f"Z{a['z1'] + tc.dz / 2:.2f} and Z{a['z0'] - tc.dz / 2:.2f}")
+        inputs = {"max_radial": round(a["depth"], 4), "max_axial": round(axial, 4),
+                  "component": comp, "confidence": "confirmed" if confirmed else "suspected",
+                  "target_coverage": round(tc.coverage(), 3), "tolerance": OVERCUT_CHECK_TOL}
+        if confirmed:
+            col.add("PART_OVERCUT", Severity.REFUSE, msg, op_id=oid, move_id=a["move"], loc=a["loc"],
+                    inputs=inputs, key=f"{oid}:overcut:{comp}",
+                    actions=["Use a tool that clears this shape", "Edit the operation boundary",
+                             "Edit the tool geometry"])
+        else:
+            inputs["reasons"] = reasons
+            col.add("PART_OVERCUT_SUSPECTED", Severity.WARNING, msg + " (suspected: " + "; ".join(reasons) + ")",
+                    op_id=oid, move_id=a["move"], loc=a["loc"], inputs=inputs,
+                    key=f"{oid}:overcut:{comp}",
+                    actions=["Enter the tool's measured end edge", "Correct the tool I/J",
+                             "Use a tool that clears this shape"])
+        f = col.items.get(("PART_OVERCUT" if confirmed else "PART_OVERCUT_SUSPECTED", f"{oid}:overcut:{comp}"))
+        if f is not None:
+            for mid in a["moves"]:
+                if mid not in f.move_ids:
+                    f.move_ids.append(mid)
+        del acc[(oid, comp)]
 
 
 def _segments(moves):
@@ -325,8 +431,9 @@ class CheckCache:
     def base_key(job, profile, z_face) -> str:
         import json
         tools = sorted((json.dumps(t.to_dict(), sort_keys=True, default=str) for t in job.tools))
+        feats = sorted(json.dumps(f.to_dict(), sort_keys=True, default=str) for f in job.features)
         return _digest(getattr(profile, "id", None), x_limits_radius(profile), tuple(profile.z_limits_mm),
-                       z_face, tools)
+                       z_face, tools, feats)   # every feature: the overcut target (UX-B1)
 
     @staticmethod
     def key(base, sec, pos, cur_tool, seen_tools, moves, job, op_id) -> str:

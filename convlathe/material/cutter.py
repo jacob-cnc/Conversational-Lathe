@@ -156,7 +156,7 @@ def _end_edge(tool, nr, L, sgn, extra) -> Component:
     trail = -1.0 if tz > 0 else 1.0
     rise = E * math.tan(ang)
     pts = [(0.0, -nr), (E, -nr + rise), (E, L), (0.0, L)]
-    return Component("edge", True, poly=[(trail * z, sgn * r) for z, r in pts])
+    return Component("edge", True, poly=[(trail * z, sgn * r) for z, r in pts], assumed=em.assumed)
 
 
 def _rel_strip(z0, z1, d0, d1, sgn) -> List[Pt]:

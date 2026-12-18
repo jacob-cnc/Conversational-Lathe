@@ -30,7 +30,7 @@ HINT_CODES = frozenset({"NO_STOCK", "STOCK_UNKNOWN", "STOCK_ASSUMED"})
 # UX21: confirmed interference shows promptly whatever was touched.
 INTERFERENCE_CODES = frozenset({"RAPID_INTO_MATERIAL", "HOLDER_COLLISION", "HOLDER_CONTACT",
                                 "START_IN_MATERIAL", "OUTSIDE_TRAVEL", "OUTSIDE_LIMITS",
-                                "CROSSES_CENTRE", "COMP_OFF_OVERCUT"})
+                                "CROSSES_CENTRE", "COMP_OFF_OVERCUT", "PART_OVERCUT"})
 
 
 def visible_findings(findings, job, touched=frozenset(), generated: bool = False):

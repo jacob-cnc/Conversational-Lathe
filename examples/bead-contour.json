@@ -118,7 +118,7 @@
       "profile": null,
       "description": "VNMG finisher",
       "number": 2,
-      "back_angle": 52.0,
+      "back_angle": 128.0,
       "width": null,
       "kind": "turn_od",
       "reach": null,

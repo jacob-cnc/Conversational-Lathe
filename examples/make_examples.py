@@ -107,7 +107,7 @@ def bead_recess():
     j.features.append(f)
     t1 = ensure_tool(j, 1, "turn_od", nose_radius=0.8, description="CNMG rougher", insert="CNMG")
     t2 = ensure_tool(j, 2, "turn_od", nose_radius=0.4, description="VNMG finisher", insert="VNMG",
-                     front_angle=93.0, back_angle=52.0)
+                     front_angle=93.0, back_angle=128.0)  # J = I + 35 deg included (VNMG)
     j.operations += [
         Operation(new_id("op"), "rough_turn", "Rough profile", tool_id=t1.id, feature_ids=[f.id],
                   params={"side": "od", "doc": 1.5, "leave_radial": 0.2, "leave_axial": 0.1,
