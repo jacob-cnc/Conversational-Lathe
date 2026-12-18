@@ -10,6 +10,18 @@ Grooves are painted as declared stock while the shown stage's incoming
 material still fills them (no threading pass has cut them yet), otherwise as
 empty space. Overcut and the other zones stay on top or untouched.
 
+Display modes (rev 5.2 §F 4), ``ThreadLayer.mode``:
+
+* ``target``  the designed thread, labelled *Target* (the default);
+* ``stock``   the stock at the playback cursor only: no analytic teeth, the
+  approximate-target hatch stays, and a local note says the stock follows a
+  planar sweep, so no helical flank is shown cut to size;
+* ``overlay`` the stock at the cursor with the target boundary drawn on top
+  as an outline only.
+
+Provisional phase and missing tool dimensions stay labelled in every mode,
+at every zoom, without interrupting playback.
+
 Level of detail: below ``LOD_OFF_PX`` pixels per pitch the teeth blend into
 a band between two clean crest and root outlines; detail returns above
 ``LOD_ON_PX`` (hysteresis, so zooming near the threshold does not flicker).
@@ -29,6 +41,9 @@ from . import theme
 LOD_OFF_PX = 3.0
 LOD_ON_PX = 5.0
 CUE_PX = 12.0          # the "Phase illustrative" cue only once the teeth are legible
+MODES = ("target", "stock", "overlay")
+MODE_LABELS = {"target": "Target", "stock": "Stock at cursor", "overlay": "Overlay"}
+STOCK_NOTE = "Stock at cursor · planar sweep, helical flanks per start not modelled"
 Z_TEETH, Z_GROOVES, Z_LINE = -11.47, -11.46, -10.9     # zones: approx -11.5, overcut -11.4
 
 
@@ -70,6 +85,11 @@ class ThreadLayer:
         self.items = []
         self.detail: Optional[bool] = None
         self.cue: Optional[bool] = None
+        self.mode = "target"
+        self.labels = []           # label texts drawn last (tests, F12)
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode if mode in MODES else "target"
 
     # -- data -------------------------------------------------------------------
     def resolve(self, job) -> None:
@@ -85,9 +105,10 @@ class ThreadLayer:
     def hatch_mask(self, mirror_flip: bool) -> QPainterPath:
         """Region where the thread-specific approximate hatch is replaced.
         Covers the thread band; for an OD thread also the core below it unless
-        an ID feature there is itself nominal (and the reverse for ID)."""
+        an ID feature there is itself nominal (and the reverse for ID). Empty
+        unless the target is drawn filled (``target`` mode)."""
         path = QPainterPath()
-        if not self.enabled():
+        if not self.enabled() or self.mode != "target":
             return path
         zones = self.view.zones
         tc = getattr(zones, "target", None)
@@ -162,6 +183,7 @@ class ThreadLayer:
 
     def draw(self) -> None:
         self.items = []
+        self.labels = []
         if not self.enabled():
             return
         view = self.view
@@ -199,7 +221,22 @@ class ThreadLayer:
                     c = QColor(t.part_edge)
                     c.setAlpha(t.mirror_alpha)
                     edge.setColor(c)
-                if self.detail:
+                if self.mode == "stock":
+                    continue
+                if self.mode == "overlay":
+                    # outline only over the stock at the cursor
+                    pen = QPen(QColor(t.text), 1.4 if not flip else 0.8, Qt.SolidLine)
+                    pen.setCosmetic(True)
+                    if flip:
+                        c = QColor(t.text)
+                        c.setAlpha(t.mirror_alpha)
+                        pen.setColor(c)
+                    line = reg["boundary"] if self.detail else reg["top"]
+                    path = _line(line, f)
+                    if not self.detail:
+                        path.addPath(_line(reg["floor"], f))
+                    it = sc.addPath(path, pen)
+                elif self.detail:
                     it = sc.addPath(_poly(reg["grooves"], f), QPen(Qt.NoPen), QBrush(gc))
                     it.setZValue(Z_GROOVES)
                     self.items.append(it)
@@ -222,11 +259,30 @@ class ThreadLayer:
                 if not flip:
                     it.setData(0, ("feature", s.feature_id))
                 self.items.append(it)
-            if self.cue:
-                cues = (["Phase illustrative"] if s.phase_illustrative else []) + list(s.notes)
-                lab = sc.addSimpleText(" · ".join(cues))
-                lab.setBrush(QColor(t.muted))
-                lab.setFlag(lab.ItemIgnoresTransformations, True)
-                lab.setPos(_pt((s.z_hi, s.crest_r(s.z_hi) + (0.0 if s.internal else 0.2 * s.depth))))
-                lab.setZValue(29)
-                self.items.append(lab)
+            self._label(s)
+
+    def label_text(self, s: ThreadSection) -> str:
+        """Local label of one thread: what is drawn, then what is provisional
+        or missing. Always shown (any zoom, during playback)."""
+        head = {"target": "Target", "overlay": "Target outline · stock at cursor is a planar sweep",
+                "stock": STOCK_NOTE}[self.mode]
+        if self.mode == "target" and self._groove_has_material(s):
+            head += " · not cut yet"
+        cues = [head]
+        if s.phase_illustrative and (self.cue or self.mode != "target" or getattr(s, "starts", 1) > 1):
+            cues.append("phase provisional")
+        cues += list(s.notes)
+        return " · ".join(cues)
+
+    def _label(self, s: ThreadSection) -> None:
+        t = theme.current()
+        text = self.label_text(s)
+        lab = self.view.scene().addSimpleText(text)
+        lab.setBrush(QColor(t.muted if self.mode == "target" else t.text))
+        lab.setFlag(lab.ItemIgnoresTransformations, True)
+        # start of the text over the back of the thread, so it runs along it
+        lab.setPos(_pt((s.z_lo, s.crest_r(s.z_lo) + (-0.6 if s.internal else 0.6) * s.depth)))
+        lab.setZValue(29)
+        lab.setData(0, ("thread_label", s.feature_id))
+        self.items.append(lab)
+        self.labels.append(text)
