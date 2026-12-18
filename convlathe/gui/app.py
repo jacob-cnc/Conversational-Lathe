@@ -60,7 +60,8 @@ def main(argv=None) -> int:
     app.setWindowIcon(app_icon())
     from .main_window import APP_NAME, APP_ORG, MainWindow
     settings = QSettings(APP_ORG, APP_NAME)
-    theme.apply(app, str(settings.value("theme", "dark") or "dark"))
+    theme.apply(app, str(settings.value("theme", "dark") or "dark"),
+                str(settings.value("type_scale", "standard") or "standard"))
     win = MainWindow(settings=settings)
     win.setWindowIcon(app.windowIcon())
     paths = [a for a in argv[1:] if not a.startswith("-")]
