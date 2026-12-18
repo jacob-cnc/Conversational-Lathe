@@ -453,6 +453,7 @@ def capture_sheet(win, outdir: str, settle=None) -> list:
 
 EXAMPLE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                        "examples", "bead-contour.json")
+PROFILE_EXAMPLE = os.path.join(os.path.dirname(EXAMPLE), "profile-od.json")   # rev 5 R7: profile + extent
 
 
 def _window(settings_path: str):
@@ -475,21 +476,25 @@ def _update_codes_main() -> int:
     win.show()
     app.processEvents()
     names: dict = dict(assign_names(win))               # empty state: the start card
-    win.open_path(EXAMPLE)
-    for _ in range(20):
-        app.processEvents()
-    job = win.doc.job
-    subjects = [("job", None)] + [("tool", t.id) for t in job.tools] + \
-        [("feature", f.id) for f in job.features] + [("op", o.id) for o in job.operations]
-    for kind, ident in subjects:
-        try:
-            win.select(kind, ident)
-        except Exception:
-            continue
-        for i in range(win.bottom.count()):
-            win.bottom.setCurrentIndex(i)
+    for example in (EXAMPLE, PROFILE_EXAMPLE):
+        win.open_path(example)
+        for _ in range(20):
             app.processEvents()
-            names.update(assign_names(win))
+        job = win.doc.job
+        subjects = [("job", None)] + [("tool", t.id) for t in job.tools] + \
+            [("feature", f.id) for f in job.features] + [("op", o.id) for o in job.operations]
+        for kind, ident in subjects:
+            try:
+                win.select(kind, ident)
+            except Exception:
+                continue
+            if win.form.vertex_table is not None:          # rev 5 R7: the row editor
+                win.form.vertex_table.select_vertex(1)
+                app.processEvents()
+            for i in range(win.bottom.count()):
+                win.bottom.setCurrentIndex(i)
+                app.processEvents()
+                names.update(assign_names(win))
     added = update_codes(names)
     print(f"{added} new code(s); {len(names)} elements; {CODES_FILE}", flush=True)
     os._exit(0)                                # skip a slow Qt teardown in a script

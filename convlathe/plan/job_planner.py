@@ -232,6 +232,12 @@ def _units(job: Job, plan: Plan):
     from ..model.profile_op import PROFILE_TYPE, expand_stages
     sev = {"info": Severity.INFO, "warning": Severity.WARNING, "refuse": Severity.REFUSE,
            "acknowledge": Severity.ACK}
+    try:                                    # R7 / Q8: shared corner breaks cut twice or by nobody
+        from ..model.extent import break_findings
+        for level, code, msg, oid in break_findings(job):
+            plan.findings.append(Finding(code, sev.get(level, Severity.WARNING), msg, op_id=oid))
+    except Exception as exc:                # never block planning on the advisory check
+        plan.findings.append(Finding("PLANNER_ERROR", Severity.WARNING, f"break ownership check: {exc!r}"))
     for op in job.operations:
         if not op.enabled:
             continue

@@ -1166,3 +1166,31 @@ taken while building; say if any is wrong:
 - Not in R2: entry cushion (R3; feed approach stays `lead_in`), inspector
   (R6), extent editing (R7). The finish lead-out still runs 1 mm past the
   profile end along its tangent (existing behaviour; R3 owns leads).
+
+## Rev 5 · R7 vertex editing and profile extents (2026-12-18)
+
+Built on branch `claude/project-thread-xyqgt2` (PR into nzq8j0). Applied list
+in `docs/build/decisions-applied.md` "Rev 5 · R7". Readings taken while
+building; say if any is wrong:
+
+- R7-Q1 · Break owner lives on the vertex (`break_owner: "previous"`, the
+  hook R2's `slice_extent` already reads), so two ranges sharing a vertex
+  always agree. A break is reported as cut twice or by nobody only when
+  finish ranges overlap, or when the owner points at a range that does not
+  exist (`BREAK_DOUBLE`, `BREAK_UNCLAIMED`, warnings).
+- R7-Q2 · Display labels stay positional (A, B, …, as R2 resolves them);
+  the stored identity is a persistent `v<n>` id. Inserting a row relabels
+  the letters after it, but every saved range follows its ids.
+- R7-Q3 · The Corner choice is edited in a row editor under the table (not
+  a popup on the cell): Sharp / Chamfer / Radius with icons, size, ✕, the
+  magnified sketch and Accept / Discard. The cell keeps a ▾ indicator and
+  the typed C/R shortcuts.
+- R7-Q4 · An arc span with a chamfer or radius at either end is refused
+  (clear the corner first): `_break` handles two straight spans only.
+- R7-Q5 · Finish refuses linked features whose ends do not meet within
+  1e-6 mm (`CHAIN_GAP`) instead of concatenating them.
+- R7-Q6 · A partial extent with contour roughing is refused
+  (`CONTOUR_EXTENT`), and a one-Z range with layer roughing is refused
+  (`ROUGH_EXTENT_SHOULDER`); both name finish only as the way forward.
+- Not in R7: groove profiles in the vertex editor; general tangency solving
+  and line-to-arc blends (later geometry work per §3 B step 6).

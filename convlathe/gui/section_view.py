@@ -138,6 +138,8 @@ class SectionView(QGraphicsView):
     viewport_changed = pyqtSignal()
     context_requested = pyqtSignal(object, QPoint)   # (kind, id) or None, global pos
     layer_toggled = pyqtSignal(str, bool)            # legend swatch click (rev 5 V1)
+    vertex_picked = pyqtSignal(str, int)             # R7: (profile feature id, vertex row)
+    arc_candidate_picked = pyqtSignal(object)        # R7: (ccw, large) of a To next candidate
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -195,6 +197,8 @@ class SectionView(QGraphicsView):
         self.overlay = DebugOverlay(self)
         from .thread_layer import ThreadLayer
         self.threads = ThreadLayer(self)       # Preview D: axial thread sections
+        from .vertex_layer import VertexLayer
+        self.vertices = VertexLayer(self)      # R7: vertex dots, extents, arc candidates
 
     # ---- appearance -----------------------------------------------------------
     def _emit_viewport_changed(self) -> None:
@@ -305,6 +309,7 @@ class SectionView(QGraphicsView):
 
     def select(self, op_id: Optional[str] = None, feature_id: Optional[str] = None) -> None:
         self.selected_op, self.selected_feature = op_id, feature_id
+        self.vertices.select_item(op_id, feature_id)
         self.rebuild()
 
     def set_playback(self, index: Optional[int], fraction: float = 1.0) -> None:
@@ -764,6 +769,7 @@ class SectionView(QGraphicsView):
         painter.setPen(QPen(QColor(t.accent), 1.5))
         painter.drawLine(o.x() - 6, o.y(), o.x() + 6, o.y())
         painter.drawLine(o.x(), o.y() - 6, o.x(), o.y() + 6)
+        self.vertices.paint(painter)
         self._paint_legend(painter, vp, t)
         head = self.header_text()
         if self.header_label is not None:
@@ -965,6 +971,11 @@ class SectionView(QGraphicsView):
             self._pan_from = ev.pos()
             ev.accept()
             return
+        hov = self.vertices.pick(ev.pos())
+        hov = hov[0] if hov else None
+        if hov != self.vertices.hover:
+            self.vertices.hover = hov
+            self.viewport().update()
         super().mouseMoveEvent(ev)
 
     def mouseReleaseEvent(self, ev) -> None:
@@ -977,6 +988,8 @@ class SectionView(QGraphicsView):
             return
         if ev.button() != Qt.LeftButton or press is None:
             super().mouseReleaseEvent(ev)
+            return
+        if self._vertex_click(ev):
             return
         hit = self._pick(ev.pos())
         if self.debug and self.overlay.pin_at(ev.pos()):
@@ -1002,6 +1015,40 @@ class SectionView(QGraphicsView):
             self.viewport().update()
             return
         super().keyPressEvent(ev)
+
+    def _vertex_click(self, ev) -> bool:
+        """R7: the active profile's dots take priority over paths; then a
+        To next candidate curve. Overlapping dots are offered as a list."""
+        rows = self.vertices.pick(ev.pos())
+        fid = self.vertices.feature_id
+        if rows and fid:
+            i = rows[0] if len(rows) == 1 else self.choose_vertex(rows, ev.globalPos())
+            if i is not None:
+                self.vertices.set_selected(i)
+                self.vertex_picked.emit(fid, int(i))
+            ev.accept()
+            return True
+        key = self.vertices.pick_candidate(ev.pos())
+        if key is not None:
+            self.arc_candidate_picked.emit(key)
+            ev.accept()
+            return True
+        return False
+
+    def choose_vertex(self, rows, global_pos):
+        """Short list for overlapping points: row, Z and Ø."""
+        from PyQt5.QtWidgets import QMenu
+        from ..geometry.profile import vertex_label
+        verts = self.vertices.verts()
+        m = QMenu(self)
+        acts = {}
+        for i in rows:
+            v = verts[i]
+            a = m.addAction(f"{vertex_label(i)} · row {i + 1} · Z{self._fmt(from_internal(v['z'], Kind.AXIAL, self.units))}"
+                            f" · Ø{self._fmt(from_internal(v['d'], Kind.DIAMETER, self.units))}")
+            acts[a] = i
+        got = m.exec_(global_pos)
+        return acts.get(got)
 
     def _pick(self, pos):
         r = 5

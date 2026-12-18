@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import math
 
-from ..geometry.entities import Arc, Chain, Line, add, dot, left, mul, sub
+from ..geometry.entities import Arc, Chain, Line, add, dist, dot, left, mul, sub
 from ..geometry.features import extent_chain, feature_chain
 from ..geometry.offset import offset_chain
 from ..plan.moves import Move, MoveKind, OpResult, Purpose
@@ -103,6 +103,15 @@ class Finish(Planner):
                 br = feature_chain(f)
                 for pr in br.problems:
                     res.findings.append(warn(op, "GEOMETRY", pr, feature_id=f.id))
+                if segs and br.chain.segs and dist(segs[-1].end, br.chain.segs[0].start) > 1e-6:
+                    # R7 (§3 B "Mind the split"): one continuous chain, never bridged
+                    a, b = segs[-1].end, br.chain.segs[0].start
+                    res.findings.append(refuse(
+                        op, "CHAIN_GAP",
+                        f"The linked features do not join: one ends at Z{a[0]:.3f} Ø{2 * a[1]:.3f} and "
+                        f"{f.name or 'the next'} starts at Z{b[0]:.3f} Ø{2 * b[1]:.3f}. Finishing needs one "
+                        "connected chain; the gap is not bridged.", feature_id=f.id))
+                    return res
                 segs.extend(br.chain.segs)
         if not segs:
             res.findings.append(refuse(op, "NO_GEOMETRY", "The feature has no section chain."))
