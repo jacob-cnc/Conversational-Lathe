@@ -142,3 +142,23 @@ def test_cli_refusal_writes_no_program(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(linuxcnc, "post", real)
     assert cli.main(["post", JOB, "-o", str(out)]) == 0
     assert out.read_text().startswith("%")
+
+
+def test_posted_entry_findings_join_the_decision(tmp_path, monkeypatch):
+    """R3's check on the rounded posted moves runs before the decision, in
+    the GUI path and the CLI."""
+    from convlathe import cli
+    from convlathe.plan import entry
+    real = entry.check_posted
+
+    def short(plan, job, profile, post):
+        found, *rest = real(plan, job, profile, post)
+        return (list(found) + [Finding("ENTRY_BELOW_MINIMUM", Severity.REFUSE, "posted entry too short")],
+                *rest)
+    monkeypatch.setattr(entry, "check_posted", short)
+    job = _job()
+    res = api.generate(api.Services(), job, get_profile(job.machine))
+    assert res.decision.state is OutputState.BLOCKED and res.draft
+    assert "ENTRY_BELOW_MINIMUM" in [f.code for f in res.decision.reasons]
+    out = tmp_path / "j.ngc"
+    assert cli.main(["post", JOB, "-o", str(out)]) == 2 and not out.exists()

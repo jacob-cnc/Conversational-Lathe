@@ -42,7 +42,8 @@ def cmd_post(a):
     res = None
     if not blocking(findings, set(job.acknowledged)) or a.draft:
         res = _post(job, plan, a.units)
-        findings += list(res.findings) + check_native_cycles(plan, res)
+        from .plan.entry import check_posted          # R3: entries re-measured on the posted moves
+        findings += list(res.findings) + check_native_cycles(plan, res) + check_posted(plan, job, profile, res)[0]
     d = decide(job, profile, a.units, plan=plan, findings=findings, post=res)
     for f in findings:
         if f not in d.reasons:
