@@ -372,24 +372,101 @@ class QuickEntry(QGroupBox):
         self.msg.setWordWrap(True)
         lay.addRow(self.btn)
         lay.addRow(self.msg)
+        self.field_units, self.exact = {}, {}     # R1: unit each draft text was typed in
+        for w, _k in self._kinds():
+            w.textEdited.connect(lambda _t, w=w: self._typed(w))
         self.set_units(Units.MM)
 
+    def _typed(self, w) -> None:
+        """Typing continues the draft in the unit it was started in (shown
+        beside the field); clearing the field returns it to the view units."""
+        self.exact.pop(w, None)
+        if not w.text().strip() and self.field_units.get(w, self.units) is not self.units:
+            self.field_units[w] = self.units
+            self._relabel()
+
+    def _kinds(self):
+        return ((self.d, Kind.DIAMETER), (self.zf, Kind.AXIAL), (self.zb, Kind.AXIAL),
+                (self.stock, Kind.DIAMETER))
+
     def set_units(self, units: Units) -> None:
+        """R1 (UX review 5.2 §1 item 2): a view-unit switch never changes the
+        meaning of typed text. A complete number is converted from the unit
+        it was typed in (exactly, through the stored mm value); incomplete
+        text keeps its original unit, shown beside the field, until resolved."""
+        from ..units import convert_text
+        old = getattr(self, "units", units)
+        if not hasattr(self, "field_units"):
+            self.field_units, self.exact = {}, {}
+        for w, kind in self._kinds():
+            src = self.field_units.get(w, old)
+            text = w.text()
+            if not text.strip() or src is units:
+                self.field_units[w] = units
+                continue
+            exact = self.exact.get(w)
+            if exact is not None and exact[1] == text:
+                from ..units import display_number
+                new, mm = display_number(exact[0], kind, units), exact[0]
+            else:
+                new, mm = convert_text(text, kind, src, units)
+            if mm is None:
+                self.field_units[w] = src                    # incomplete: keep its unit
+                continue
+            w.blockSignals(True)
+            w.setText(new)
+            w.blockSignals(False)
+            self.exact[w] = (mm, new)
+            self.field_units[w] = units
         self.units = units
-        u = units.value
-        for lab, text in zip(self.labels, (f"Ø ({u})", f"Z front ({u})", f"Z back ({u})", f"Stock Ø ({u})")):
-            lab.setText(text)
+        self._relabel()
+
+    def _relabel(self) -> None:
+        names = ("Ø", "Z front", "Z back", "Stock Ø")
+        pending = []
+        for lab, name, (w, _k) in zip(self.labels, names, self._kinds()):
+            fu = self.field_units.get(w, self.units)
+            lab.setText(f"{name} ({fu.value})" + (" ⚠" if fu is not self.units else ""))
+            if fu is not self.units:
+                pending.append(f"{name} is still in {fu.value}")
+        if pending:
+            self.report("Unfinished entry kept in its original unit: " + "; ".join(pending)
+                        + ". Finish or clear it.", ok=False)
+        elif self.msg.text().startswith("Unfinished entry"):
+            self.report("")
+
+    def has_draft(self) -> bool:
+        return any(w.text().strip() for w, _k in self._kinds())
+
+    def clear_draft(self) -> None:
+        """Job replaced: the draft belonged to the old job."""
+        for w, _k in self._kinds():
+            w.clear()
+        self.field_units, self.exact = {}, {}
+        self._relabel()
+        self.report("")
+
+    def _value(self, w, kind):
+        fu = self.field_units.get(w, self.units)
+        exact = self.exact.get(w)
+        if exact is not None and exact[1] == w.text():
+            return exact[0]
+        return to_internal(float(w.text()), kind, fu)
 
     def _go(self) -> None:
         try:
-            d = to_internal(float(self.d.text()), Kind.DIAMETER, self.units)
-            zf = to_internal(float(self.zf.text()), Kind.AXIAL, self.units)
-            zb = to_internal(float(self.zb.text()), Kind.AXIAL, self.units)
+            d = self._value(self.d, Kind.DIAMETER)
+            zf = self._value(self.zf, Kind.AXIAL)
+            zb = self._value(self.zb, Kind.AXIAL)
         except ValueError:
             self.report("Enter Ø, Z front and Z back.", ok=False)
             return
         st = self.stock.text().strip()
-        stock = to_internal(float(st), Kind.DIAMETER, self.units) if st else None
+        try:
+            stock = self._value(self.stock, Kind.DIAMETER) if st else None
+        except ValueError:
+            self.report("Stock Ø is not a number.", ok=False)
+            return
         self.msg.setText("")
         self.turn.emit(d, zf, zb, stock, self.side.currentText())
 

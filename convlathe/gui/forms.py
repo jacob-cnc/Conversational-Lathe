@@ -37,12 +37,11 @@ def fmt_display(v, kind: Optional[Kind], units: Units, widget: str = "number") -
         except (TypeError, ValueError):
             return str(v)
     try:
-        x = from_internal(float(v), kind or Kind.COUNT, units)
+        from ..units import display_number
+        return display_number(v, kind or Kind.COUNT, units,
+                              units.decimals + (1 if kind in (Kind.FEED_PER_REV, Kind.PITCH) else 0))
     except (TypeError, ValueError):
         return str(v)
-    dec = units.decimals + (1 if kind in (Kind.FEED_PER_REV, Kind.PITCH) else 0)
-    s = f"{x:.{dec}f}".rstrip("0").rstrip(".")
-    return "0" if s in ("-0", "") else s
 
 
 def _set_invalid(w: QWidget, bad: bool) -> None:
@@ -698,11 +697,13 @@ class ContextForm(QScrollArea):
         self.live_edit(label, fn, merge=tok, keep=tok is not None)
 
     def _job(self, lay, job) -> None:
-        self._title(lay, "Job and setup", "Storage is mm; units here are display only")
+        self._title(lay, "Job and setup", "Program units set the exported G-code. "
+                    "View units change entry and display.")
         top = ParamForm()
         top.build([F("name", "Job name", widget="text"),
-                   F("units", "Program units", widget="choice", choices=("mm", "in"),
-                     tip="G20/G21 of the generated program"),
+                   F("units", "Program units (G-code)", widget="choice", choices=("mm", "in"),
+                     tip="G20/G21 of the generated program. Stored dimensions do not change; the view "
+                         "follows the program units unless you pick other view units in the toolbar."),
                    F("work_offset", "Work offset", widget="choice", choices=("G54", "G55", "G56", "G57", "G58", "G59")),
                    F("held_side", "Held side", widget="choice", choices=("chuck", "tailstock", "both"))],
                   {"name": job.name, "units": job.units.value, "work_offset": job.setup.work_offset,

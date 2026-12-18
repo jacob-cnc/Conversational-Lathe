@@ -18,6 +18,7 @@ missing reach) are dashed and labelled "assumed".
 
 from __future__ import annotations
 
+import contextvars
 import math
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
@@ -25,6 +26,7 @@ from typing import List, Optional, Tuple
 from ..tools import edges as _edges
 from ..tools import inserts as _inserts
 from ..tools.orientation import tip_vector
+from ..units import Kind, Units, display
 
 Pt = Tuple[float, float]       # (z, r) mm
 
@@ -84,8 +86,17 @@ def _dim(a: Pt, b: Pt, off: Pt, role: str, label: str, assumed=False) -> Prim:
     return Prim("dim", [a, a2, b2, b], role, assumed=assumed, label=label, label_at=mid)
 
 
+_UNITS = contextvars.ContextVar("tool_preview_units", default=Units.MM)
+
+
 def _fmt(v: float) -> str:
-    return f"{v:.3f}".rstrip("0").rstrip(".")
+    """Length label in the view units (R1: the shared formatter)."""
+    return display(v, Kind.LENGTH, _UNITS.get(), unit=False)
+
+
+def _ang(v: float) -> str:
+    """Angle label: never converts."""
+    return display(v, Kind.ANGLE, Units.MM, unit=False, decimals=3)
 
 
 def _rounded_corner(s: Pt, u1: Pt, u2: Pt, r: float) -> Tuple[List[Pt], Pt]:
@@ -190,7 +201,7 @@ def _turning(tool, g: ToolGeometry) -> Tuple[Pt, float]:
         a0 = ang                               # edge direction (AXIS: CCW from +Z)
         a1 = 180.0 if fs < 0 else 0.0          # the feed direction
         d = (a1 - a0 + 180) % 360 - 180
-        g.prims.append(Prim("arc", _arc(s, rr_, a0, a0 + d), key, label=f"{lab} {_fmt(ang)}°",
+        g.prims.append(Prim("arc", _arc(s, rr_, a0, a0 + d), key, label=f"{lab} {_ang(ang)}°",
                             label_at=_add(s, _dir(a0 + d / 2), rr_ * 1.2), assumed=assumed_angles))
     kap = extra.get("kappa")
     if kap is not None:
@@ -198,7 +209,7 @@ def _turning(tool, g: ToolGeometry) -> Tuple[Pt, float]:
         a1 = 180.0 if fs < 0 else 0.0
         d = (a1 - a0 + 180) % 360 - 180
         g.prims.append(Prim("arc", _arc(s, ra * 1.3, a0, a0 + d), "kappa",
-                            label=f"κ {_fmt(float(kap))}°", label_at=_add(s, _dir(a0 + d / 2), ra * 1.5)))
+                            label=f"κ {_ang(float(kap))}°", label_at=_add(s, _dir(a0 + d / 2), ra * 1.5)))
     # minimal holder (always an assumption)
     # minimal holder on the side away from the work (always an assumption)
     top = max(p[1] * hs for p in body)                 # body extent toward the holder side
@@ -311,10 +322,10 @@ def _thread(tool, g: ToolGeometry) -> Tuple[Pt, float]:
         g.prims.append(Prim("edge", m([(lz, lh), (rz, rh)]), "tip_flat"))
         g.prims.append(_dim(*m([(lz, 0.0), (rz, 0.0)]), (0.0, -s * 1.2), "tip_flat", f"flat {_fmt(we.flat)}"))
     if not we.angle_known:
-        g.notes.append(f"flank angle assumed {_fmt(we.included)}°")
+        g.notes.append(f"flank angle assumed {_ang(we.included)}°")
     g.notes.append("insert size assumed")
     g.prims.append(Prim("arc", m(_arc((0.0, 0.0), H * 0.8, 90 - we.included / 2, 90 + we.included / 2)),
-                        "flank_angle", label=f"{_fmt(we.included)}°", label_at=(0.0, s * H * 0.95),
+                        "flank_angle", label=f"{_ang(we.included)}°", label_at=(0.0, s * H * 0.95),
                         assumed=not we.angle_known))
     w_top = we.half_width(H * 1.6)
     if internal:
@@ -350,15 +361,22 @@ def _drill(tool, g: ToolGeometry) -> Tuple[Pt, float]:
     g.prims.append(_dim((reach * 0.7, -rr), (reach * 0.7, rr), (0.0, 0.0), "diameter", f"Ø {_fmt(dia)}",
                         assumed=not tool.diameter))
     g.prims.append(Prim("arc", _arc((0.0, 0.0), h * 0.7, -pa / 2, pa / 2), "point_angle",
-                        label=f"{_fmt(pa)}°", label_at=(h * 0.9, 0.0)))
+                        label=f"{_ang(pa)}°", label_at=(h * 0.9, 0.0)))
     g.prims.append(_dim((0.0, -rr), (reach, -rr), (0.0, -3.0), "reach",
                         f"flute reach {_fmt(reach)}" + ("" if tool.reach else " (assumed)"),
                         assumed=not tool.reach))
     return (0.0, 0.0), 0.0
 
 
-def tool_geometry(tool) -> ToolGeometry:
-    """Physical (z, r) drawing of ``tool`` as mounted (see module doc)."""
+def tool_geometry(tool, units: Optional[Units] = None) -> ToolGeometry:
+    """Physical (z, r) drawing of ``tool`` as mounted (see module doc).
+    ``units`` only changes the dimension labels (geometry stays mm)."""
+    if units is not None:
+        tok = _UNITS.set(Units.parse(units))
+        try:
+            return tool_geometry(tool)
+        finally:
+            _UNITS.reset(tok)
     from ..tools.kinds import effective
     tool = effective(tool)                # TE-4: draw only what applies to this kind
     g = ToolGeometry(q=int(tool.q()))
@@ -429,11 +447,11 @@ class ToolPreview(QWidget):
     def sizeHint(self):
         return QSize(340, 260)
 
-    def set_tool(self, tool, x_down: bool = False) -> None:
+    def set_tool(self, tool, x_down: bool = False, units: Optional[Units] = None) -> None:
         self.tool = tool
         self.x_down = bool(x_down)
         try:
-            self.geom = tool_geometry(tool) if tool is not None else None
+            self.geom = tool_geometry(tool, units) if tool is not None else None
         except Exception as exc:             # a half-typed tool must never break the form
             self.geom = ToolGeometry(notes=[f"cannot draw: {exc}"])
         self.update()

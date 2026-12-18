@@ -134,6 +134,9 @@ class SectionView(QGraphicsView):
     cursor_moved = pyqtSignal(float, float)      # z, r in mm
     cursor_left = pyqtSignal()
     viewport_changed = pyqtSignal()
+
+    def _emit_viewport(self) -> None:
+        self.viewport_changed.emit()
     context_requested = pyqtSignal(object, QPoint)   # (kind, id) or None, global pos
 
     def __init__(self, parent=None):
@@ -180,7 +183,9 @@ class SectionView(QGraphicsView):
         self._vp_timer = QTimer(self)
         self._vp_timer.setSingleShot(True)
         self._vp_timer.setInterval(120)
-        self._vp_timer.timeout.connect(self.viewport_changed.emit)
+        # a bound method, not the bound signal's emit: PyQt can resolve a
+        # stored signal.emit against a freed, reused object (aborted the GUI tests)
+        self._vp_timer.timeout.connect(self._emit_viewport)
         self.apply_theme()
         from .debug_overlay import DebugOverlay
         self.overlay = DebugOverlay(self)

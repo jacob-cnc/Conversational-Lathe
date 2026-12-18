@@ -138,3 +138,59 @@ def diametral_keys(op_type: str, side: str = "") -> tuple:
     if side == "face" and f"{op_type}:face" in DIAMETRAL_PARAMS:
         return DIAMETRAL_PARAMS[f"{op_type}:face"]
     return DIAMETRAL_PARAMS.get(op_type, ())
+
+
+# R1 (UX review 5.2 §1 item 2): one formatter for every operator-facing
+# number that is not an entry field: tree details, tool sketch labels,
+# readouts and auto-generated names. Entry fields use the same digits
+# (gui.forms.fmt_display delegates here). User-authored names are never
+# rewritten.
+UNIT_WORD = {Kind.DIAMETER: "{u}", Kind.DIAMETRAL_DEPTH: "{u}", Kind.RADIUS: "{u}", Kind.AXIAL: "{u}",
+             Kind.LENGTH: "{u}", Kind.FEED_PER_REV: "{u}/rev", Kind.FEED_PER_MIN: "{u}/min",
+             Kind.PITCH: "{u}", Kind.SURFACE_SPEED: "{css}", Kind.RPM: "rpm", Kind.ANGLE: "°",
+             Kind.TIME: "s", Kind.COUNT: ""}
+
+
+def display_number(value, kind: Kind, units: Units, decimals: int | None = None, trim: bool = True) -> str:
+    """Internal value -> trimmed text in ``units`` (no unit word)."""
+    x = from_internal(float(value), kind, units)
+    if decimals is None:
+        decimals = units.decimals + (1 if kind in (Kind.FEED_PER_REV, Kind.PITCH) else 0)
+        if kind in (Kind.RPM, Kind.COUNT):
+            decimals = 0
+        elif kind in (Kind.ANGLE, Kind.TIME, Kind.SURFACE_SPEED):
+            decimals = 2
+    s = f"{x:.{decimals}f}"
+    if trim and "." in s:
+        s = s.rstrip("0").rstrip(".")
+    if s.startswith("-") and float(s) == 0:
+        s = s[1:]
+    return "0" if s in ("-0", "") else s
+
+
+def display(value, kind: Kind, units: Units, unit: bool = True, decimals: int | None = None,
+            trim: bool = True) -> str:
+    """Internal value -> "31.75 mm", "1.25 in", "0.008 in/rev", "45°"."""
+    s = display_number(value, kind, units, decimals, trim)
+    if not unit:
+        return s
+    word = UNIT_WORD.get(kind, "").format(u=units.value, css="m/min" if units is Units.MM else "ft/min")
+    if not word:
+        return s
+    return s + word if word == "°" else f"{s} {word}"
+
+
+def convert_text(text: str, kind: Kind, src: Units, dst: Units):
+    """A typed entry ``text`` in ``src`` re-expressed in ``dst``.
+
+    Returns ``(new_text, value_mm)``; ``(text, None)`` when the text is not a
+    complete number (the caller keeps it in its original unit)."""
+    t = (text or "").strip()
+    try:
+        v = float(t)
+    except ValueError:
+        return text, None
+    mm = to_internal(v, kind, src)
+    if src is dst:
+        return text, mm
+    return display_number(mm, kind, dst), mm

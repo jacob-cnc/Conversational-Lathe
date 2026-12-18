@@ -71,7 +71,7 @@ def cmd_journal(a):
     job = new_job(a.units, a.name)
     k = 25.4 if a.units == "in" else 1.0
     quick_journal(job, a.d * k, a.z_front * k, a.z_back * k,
-                  a.stock * k if a.stock else None, finish_tool=a.finish_tool)
+                  a.stock * k if a.stock else None, finish_tool=a.finish_tool, name_units=a.units)
     io.save(job, a.output)
     print(f"wrote {a.output}")
     return 0

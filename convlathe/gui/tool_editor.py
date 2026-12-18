@@ -360,7 +360,7 @@ def build(form, lay: QVBoxLayout, t) -> None:
         lay.addWidget(grp)
 
     # ---- preview ------------------------------------------------------------
-    preview.set_tool(t, _profile_x_down(doc.job))
+    preview.set_tool(t, _profile_x_down(doc.job), units)
     preview.set_focus_key(getattr(form, "_tool_focus", "") or "")
     lay.addWidget(preview, 1)
     note = QLabel("Direct T number. Measured offsets and wear stay in the controller tool table. "

@@ -21,11 +21,18 @@ def ensure_tool(job: Job, number: int, kind: str = "turn_od", **kw) -> ProjectTo
 
 def quick_journal(job: Job, d: float, z_front: float, z_back: float,
                   stock_d: Optional[float] = None, rough_tool: int = 1,
-                  finish_tool: Optional[int] = None, side: str = "od") -> dict:
+                  finish_tool: Optional[int] = None, side: str = "od", name_units=None) -> dict:
     """Q2 journal: finished Ø and two Z limits (mm). Adds a span feature, a
     local stock declaration when ``stock_d`` is given, and Turn (rough +
-    finish) on that span. Returns the created ids."""
-    feat = Feature(new_id("feat"), "span", name=f"{'Ø' if side == 'od' else 'Bore Ø'}{d:g}",
+    finish) on that span. Returns the created ids.
+
+    R1: the generated name is written with the shared formatter in
+    ``name_units`` (the units the operator typed in; default the program
+    units) and carries its unit, so "Ø1.25 in" never reads as millimetres."""
+    from .units import Kind, display
+    nu = Units.parse(name_units) if name_units is not None else job.units
+    feat = Feature(new_id("feat"), "span",
+                   name=f"{'Ø' if side == 'od' else 'Bore Ø'}{display(d, Kind.DIAMETER, nu)}",
                    side=side, params={"d": d, "z_front": z_front, "z_back": z_back})
     job.features.append(feat)
     if stock_d is not None:

@@ -329,6 +329,15 @@ class MainWindow(QMainWindow):
             tb.addAction(a)
             self.unit_actions[u] = a
         self.unit_actions[Units.MM].setChecked(True)
+        # R1: Program/View badge, always visible; one click returns the view
+        # to the program units when they differ.
+        from PyQt5.QtWidgets import QToolButton
+        self.units_badge = QToolButton()
+        self.units_badge.setObjectName("unitsBadge")
+        self.units_badge.setAutoRaise(True)
+        self.units_badge.clicked.connect(lambda: self.override_units(self.doc.job.units))
+        tb.addWidget(self.units_badge)
+        self._update_units_badge()
 
         hm = mb.addMenu("&Help")
         self._act("Services status", self.show_services, None, hm)
@@ -531,8 +540,12 @@ class MainWindow(QMainWindow):
         self.form.show_item(*self.sel)
         self.view.job = job
         want = self.units_override or job.units      # G1: follow program units
+        if want == job.units:
+            self.units_override = None
         if want != self.units:
             self.set_units(want)
+        else:
+            self._update_units_badge()
         self.ngc.mark_stale(self.post_rev >= 0 and self.post_rev != job.revision)
         self._zones_cache.clear()
         self._stage = None
@@ -549,9 +562,29 @@ class MainWindow(QMainWindow):
         self.units_override = None if units == self.doc.job.units else units
         self.set_units(units)
 
+    def _update_units_badge(self) -> None:
+        prog, view = self.doc.job.units, self.units
+        b = getattr(self, "units_badge", None)
+        if b is None:
+            return
+        if prog is view:
+            b.setText(f"Program {prog.value.upper()}")
+            b.setToolTip("Program units set the exported G-code (Setup). View units change entry "
+                         "and display and follow the program units.")
+            b.setProperty("role", "")
+        else:
+            b.setText(f"Program {prog.value.upper()} · View {view.value.upper()}  ↩")
+            b.setToolTip(f"Program units set the exported G-code ({prog.value}). View units change "
+                         f"entry and display ({view.value}). Click to view in {prog.value} again.")
+            b.setProperty("role", "warn")
+        theme.repolish(b)
+
     def set_units(self, units: Units) -> None:
         self.units = units
         self.unit_actions[units].setChecked(True)
+        self._update_units_badge()
+        self.tree.set_units(units)
+        self.tree.populate(self.doc.job, keep=self.sel)
         self.form.set_units(units)
         self.quick.set_units(units)
         self.view.set_units(units)
@@ -560,10 +593,12 @@ class MainWindow(QMainWindow):
             self.findings.refresh_units()
 
     def _cursor(self, z: float, r: float) -> None:
+        from ..units import display
         u = self.units
-        dec = 4 if u is Units.INCH else 3
-        self.readout_row.set_readout(f"Z {from_internal(z, Kind.AXIAL, u):.{dec}f}   "
-                                     f"Ø {from_internal(abs(2 * r), Kind.DIAMETER, u):.{dec}f}  {u.value}")
+        # fixed digits so the readout does not jitter; the shared formatter
+        self.readout_row.set_readout(f"Z {display(z, Kind.AXIAL, u, unit=False, trim=False)}   "
+                                     f"Ø {display(abs(2 * r), Kind.DIAMETER, u, unit=False, trim=False)}"
+                                     f"  {u.value}")
 
     # ---- workspace (UX6, UX19, UX20) ---------------------------------------------
     def notify(self, text: str, ms: int = 5000, kind: str = "") -> None:
@@ -666,7 +701,8 @@ class MainWindow(QMainWindow):
         tool = quick.turning_tool_number(self.doc.job, side)
         ids = self.doc.edit("Turn OD" if side == "od" else "Bore ID",
                             lambda j: quick_journal(j, d, max(zf, zb), min(zf, zb), stock,
-                                                    rough_tool=tool, side=side))
+                                                    rough_tool=tool, side=side,
+                                                    name_units=self.units))
         self.quick.report(f"Added {self.doc.job.feature(ids['feature']).name}: rough and finish with T{tool}")
         self.select("op", ids["rough"], from_view=True)
 
@@ -1212,9 +1248,17 @@ class MainWindow(QMainWindow):
 
     # ---- file -----------------------------------------------------------------
     def _confirm_discard(self) -> bool:
+        draft = self.quick.has_draft()
         if not self.doc.dirty:
+            if draft:     # R1: warn before leaving unfinished entry behind
+                r = QMessageBox.question(self, "Unfinished entry",
+                                         "Quick entry has values that were not added to the job. "
+                                         "Discard them?", QMessageBox.Discard | QMessageBox.Cancel,
+                                         QMessageBox.Cancel)
+                return r == QMessageBox.Discard
             return True
-        r = QMessageBox.question(self, "Unsaved changes", "Save changes to the current job?",
+        r = QMessageBox.question(self, "Unsaved changes", "Save changes to the current job?"
+                                 + ("\nQuick entry values not yet added will be cleared." if draft else ""),
                                  QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
         if r == QMessageBox.Save:
             return self.file_save()
@@ -1284,6 +1328,7 @@ class MainWindow(QMainWindow):
         self._known_ids = set()
         self.sel = ("job", None)
         self.units_override = None
+        self.quick.clear_draft()             # R1: the draft belonged to the replaced job
         self.result, self.post_rev = None, -1
         self.ngc.set_result(None)
         self.review.set_result(None, None, None)

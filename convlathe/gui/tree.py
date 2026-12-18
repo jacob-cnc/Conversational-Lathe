@@ -9,6 +9,7 @@ from PyQt5.QtGui import QBrush, QColor
 from PyQt5.QtWidgets import QAbstractItemView, QMenu, QTreeWidget, QTreeWidgetItem
 
 from . import quick, theme
+from ..units import Kind, Units, display
 from .schema import OP_LABELS, OP_SCHEMAS, TOOL_KINDS, feature_label
 
 ROLE = Qt.UserRole
@@ -84,11 +85,16 @@ class JobTree(QTreeWidget):
         self.op_types = sorted(set(OP_SCHEMAS) | set(types), key=lambda t: list(OP_SCHEMAS).index(t)
                                if t in OP_SCHEMAS else 99)
 
+    units = Units.MM          # view units (R1: shared formatter for details)
+
+    def set_units(self, units: Units) -> None:
+        self.units = units        # the window repopulates with its selection
+
     def populate(self, job, keep: Optional[tuple] = None) -> None:
         self.job = job
         self._suspend = True
         self.clear()
-        root_job = QTreeWidgetItem(self, [job.name or "Untitled", f"{job.units.value} · {job.machine}"])
+        root_job = QTreeWidgetItem(self, [job.name or "Untitled", f"Program {job.units.value} · {job.machine}"])
         root_job.setData(0, ROLE, ("job", None))
         g_feat = QTreeWidgetItem(self, ["Part features", str(len(job.features))])
         g_feat.setData(0, ROLE, ("group", "features"))
@@ -101,7 +107,7 @@ class JobTree(QTreeWidget):
         g_tool.setData(0, ROLE, ("group", "tools"))
         for t in sorted(job.tools, key=lambda t: t.number):
             it = QTreeWidgetItem(g_tool, [f"T{t.number}  {t.description or t.kind}",
-                                          f"{t.kind} · r{t.nose_radius:g}"])
+                                          f"{t.kind} · r {display(t.nose_radius, Kind.RADIUS, self.units)}"])
             it.setData(0, ROLE, ("tool", t.id))
         self._add_row(g_tool, "Add tool…", "tools")
         g_ops = QTreeWidgetItem(self, ["Operations", str(len(job.operations))])
