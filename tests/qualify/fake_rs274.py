@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from convlathe.replay.cycles import drill_points  # noqa: E402
+from convlathe.replay.cycles import posted_drill_points  # noqa: E402
 from convlathe.threads.g76 import g76_motion  # noqa: E402
 
 W = re.compile(r"([A-Z])\s*([-+]?(?:\d+\.?\d*|\.\d+))")
@@ -99,7 +99,7 @@ def main(argv):
                 mv("rapid", st["x"], r_)
             mv("rapid", x, st["z"])
             mv("rapid", x, r_)
-            for kind, z in drill_points("G" + cyc, r_ * k, words["Z"] * k, words.get("Q", 0.0) * k, 0.254):
+            for kind, z in posted_drill_points("G" + cyc, r_, words["Z"], words.get("Q", 0.0), k):
                 mv(kind, x, z / k)
         elif ("X" in words or "Z" in words) and st["mode"] in ("G0", "G1", "G33"):
             x = words["X"] * half if "X" in words else st["x"]

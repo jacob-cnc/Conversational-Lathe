@@ -286,3 +286,20 @@ Not done in R8: linked editable groove dimensions inside the operation (the op s
 | Groove profiles reuse the vertex editor | not started | groove features still use their own fields |
 
 Not verified on the machine or in a desktop session; offscreen tests only.
+
+## Rev 5 follow-up · N1 · G83 precision and R9 answers (branch claude/project-thread-9r4sei)
+
+| Item | Status | Where |
+|---|---|---|
+| Keep the 5 mm inch peck as a regression (Q0.1969 drift) | done | `tests/post/test_g83_precision.py` |
+| Raise precision of dimensional drill cycle words as needed | done | `post.linuxcnc.drill_words` / `_drill_precision`: R/Z/Q up to output decimals + 5, chosen by running the controller loop on the posted text |
+| Compare every peck, return and final depth in both units incl. long sequences | done | `replay.cycles.posted_drill_points`, `drill_residual`; tests up to 1 600 pecks; `PostResult.cycle_residuals` |
+| Equivalence check and tolerance unchanged | done | CYCLE_EQUIVALENCE still 2 output digits; message now also gives the worst residual |
+| No equivalent words → refuse, not post | done | `POST_DRILL_NOT_EQUIVALENT` (explicit moves offered) |
+| G73 / G81 / G76 words checked | done | G73/G81 through the same path; G76 unchanged (6 decimals + TC-6 guard) |
+| R9-Q3 earliest full-depth end across starts; requested End Z kept apart | done | `threads/form_info._plan_entries`, thread form "planned · End Z requested" |
+| R9-Q4 correction rounded up, independent of feed approach | already | `form_info._nice_up` |
+| R9-Q5 Stock / Overlay styling | done | `gui/thread_layer.py`: no hatch over the band in any mode, muted cue, thin accent target outline |
+| R9-Q1 / Q2 | already | no change |
+
+Evidence and numbers: `agent-sync/claude-lathe.md` "Rev 5 follow-up · N1". Simulator runs only; no machine runs.
