@@ -221,42 +221,38 @@ def section_states(job, plan, initial) -> list:
     return states
 
 
-def _op_z_range(moves):
-    zs = [p[0] for m in moves for p in ([m.end] if m.end else []) + ([m.center] if getattr(m, "center", None) else [])]
-    return (min(zs), max(zs)) if zs else None
+from convlathe.preview.stock import WINDOW_MARGIN_MM as REFINE_MARGIN_MM   # noqa: E402  cutter allowance
 
 
-REFINE_MARGIN_MM = 30.0     # cutter envelope allowance when skipping far-away ops
-
-
-def high_res_section(job, plan, op_id, z_window, dz: float = HIGH_RES_DZ, cancel=None):
+def high_res_section(job, plan, op_id, z_window, dz: float = HIGH_RES_DZ, cancel=None, seq=None,
+                     replay=None):
     """L6: the material before ``op_id`` (None = final) at ``dz`` over the
     visible Z window only. Display only: posted motion and validation keep
     their own resolution and are unaffected.
 
-    UX7: ops whose swept moves stay farther than the cutter envelope
-    (``REFINE_MARGIN_MM`` + tool reach) from the window are skipped, since
-    they cannot change a column inside it. ``cancel()`` returning True stops
-    the work early (returns None)."""
-    from convlathe.material.section import Section
-    from convlathe.plan.job_planner import swept_moves
-    sec = Section.from_setup(job, dz=dz, z_window=z_window)
-    lo, hi = min(z_window), max(z_window)
-    for opr in getattr(plan, "ops", []):
-        if op_id is not None and opr.op_id == op_id:
-            break
-        if cancel is not None and cancel():
-            return None
-        op = job.operation(opr.op_id)
-        tool = job.tool(op.tool_id) if op and op.tool_id else None
-        if tool is None and opr.tool_number is not None:
-            tool = job.tool_by_number(opr.tool_number)
-        if tool is None or not opr.moves:
-            continue
-        moves = swept_moves(opr.moves)
-        zr = _op_z_range(moves)
-        margin = REFINE_MARGIN_MM + float(getattr(tool, "reach", 0.0) or 0.0)
-        if zr is None or zr[1] < lo - margin or zr[0] > hi + margin:
-            continue
-        sec.apply(moves, tool)
-    return sec
+    Preview E (Codex): replayed span by span from the one execution sequence,
+    each span from its own start pose with its operation's effective tool, so
+    a feed-first entry cuts from the true pose (operation-local replay without
+    that seed skipped the first feed). Spans whose travel (start pose and arc
+    extrema included) stays farther than the cutter envelope
+    (``REFINE_MARGIN_MM`` + tool reach) from the window are skipped. Holder
+    checks are off on this private display section only. ``cancel()`` is
+    polled between spans (cycle children included); True stops the work
+    early (returns None)."""
+    from convlathe.preview import sequence as pseq
+    from convlathe.preview.stock import Cancelled, StockReplay
+    if replay is None:
+        if seq is None:
+            seq = pseq.build(plan, job)
+        replay = StockReplay(job, plan, seq, window=z_window, dz=dz)
+    seq = replay.seq
+    k = len(seq.spans)
+    if op_id is not None:
+        order = [o.op_id for o in getattr(plan, "ops", [])]
+        later = order[order.index(op_id):] if op_id in order else []
+        k = next((replay.block_starts[replay.block_ops.index(o)] for o in later
+                  if o in replay.block_ops), len(seq.spans))
+    try:
+        return replay.before(k, cancel)
+    except Cancelled:
+        return None
