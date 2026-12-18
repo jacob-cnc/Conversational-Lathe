@@ -21,7 +21,7 @@ def window(tmp_path, monkeypatch):
     w = MainWindow(settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat))
     w.resize(1600, 1000)
     yield w
-    w.doc.svc._saved_digest = w.doc.svc._digest()
+    w.doc.mark_clean()
     w.close()
     app.processEvents()
 
@@ -54,11 +54,11 @@ def test_search_applies_designation_only(window):
     search.textEdited.emit("m12x1.25")
     assert not results.isHidden() and "M12x1.25" in results.item(0).text()
     assert "provisional" in results.item(0).text()
-    n_undo = len(w.doc.svc._undo)
+    n_undo = w.doc.svc.undo_depth
     search.returnPressed.emit()
     p = w.doc.job.feature(feat.id).params
     assert p["designation"] == "M12x1.25" and p["pitch"] == pytest.approx(1.25)
-    assert len(w.doc.svc._undo) == n_undo + 1          # one undo step
+    assert w.doc.svc.undo_depth == n_undo + 1          # one undo step
     assert [t.to_dict() for t in w.doc.job.tools] == tools
     assert [o.to_dict() for o in w.doc.job.operations] == ops
     if blank is not None:
@@ -145,7 +145,8 @@ def test_thread_display_modes(window):
     assert layer.labels and layer.labels[0].startswith("Target")
     assert not layer.hatch_mask(False).isEmpty()
     w.thread_mode_actions["stock"].trigger()
-    assert layer.mode == "stock" and layer.hatch_mask(False).isEmpty()
+    assert layer.mode == "stock"
+    assert not layer.hatch_mask(False).isEmpty()      # R9-Q5: no dominant hatch over the band
     assert layer.labels[0].startswith(STOCK_NOTE)
     assert not [it for it in layer.items if (it.data(0) or (None,))[0] == "feature"]
     v.set_thread_mode("overlay")

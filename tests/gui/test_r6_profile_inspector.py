@@ -165,7 +165,7 @@ def window(tmp_path, monkeypatch):
     w.resize(1366, 900)
     w.show()
     yield w
-    w.doc.svc._saved_digest = w.doc.svc._digest()
+    w.doc.mark_clean()
     w.quick.clear_draft()              # R1: closing with a Quick Turning draft asks first
     w.close()
 
@@ -316,10 +316,10 @@ def test_quick_turning_keyboard_flow_makes_one_profile(window):
     _type(q.stock, "32")
     assert q.preview.text() == "Rough + finish · T1 both · local stock · along Z"
     assert q.assumed.isVisibleTo(q)                 # T1 does not exist yet
-    n = len(w.doc.svc._undo)
+    n = w.doc.svc.undo_depth
     _ret(q.stock)
     ops = w.doc.job.operations
-    assert [o.type for o in ops] == ["profile"] and len(w.doc.svc._undo) == n + 1
+    assert [o.type for o in ops] == ["profile"] and w.doc.svc.undo_depth == n + 1
     f = w.doc.job.feature(ops[0].feature_ids[0])
     assert (f.params["z_front"], f.params["z_back"]) == (0.0, -22.0)
     assert (q.zf.text(), q.zb.text()) == ("0", "-22")        # the fields agree with what was made
