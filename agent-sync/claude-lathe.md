@@ -911,3 +911,12 @@ overcut. (2) `geometry/part.py` takes a thread's target at `d_root` when the
 feature carries one. **T7 question:** should `d_root` stay a stored derived value
 on the feature (it goes stale if the tool changes until replanned), or should
 the target read the planner's resolved root?
+
+## 2026-12-18 Visual debug tool now matches the mill (Jacob request)
+- F12 = element codes overlay (convlathe/gui/inspect.py, ported from Conversational-Mill
+  convmill/gui/inspect.py): dashed blue containers, solid orange controls, short codes
+  (S steps, T tree, V view, P playback, Q quick entry, I form, F findings/NGC, R review,
+  E start card, W window). Shift+F12 = legend window (Code/Element/Text).
+- Codes are append-only in convlathe/gui/inspect_codes.json; register new widgets with
+  `python -m convlathe.gui.inspect --update-codes`; `--sheet DIR [job.json]` captures screenshots + names.txt.
+- The old in-viewer toolpath/material debug layers moved to Ctrl+F12 (View > Toolpath debug layers).
