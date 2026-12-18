@@ -66,7 +66,8 @@ class MainWindow(QMainWindow):
         self.result_rev = -1
         self.post_rev = -1
         self.sel = ("job", None)
-        self._motion_idx = []          # plan.moves indices of motion moves (slider positions)
+        self._seq = None               # preview.sequence.Sequence: slider positions are its spans
+        self._play_cur = None          # (span, fraction) or None for the overview
 
         self.tree = JobTree()
 
@@ -842,34 +843,69 @@ class MainWindow(QMainWindow):
 
     # ---- playback -------------------------------------------------------------
     def _setup_playback(self, plan) -> None:
-        moves = list(getattr(plan, "moves", []) or [])
-        self._motion_idx = [i for i, m in enumerate(moves) if m.is_motion()]
+        """Slider positions are spans of the one execution sequence (preview PR A):
+        first approach, native cycle children and the final park included."""
+        seq = self.view.sequence if self.view.plan is plan else None
+        if seq is None:
+            from ..preview import sequence as pseq
+            seq = pseq.build(plan, self.doc.job, self._profile())
+        same = self._seq is not None and seq is self._seq
+        if not same:
+            self.play_btn.setChecked(False)          # a replaced plan stops the clock
+            self._seq = seq
+            self._play_cur = None
+        n = len(seq.spans)
         self.slider.blockSignals(True)
-        self.slider.setEnabled(bool(self._motion_idx))
-        self.step_back_btn.setEnabled(bool(self._motion_idx))
-        self.step_fwd_btn.setEnabled(bool(self._motion_idx))
-        self.slider.setRange(0, max(0, len(self._motion_idx) - 1))
-        self.slider.setValue(0)
+        self.slider.setEnabled(bool(n))
+        self.step_back_btn.setEnabled(bool(n))
+        self.step_fwd_btn.setEnabled(bool(n))
+        self.slider.setRange(0, max(0, n - 1))
+        if not same:
+            self.slider.setValue(0)
         self.slider.blockSignals(False)
-        self.view.set_playback(None)
-        self.play_label.setText(f"{len(self._motion_idx)} moves" if self._motion_idx else "No moves")
+        if not same:
+            self.view.set_playback(None)
+            self.play_label.setText(f"{n} moves" if n else "No moves")
 
     def _slider(self, pos: int) -> None:
-        if not self._motion_idx or self.result is None:
+        self._seek(pos, 1.0)
+
+    def _seek(self, span: Optional[int], fraction: float = 1.0) -> None:
+        """Move the one playback cursor. Works even when the slider value does
+        not change (explicit seeks to span 0)."""
+        seq = self._seq
+        if seq is None or not seq.spans or self.result is None:
             return
-        idx = self._motion_idx[min(pos, len(self._motion_idx) - 1)]
-        m = self.result.plan.moves[idx]
-        self.view.set_playback(idx)
-        self.ngc.show_move(m.move_id)
+        if span is None:
+            self._play_cur = None
+            self.view.set_playback(None)
+            return
+        span = min(max(int(span), 0), len(seq.spans) - 1)
+        prev = self._play_cur
+        self._play_cur = (span, fraction)
+        if self.slider.value() != span:
+            self.slider.blockSignals(True)
+            self.slider.setValue(span)
+            self.slider.blockSignals(False)
+        sp = seq.spans[span]
+        self.view.set_playback(span, fraction)
+        if prev is None or seq.spans[prev[0]].parent_id != sp.parent_id:
+            cyc = seq.cycle_parents.get(sp.parent_id) if sp.parent_id else None
+            self.ngc.show_move(sp.parent_id, cycle=cyc)
         u = self.units
-        loc = ""
-        if m.end:
-            loc = (f"Z{from_internal(m.end[0], Kind.AXIAL, u):.3f} "
-                   f"Ø{from_internal(2 * m.end[1], Kind.DIAMETER, u):.3f}")
-        self.play_label.setText(f"{pos + 1}/{len(self._motion_idx)}  {m.move_id or ''}  "
-                                f"{m.kind.value}/{m.purpose.value}  {loc}")
-        if m.op_id:
-            self._show_section_for(m.op_id)
+        p = sp.point_at(fraction)
+        loc = (f"Z{from_internal(p[0], Kind.AXIAL, u):.3f} "
+               f"Ø{from_internal(2 * p[1], Kind.DIAMETER, u):.3f}")
+        what = f"{sp.kind.value}/{sp.purpose.value}"
+        if sp.cycle:
+            what = f"{sp.cycle} " + (f"start {sp.thread_start + 1} " if sp.thread_start is not None else "") \
+                + (f"{'pass' if sp.cycle == 'G76' else 'peck'} {sp.stroke}" if sp.stroke else sp.kind.value) \
+                + " (predicted)"
+        tool = f"T{sp.tool}  " if sp.tool is not None else ""
+        self.play_label.setText(f"{span + 1}/{len(seq.spans)}  {tool}{sp.move_id or ''}  {what}  {loc}")
+        self.play_label.setToolTip(sp.move_id or "")
+        if sp.op_id and (prev is None or seq.spans[prev[0]].op_id != sp.op_id):
+            self._show_section_for(sp.op_id)
 
     def _set_play_speed(self, percent: int) -> None:
         if hasattr(self, "_play_timer"):
@@ -877,30 +913,38 @@ class MainWindow(QMainWindow):
         self.settings.setValue("playback_pct", int(percent))
 
     def _play_step(self) -> None:
-        if self.slider.value() >= self.slider.maximum():
+        seq = self._seq
+        if seq is None or not seq.spans:
             self.play_btn.setChecked(False)
             return
-        self.slider.setValue(self.slider.value() + 1)
+        if self._play_cur is None:              # Play from overview starts at the first approach
+            self._seek(0)
+            return
+        if self._play_cur[0] >= len(seq.spans) - 1:
+            self.play_btn.setChecked(False)
+            return
+        self._seek(self._play_cur[0] + 1)
 
     def step_move(self, delta: int) -> None:
-        """Single step: pause playback and move one motion move back or forward.
-        The first step forward from the full-path view shows move 1."""
-        if not self._motion_idx:
+        """Single step: pause playback and visit exact motion boundaries
+        (cycle children included). From the overview, Forward shows move 1."""
+        from ..preview import sequence as pseq
+        seq = self._seq
+        if seq is None or not seq.spans:
             return
         self.play_btn.setChecked(False)
-        if self.view.playback_index is None:
-            self._slider(self.slider.value())      # start at the current position
-            return
-        pos = min(max(self.slider.value() + delta, 0), self.slider.maximum())
-        self.slider.setValue(pos)
+        cur = pseq.Cursor(*self._play_cur) if self._play_cur else pseq.Cursor(None)
+        nxt = pseq.step(seq, cur, delta)
+        self._seek(nxt.span, nxt.fraction)
 
     def _ngc_line(self, move_ids) -> None:
-        if not self.result or not self._motion_idx:
+        seq = self._seq
+        if not self.result or seq is None:
             return
-        moves = self.result.plan.moves
-        for pos, idx in enumerate(self._motion_idx):
-            if moves[idx].move_id in move_ids:
-                self.slider.setValue(pos)
+        for mid in move_ids:
+            i = seq.first_span_of(mid)
+            if i is not None:
+                self._seek(i)
                 return
 
     def _focus_finding(self, f) -> None:
