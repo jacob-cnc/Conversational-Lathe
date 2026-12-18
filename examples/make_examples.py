@@ -225,7 +225,7 @@ def drilling():
                   params={"diameter": 6.0, "z_start": 2.0, "depth": 3.0, "feed": 0.05, "rpm": 1000, "native": False},
                   extra={"preset": "drill_center"}),
         Operation(new_id("op"), "drill", "Peck drill Ø10 (full retract)", tool_id=d.id,
-                  params={"diameter": 10.0, "z_start": 2.0, "depth": 30.0, "peck": 5.0, "retract": "full",
+                  params={"diameter": 10.0, "z_start": 2.0, "depth": 30.0, "peck": 6.0, "retract": "full",
                           "feed": 0.08, "rpm": 600, "native": False}, extra={"preset": "drill_peck"}),
         Operation(new_id("op"), "drill", "Chip-break deepen to 35", tool_id=d.id, enabled=False,
                   params={"diameter": 10.0, "z_start": 2.0, "depth": 35.0, "peck": 3.0, "retract": "chip_break",
