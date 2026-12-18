@@ -115,6 +115,51 @@ def _g76_tie_guard(out: List[str], w, c: dict, m) -> List[str]:
     return out
 
 
+DRILL_EXTRA_DECIMALS = 5   # N1: R/Z/Q may carry up to output decimals + 5
+
+
+def drill_word_candidates(g: str, c: dict, units: Units):
+    """N1 · the (R, Z, Q) word strings to try for a G81/G83/G73, cheapest first:
+    for d = output decimals .. +DRILL_EXTRA_DECIMALS, Q at d with R/Z at the
+    output precision, then R/Z at d too; at each, Q nearest then one unit of
+    the last digit deeper (breaks a float tie at the bottom peck the way the
+    plan resolved it)."""
+    base, u = units.decimals, units.to_mm
+    r, z, q = float(c["r"]) / u, float(c["z"]) / u, float(c.get("q") or 0.0) / u
+    has_q = g in ("G83", "G73") and q > 0
+    seen = set()
+    for d in range(base, base + DRILL_EXTRA_DECIMALS + 1):
+        for drz in ((base, d) if d > base else (base,)):
+            for dq in ((0, 1) if has_q else (0,)):
+                qv = round(q, d) + dq * 10 ** -d if has_q else 0.0
+                key = (fmt(r, units, drz), fmt(z, units, drz), fmt(qv, units, d) if has_q else None)
+                if key not in seen:
+                    seen.add(key)
+                    yield key
+
+
+def drill_words(g: str, c: dict, m: Move, units: Units):
+    """Choose the posted R/Z/Q text so the controller's own expansion of the
+    words (in posted units, float for float) reproduces every planned peck,
+    return and the final depth within one output digit (half the
+    CYCLE_EQUIVALENCE tolerance, which is not changed). Returns
+    ((R, Z, Q), worst residual mm) or (None, best residual) when no
+    candidate holds. Codex G83 finding: a 5 mm peck posted as Q0.1969
+    drifted 5.3 um by Z-17."""
+    from ..replay.cycles import drill_residual, planned_drill_points, posted_drill_points
+    planned = planned_drill_points(m)
+    budget = 10 ** -units.decimals * units.to_mm
+    best = None
+    for rs, zs, qs in drill_word_candidates(g, c, units):
+        pts = posted_drill_points(g, float(rs), float(zs), float(qs) if qs else 0.0, units.to_mm)
+        worst, _ = drill_residual(pts, planned)
+        if worst is not None and worst <= budget + 1e-12:
+            return (rs, zs, qs), worst
+        if worst is not None and (best is None or worst < best):
+            best = worst
+    return None, best
+
+
 def _ascii(text: str) -> str:
     text = str(text).replace("\u00b0", " deg").replace("\u00d8", "D").replace("\u2300", "D")
     text = text.encode("ascii", "replace").decode("ascii")
@@ -168,6 +213,7 @@ class _Writer:
         self.ocode = 9000
         self.pending_ids: List[str] = []       # collapsed comp moves waiting for a line
         self.caps_used: set = set()
+        self.drill_residuals: Dict[str, float] = {}   # N1: move id -> worst posted residual mm
 
     # ---- formatting --------------------------------------------------
     def n(self, mm: float) -> str:
@@ -583,6 +629,7 @@ def post(plan: Plan, job: Job, profile, units: Optional[Units] = None) -> PostRe
                                       f"Move {mid} produced no output line.", move_ids=[mid]))
     text = "\n".join(w.lines) + "\n"
     return PostResult(text=text, units=u, line_map=w.line_map, move_lines=w.move_lines,
+                      cycle_residuals=dict(w.drill_residuals),
                       digest=hashlib.sha256(text.encode("ascii")).hexdigest(),
                       job_revision=plan.job_revision, findings=w.findings)
 
@@ -692,6 +739,25 @@ def _event(w: _Writer, m: Move, mid: str, first_tool: bool):
         w.finding("POST_EVENT_UNKNOWN", Severity.WARNING, f"Unknown event type {t!r} posted as a comment.", m)
 
 
+def _drill_precision(out: List[str], w: _Writer, g: str, c: dict, m: Move) -> List[str]:
+    words, res = drill_words(g, c, m, w.u)
+    if words is None:
+        w.finding("POST_DRILL_NOT_EQUIVALENT", Severity.REFUSE,
+                  f"{g} cannot reproduce the planned pecks within "
+                  f"{10 ** -w.u.decimals:g} {'in' if w.u is Units.INCH else 'mm'} at up to "
+                  f"{w.u.decimals + DRILL_EXTRA_DECIMALS} decimals"
+                  + (f" (closest {res:.4f} mm)" if res is not None else " (peck count differs)")
+                  + "; the native cycle is not posted as equivalent. Use explicit moves (native: false).",
+                  m, actions=["Use explicit moves"])
+        return out
+    rs, zs, qs = words
+    rep = {"R": rs, "Z": zs, "Q": qs}
+    out = [t[0] + rep[t[0]] if n > 0 and t[:1] in rep and rep[t[0]] is not None else t
+           for n, t in enumerate(out)]
+    w.drill_residuals[m.move_id] = res
+    return out
+
+
 def _cycle(w: _Writer, m: Move, mid: str):
     c = dict(m.cycle or {})
     g = str(c.get("g", "")).upper()
@@ -741,6 +807,8 @@ def _cycle(w: _Writer, m: Move, mid: str):
             out.append(f"{k}{fmt(float(v), Units.MM, 4)}")
     if g == "G76":
         out = _g76_tie_guard(out, w, c, m)
+    elif g in _DRILL_CYCLES and m.expand and "r" in c and "z" in c:
+        out = _drill_precision(out, w, g, c, m)
     plane = c.get("plane") or ("G17" if g in _DRILL_CYCLES else None)
     if plane and plane != "G18":
         w.emit(plane, [mid], "cycle plane (axial drilling)")

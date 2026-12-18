@@ -346,7 +346,10 @@ def _flat_moves(moves):
 
 
 def _plan_entries(opres, z_work: float, z_end: float):
-    """(worst entry outside the work, last full-depth Z) from planned moves."""
+    """(worst entry outside the work, last full-depth Z) from planned moves.
+    R9-Q3: per start, the furthest a full-depth stroke reaches; across
+    starts the earliest of those in the cutting direction (where full-depth
+    coverage of every start ends first)."""
     d = -1.0 if z_end < z_work else 1.0
     prev = None
     worst = None

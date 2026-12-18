@@ -145,7 +145,8 @@ def test_thread_display_modes(window):
     assert layer.labels and layer.labels[0].startswith("Target")
     assert not layer.hatch_mask(False).isEmpty()
     w.thread_mode_actions["stock"].trigger()
-    assert layer.mode == "stock" and layer.hatch_mask(False).isEmpty()
+    assert layer.mode == "stock"
+    assert not layer.hatch_mask(False).isEmpty()      # R9-Q5: no dominant hatch over the band
     assert layer.labels[0].startswith(STOCK_NOTE)
     assert not [it for it in layer.items if (it.data(0) or (None,))[0] == "feature"]
     v.set_thread_mode("overlay")

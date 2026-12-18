@@ -147,3 +147,23 @@ def test_stale_plan_is_not_used():
     job.revision += 1
     s = fi.summary(job, _thread(job), prof, plan)
     assert not s.approach.current and s.approach.worst_entry is None
+
+
+def test_last_full_depth_is_the_earliest_end_across_starts():
+    """R9-Q3: per start the furthest full-depth stroke; across starts the
+    earliest of those in the cutting direction. Partial strokes never count."""
+    from types import SimpleNamespace as NS
+
+    def mv(kind, z, start=0, full=True):
+        return NS(kind=NS(value=kind), end=(z, 10.0), expand=None,
+                  cycle={"thread": {"start": start, "full": full}} if kind == "thread" else None)
+
+    moves = [mv("rapid", 5.0), mv("thread", -20.0, 0), mv("rapid", 5.0),
+             mv("thread", -19.5, 1), mv("rapid", 5.0),
+             mv("thread", -22.0, 1, full=False), mv("rapid", 5.0)]
+    worst, last = fi._plan_entries(NS(moves=moves), 0.0, -20.0)
+    assert last == pytest.approx(-19.5) and worst == pytest.approx(5.0)
+    # left-hand (cutting toward +Z): the earliest end is the lowest Z reached
+    moves = [mv("rapid", -25.0), mv("thread", 0.0, 0), mv("rapid", -25.0), mv("thread", -0.4, 1)]
+    _, last = fi._plan_entries(NS(moves=moves), -20.0, 0.0)
+    assert last == pytest.approx(-0.4)

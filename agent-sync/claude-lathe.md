@@ -1281,6 +1281,65 @@ building; say if any is wrong:
 - Not in R7: groove profiles in the vertex editor; general tangency solving
   and line-to-arc blends (later geometry work per §3 B step 6).
 
+## Rev 5 follow-up · N1 G83 precision and R9 answers (2026-12-18)
+
+Branch `claude/project-thread-9r4sei` (PR into nzq8j0). Applied list in
+`docs/build/decisions-applied.md` "Rev 5 follow-up · N1".
+
+**G83/G73/G81 precision.** The post now runs LinuxCNC 2.9.10's own cycle
+loop (`replay.cycles.posted_drill_points`: posted units, float for float,
+`cur = r - q; while cur > z: ...; cur -= q`, rapid delta .010 in or ×25.4 in
+G21) on candidate R/Z/Q texts and emits the first one whose every peck,
+return and final depth is within one output digit of the plan (half the
+CYCLE_EQUIVALENCE tolerance, which is unchanged at two digits). Candidates,
+cheapest first: Q at output decimals +0..+5 with R/Z at output precision, then
+R/Z at the same decimals; at each, Q nearest then one last-digit unit deeper
+(breaks a float tie at the bottom peck the way the plan resolved it). No
+candidate → `POST_DRILL_NOT_EQUIVALENT` (refuse, explicit moves offered),
+never a silent post. `PostResult.cycle_residuals` = worst |dz| per cycle.
+`replay.cycles` and `qualify.compare` now expand in posted units too.
+
+- **Regression kept** (`tests/post/test_g83_precision.py`): 5 mm pecks to 30 mm
+  in inch now posts `G83 Z-1.1811 R0.0394 Q0.19685`; worst residual
+  0.00082 mm (it is R's rounding, 1.00076 mm, carried through). The old
+  Q0.1969 text still trips CYCLE_EQUIVALENCE (worst 0.0068 mm at the
+  Z-28.75 return; first over tolerance near Z-17 as you found).
+- A second defect of the same kind: 3 mm pecks R1→Z-35 (exact multiple) in
+  inch, Q0.1181, gave 3 extra controller moves (a bottom-peck tie). Now
+  Q0.11812, count equal, worst 0.00197 mm.
+- Sweep of 8 320 synthetic cycles (G83/G73, pecks 0.1–12.7 mm, depths 3–300 mm,
+  R 0.5–3 mm, up to 1 500 pecks, both units): no failures. Worst residual
+  inch 0.00253 mm (`R0.0787 Z-0.1969 Q0.03938`, a tie-broken Q), mm
+  0.00099 mm. Q decimals emitted: inch 1–8 (mostly 5–6), mm 0–7 (7 only for
+  long or tie cases such as `Q0.20001` for 0.2 mm pecks over an exact 20 mm).
+- **Independent check against source-built LinuxCNC 2.9.10 rs274** (simulator,
+  not qualification evidence): 20 posted programs (G83/G73/G81, 0.5–6 mm
+  pecks, up to 300 pecks, both units) match the plan move for move with
+  `native.compare_plan`. Substituting the old 4-decimal Q gave 1–572
+  mismatches in every inch case except the 6 mm peck (0 — why the Help
+  example passed).
+- G76: unchanged; its I/J/K/P already post at 6 decimals with the TC-6 tie
+  guard and the existing equivalence tests pass.
+- Pre-existing, not N1: with CONVLATHE_RS274 set, `test_native_replay.py`
+  fails for bead-contour and bead-recess (explicit and native-cycle variants,
+  ~0.005–0.010 mm near Z-36.2, line 423) on the integration branch before
+  this change. It is skipped without rs274, so it has been hidden. Flagged
+  for N2/N6 (compensated contour), not touched here.
+
+**R9 answers applied.**
+- R9-Q1, Q2: already as approved (provenance per size/side/class; selection
+  sets definition and class only). No change.
+- R9-Q3: last full-depth Z = per start the furthest full-depth stroke, across
+  starts the earliest of those in the cutting direction (test for RH and LH,
+  partial strokes ignored). The form now reads "Z… planned · End Z …
+  requested" when they differ, "planned = End Z" when equal, "(End Z)" before
+  planning.
+- R9-Q4: unchanged, already rounded up to .020 in / 0.5 mm and independent of
+  the R3 feed approach (it only reads the thread's own sync approach).
+- R9-Q5: Stock and Overlay no longer leave the approximate-target hatch over
+  the thread band (mask applies in every mode); the planar-model label is
+  muted in every mode; Overlay's target outline is a thin (1 px) accent line.
+
 ## Rev 5 follow-up · N5 CLI/desktop creation and undo (2026-12-18)
 
 Branch `claude/project-thread-2cxo9q` (PR into nzq8j0). Readings taken while
