@@ -378,7 +378,7 @@ def build(form, lay: QVBoxLayout, t) -> None:
         lay.addWidget(grp)
 
     # ---- preview ------------------------------------------------------------
-    preview.set_tool(t, _profile_x_down(doc.job))
+    preview.set_tool(t, _profile_x_down(doc.job), units)
     preview.set_focus_key(getattr(form, "_tool_focus", "") or "")
     if getattr(form, "pin", None) is not None:
         form.pin.set_widget(preview)       # rev 5 Q1: sketch pinned above the scrolling fields

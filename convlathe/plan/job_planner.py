@@ -17,6 +17,7 @@ from ..model.document import Job, Operation, ProjectTool
 from ..planners import get_planner, PlanContext
 from ..profiles import MachineProfile, get_profile
 from ..validation.findings import Finding, Severity
+from . import entry as _entry
 from .moves import Move, MoveKind, OpResult, Plan, Purpose
 
 Pt = Tuple[float, float]
@@ -183,6 +184,22 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None,
         if first is not None and motion:
             local += _transfer(pos, first, pos_internal, op_internal, section, profile, Purpose.TRANSFER)
         local += res.moves
+        incoming = section.copy() if section is not None else None
+        applied = False
+        if op.type in _entry.COVERED:
+            # R3: one shared rapid-to-feed placement for generated entries; it
+            # sweeps the material in order, so it also performs the update below
+            plan.findings += _entry.settings_findings(op, profile)
+            if section is not None and eff_tool is not None and motion:
+                try:
+                    local, ents = _entry.enforce(local, section, eff_tool, op_start_pos,
+                                                 _entry.resolve(op, profile), op.id, in_place=True)
+                    res.stats["entries"] = [e.as_dict() for e in ents]
+                    applied = True
+                except Exception as exc:  # pragma: no cover - surfaced, never silent
+                    section = incoming.copy()
+                    plan.findings.append(Finding("ENTRY_PLACEMENT", Severity.WARNING,
+                                                 f"entry placement failed: {exc!r}", op_id=op.id))
         last = res.end or next((m.end for m in reversed(res.moves) if m.is_motion() and m.end), None)
         if last is not None:
             pos, pos_internal = last, op_internal
@@ -190,8 +207,8 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None,
             if m.op_id is None:
                 m.op_id = op.id
         if section is not None:
-            plan.incoming[op.id] = section.copy()
-        if section is not None and motion:
+            plan.incoming[op.id] = incoming
+        if section is not None and motion and not applied:
             try:
                 section.apply(swept_moves(local), current_tool, start=op_start_pos)
             except Exception as exc:  # pragma: no cover

@@ -1166,3 +1166,38 @@ taken while building; say if any is wrong:
 - Not in R2: entry cushion (R3; feed approach stays `lead_in`), inspector
   (R6), extent editing (R7). The finish lead-out still runs 1 mm past the
   profile end along its tangent (existing behaviour; R3 owns leads).
+
+## Rev 5 · R3 shared entry approach (2026-12-18)
+
+Applied per docs/build/decisions-applied.md "Rev 5 · R3". Readings taken while
+building, for Codex to confirm or correct:
+
+- **R3-Q1 transition placement.** The feed approach is placed at the requested
+  distance before predicted contact in both directions: a short entry extends
+  G1 back along the rapid route, a long straight entry lets the rapid continue
+  through known air. Positioning clearance stays the planners' rapid
+  positioning distance and never shortens the approach. Alternative reading:
+  never tighten (feed from the positioning point whenever that is longer).
+- **R3-Q2 conservative bound.** Available air = measured − (½ section column +
+  chord tolerance); placement adds a .003 mm rounding pad and checks four
+  ±.003 mm shifted paths. A grazing surface moved posted contact by about
+  .003 mm for a .0012 mm Z rounding, which is why the shifted check exists.
+- **R3-Q3 peck returns.** A groove chip-break rapid straight back along the cut
+  just made, followed by feed continuing that cut, is not a new entry (its own
+  rule, like drill pecks). It stops .2 mm short of the previous bottom today.
+- **R3-Q4 Control compensation.** Placement does not move controller-
+  compensated entries; the posted check reports `ENTRY_COMP_UNVERIFIED` when
+  the replay cannot reconstruct the nose, offering Computer compensation.
+- **R3-Q5 a short entry with no room behind it** keeps the plan as generated
+  and refuses with requested, available and the rapid route length behind it
+  (`extendable`); it does not choose a different entry by itself.
+
+## Rev 5 · R1 trust in dimensions and output
+
+Built on `claude/project-thread-6fcr7h` (see docs/build/decisions-applied.md "Rev 5.2 · R1"). Readings taken where the review left room, for Codex to confirm:
+
+* **R1-Q1 · Draft files.** Blocked output is never written as `<name>.ngc`. The GUI writes nothing; the CLI's `--draft` writes `<name>.draft.ngc` with a DRAFT banner. Is a draft file from the GUI wanted too, or is the NGC tab's labelled text enough?
+* **R1-Q2 · Generated names carry units.** Quick journal names are written once, in the units typed, with the unit word ("Ø1.25 in"). They are not renamed when the view changes; user-edited names are never touched.
+* **R1-Q3 · Pending entries on Generate.** Generate commits debounced fields, then offers *Correct it* (focus, no generation) or *Revert and generate*. No "generate with last valid values" option.
+* **R1-Q4 · Cycle result timing.** The "Auto → G33 · reason" line is shown only for the current revision; after any edit it reads "Generate to see which cycle is used".
+* Not done in R1: moving undo merge keys / clean state into `model/service.py` (engineering row 3). Left for whichever stream next touches undo.

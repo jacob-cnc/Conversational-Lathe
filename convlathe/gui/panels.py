@@ -458,9 +458,15 @@ class NgcPanel(QWidget):
         self.line_map: Dict[int, List[str]] = {}
         self.move_lines: Dict[str, List[int]] = {}
         self._quiet = False
+        self.draft = False
 
-    def set_result(self, post, stale: bool = False, note: str = "") -> None:
+    def set_result(self, post, stale: bool = False, note: str = "", draft: bool = False,
+                   decision=None) -> None:
+        """``draft``: the output decision blocked this text (R1). It is still
+        shown for diagnosis, under an unmistakable label, and is never what
+        Save & Generate or Export writes."""
         self._quiet = True
+        self.draft = bool(post is not None and draft)
         if post is None:
             self.text.setPlainText("")
             self.line_map, self.move_lines = {}, {}
@@ -469,17 +475,30 @@ class NgcPanel(QWidget):
             self.text.setPlainText(post.text)
             self.line_map = dict(post.line_map or {})
             self.move_lines = dict(post.move_lines or {})
-            self.info.setText(f"{post.units.value} · {len(post.text.splitlines())} lines · "
-                              f"rev {post.job_revision} · sha256 {post.digest[:12]}"
-                              + ("   ⚠ STALE: job changed since generation" if stale else ""))
-        self._quiet = False
-
-    def mark_stale(self, stale: bool) -> None:
-        t = self.info.text().split("   ⚠")[0]
-        self.info.setText(t + ("   ⚠ STALE: job changed since generation" if stale else ""))
-        self.info.setProperty("role", "error" if stale else "")
+            head = "DRAFT · output blocked, not written · " if self.draft else ""
+            state = f" · {decision.state.value}" if decision is not None and not self.draft else ""
+            self.info.setText(f"{head}{post.units.value} · {len(post.text.splitlines())} lines · "
+                              f"rev {post.job_revision} · sha256 {post.digest[:12]}{state}"
+                              + ("   ⚠ Previous revision. Generate (F5) to update." if stale else ""))
+        self.info.setProperty("role", "error" if self.draft or stale else "")
         from .theme import repolish
         repolish(self.info)
+        self._quiet = False
+
+    def mark_stale(self, stale: bool, job_revision: Optional[int] = None) -> None:
+        """R1: after a committed edit the shown program is the previous
+        revision; cross-highlighting is suspended until they match."""
+        t = self.info.text().split("   ⚠")[0]
+        msg = ""
+        if stale:
+            msg = "   ⚠ Previous revision" + (f": the job is now at rev {job_revision}"
+                                             if job_revision is not None else "") + ". Generate (F5) to update."
+        self.info.setText(t + msg)
+        self.info.setProperty("role", "error" if stale or getattr(self, "draft", False) else "")
+        from .theme import repolish
+        repolish(self.info)
+        if stale:
+            self.text.show_lines([])
 
     def show_move(self, move_id: Optional[str], cycle: Optional[str] = None) -> None:
         """Highlight the lines of a move. For a native cycle parent only the cycle
@@ -535,24 +554,101 @@ class QuickEntry(QGroupBox):
         self.msg.setWordWrap(True)
         lay.addRow(self.btn)
         lay.addRow(self.msg)
+        self.field_units, self.exact = {}, {}     # R1: unit each draft text was typed in
+        for w, _k in self._kinds():
+            w.textEdited.connect(lambda _t, w=w: self._typed(w))
         self.set_units(Units.MM)
 
+    def _typed(self, w) -> None:
+        """Typing continues the draft in the unit it was started in (shown
+        beside the field); clearing the field returns it to the view units."""
+        self.exact.pop(w, None)
+        if not w.text().strip() and self.field_units.get(w, self.units) is not self.units:
+            self.field_units[w] = self.units
+            self._relabel()
+
+    def _kinds(self):
+        return ((self.d, Kind.DIAMETER), (self.zf, Kind.AXIAL), (self.zb, Kind.AXIAL),
+                (self.stock, Kind.DIAMETER))
+
     def set_units(self, units: Units) -> None:
+        """R1 (UX review 5.2 §1 item 2): a view-unit switch never changes the
+        meaning of typed text. A complete number is converted from the unit
+        it was typed in (exactly, through the stored mm value); incomplete
+        text keeps its original unit, shown beside the field, until resolved."""
+        from ..units import convert_text
+        old = getattr(self, "units", units)
+        if not hasattr(self, "field_units"):
+            self.field_units, self.exact = {}, {}
+        for w, kind in self._kinds():
+            src = self.field_units.get(w, old)
+            text = w.text()
+            if not text.strip() or src is units:
+                self.field_units[w] = units
+                continue
+            exact = self.exact.get(w)
+            if exact is not None and exact[1] == text:
+                from ..units import display_number
+                new, mm = display_number(exact[0], kind, units), exact[0]
+            else:
+                new, mm = convert_text(text, kind, src, units)
+            if mm is None:
+                self.field_units[w] = src                    # incomplete: keep its unit
+                continue
+            w.blockSignals(True)
+            w.setText(new)
+            w.blockSignals(False)
+            self.exact[w] = (mm, new)
+            self.field_units[w] = units
         self.units = units
-        u = units.value
-        for lab, text in zip(self.labels, (f"Ø ({u})", f"Z front ({u})", f"Z back ({u})", f"Stock Ø ({u})")):
-            lab.setText(text)
+        self._relabel()
+
+    def _relabel(self) -> None:
+        names = ("Ø", "Z front", "Z back", "Stock Ø")
+        pending = []
+        for lab, name, (w, _k) in zip(self.labels, names, self._kinds()):
+            fu = self.field_units.get(w, self.units)
+            lab.setText(f"{name} ({fu.value})" + (" ⚠" if fu is not self.units else ""))
+            if fu is not self.units:
+                pending.append(f"{name} is still in {fu.value}")
+        if pending:
+            self.report("Unfinished entry kept in its original unit: " + "; ".join(pending)
+                        + ". Finish or clear it.", ok=False)
+        elif self.msg.text().startswith("Unfinished entry"):
+            self.report("")
+
+    def has_draft(self) -> bool:
+        return any(w.text().strip() for w, _k in self._kinds())
+
+    def clear_draft(self) -> None:
+        """Job replaced: the draft belonged to the old job."""
+        for w, _k in self._kinds():
+            w.clear()
+        self.field_units, self.exact = {}, {}
+        self._relabel()
+        self.report("")
+
+    def _value(self, w, kind):
+        fu = self.field_units.get(w, self.units)
+        exact = self.exact.get(w)
+        if exact is not None and exact[1] == w.text():
+            return exact[0]
+        return to_internal(float(w.text()), kind, fu)
 
     def _go(self) -> None:
         try:
-            d = to_internal(float(self.d.text()), Kind.DIAMETER, self.units)
-            zf = to_internal(float(self.zf.text()), Kind.AXIAL, self.units)
-            zb = to_internal(float(self.zb.text()), Kind.AXIAL, self.units)
+            d = self._value(self.d, Kind.DIAMETER)
+            zf = self._value(self.zf, Kind.AXIAL)
+            zb = self._value(self.zb, Kind.AXIAL)
         except ValueError:
             self.report("Enter Ø, Z front and Z back.", ok=False)
             return
         st = self.stock.text().strip()
-        stock = to_internal(float(st), Kind.DIAMETER, self.units) if st else None
+        try:
+            stock = self._value(self.stock, Kind.DIAMETER) if st else None
+        except ValueError:
+            self.report("Stock Ø is not a number.", ok=False)
+            return
         self.msg.setText("")
         self.turn.emit(d, zf, zb, stock, self.side.currentText())
 

@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 
 from ..plan.moves import Move, MoveKind, OpResult, Purpose
-from ._common import Frame, MoveBuilder, clearances, finish_result, info, p, pf, refuse, spindle_for, tool_for, warn
+from ._common import Frame, MoveBuilder, clearances, finish_result, info, p, pf, refuse, spindle_for, tool_for, warn, REQUEST_LABEL, cycle_request
 from .base import Planner, register
 
 
@@ -116,7 +116,8 @@ class Drill(Planner):
         # mirrors LinuxCNC 2.9.10 interp_cycles.cc (pecks counted from R,
         # 0.010 in rapid delta) and anything the cycle cannot express falls
         # back to explicit moves.
-        native = p(op, "native")
+        native = cycle_request(p(op, "native"))
+        request = native
         can = hasattr(ctx.profile, "can") and ctx.profile.can(cap)
         cb_given = (op.params or {}).get("chip_break") is not None
         differs = []
@@ -167,6 +168,16 @@ class Drill(Planner):
         res.findings.append(info(op, "DRILL_DEPTHS", f"Point depth {point_depth:.3f} mm, full-diameter "
                                  f"depth {max(0.0, point_depth - tip_len):.3f} mm "
                                  f"(Ø{dia:.3f}, {pa:.0f}° point)."))
+        kind = {"G81": "drill", "G83": "full retract", "G73": "chip break"}[g]
+        if native:
+            code, why = g, kind
+        else:
+            code = "explicit moves"
+            why = ("explicit requested" if request is False else
+                   "cannot express " + "; ".join(differs) if differs else
+                   f"{g} not available" if not can else f"{g} not qualified")
+            why = f"{g} pattern ({kind}) · {why}"
+        res.stats["cycle_result"] = {"request": REQUEST_LABEL[request], "code": code, "reason": why}
         res.stats.update({"tip_length": round(tip_len, 4), "z_bottom": z_bot, "native": bool(native),
                           "cycle": g, "pecks": sum(1 for m in exp.moves if m.purpose is Purpose.CUT)})
         return finish_result(res, mb)

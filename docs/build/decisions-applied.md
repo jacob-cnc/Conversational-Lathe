@@ -158,3 +158,43 @@ holder (§F 1 asks for the same visual priority there; the tool editor is R8's).
 | Detach pass ("Edit this pass") | not started | later milestone per brief |
 
 Not verified on the machine or in a desktop session; offscreen tests only.
+
+## Rev 5 · R3 · Shared entry approach and entry checks (ux-review-5 "Face stock and feed approach", "Entry checks and acceptance cases")
+
+Programmed geometry only. No machine or application acceptance run is implied.
+
+| Item | Status | What changed |
+|---|---|---|
+| Machine defaults | done | `profiles.py` `defaults["approach"]`: X positioning .050″ radial (shown with the .100″ Ø equivalent), Z positioning .050″, feed approach .025″. Minimum .010″ = .254 mm (`plan/entry.py` `FEED_APPROACH_MIN_MM`); .253 mm is rejected. An older profile without approach settings takes these on import; explicit values are kept and validated (`ValueError`, never clamped). Drill, thread, Quick Moves, transfers and park keep the legacy `clear_*_mm` so no shared fallback changes them. |
+| Per-operation overrides | done | `op.params["approach"]` holds only overridden keys, in mm; the radial value is a radius, never halved. Legacy `clear_radial` / `clear_axial` still count as overrides. Validated at entry (GUI rejects and does not store), at generation (`APPROACH_INVALID` refuse) and on import. Profile stages inherit the parent's overrides. |
+| Advanced options → Approach | done | Collapsed group on Face, Rough, Contour, Finish, Groove, Part and Profile forms; summary shows active overrides; placeholders show the inherited machine value; physical direction in each label; **Reset to machine defaults**. |
+| Contact prediction | done | `plan/entry.py` `first_contact`: nose, insert body and end edge swept along the incoming path (arcs sampled) against the incoming section, each column's state taken to fill the column width. Holder contact stays a collision check of its own. |
+| Transition placement | done | `entry.enforce`, called by the job planner for each covered operation with its own incoming stock, tool and start pose (transfer included). Short entry: the end of the rapid route that brought the tool is converted to G1, path unchanged, re-measured until the requested cushion holds. Long entry on a straight feed: the rapid continues through known air to the requested distance. Never shortens the cushion; a route that is not known air is left as planned and reported. Chip-break peck returns keep their own rule. Target geometry, allowances and cut order are untouched (test). |
+| Count the cushion once | done | Transition = contact − (requested + sampling bound + rounding pad). Nose compensation adds no air; positioning clearance is not added to feed leads. |
+| Checks on the assembled plan | done | `check_plan` measures every covered rapid-to-feed entry: `ENTRY_SHORT` (refuse, requested and available shown, explicit override offered), `ENTRY_BELOW_MINIMUM` (refuse, no override helps), `APPROACH_UNVERIFIED` (warning, unknown space, distinct from `RAPID_INTO_MATERIAL`). Available = measured − (½ column + chord tolerance). |
+| Checks on posted moves | done | `entry.check_posted` replays the posted text (Q, units, G7, controller-comp leads) and re-measures: `POSTED_ENTRY_SHORT`, `POSTED_ENTRY_BELOW_MINIMUM`, `POSTED_APPROACH_UNVERIFIED`; a compensated entry that cannot be reconstructed gives `ENTRY_COMP_UNVERIFIED` with Computer compensation offered. Wired into Save & Generate (`gui/api.py`) and `convlathe post`. Placement checks four rounding shifts so grazing surfaces still hold after rounding. |
+| Acceptance cases | done | `tests/planners/test_entry_approach.py`: .016″ nose (.041″ / .026″ centre), .018″ short entry never reduced + explicit override, .009″ refused even at the minimum override, .254 accepted / .253 rejected, exact minimum after posting in in and mm, insert contacting before the nose, unknown front, OD + ID + face + finish + part planned and posted, cushion change keeps cuts, threads/drills unchanged. `tests/gui/test_approach_group.py`. |
+| Groove and part entries | done | Covered by the same enforcement and checks (groove peck returns excluded). |
+| Control compensation entries | partial | Not moved by placement; measured on the planned nose path and re-measured on the posted program when the replay reconstructs the nose; otherwise `ENTRY_COMP_UNVERIFIED`. |
+| Reorder / settings invalidation | partial | Entries are recomputed on every plan, so preview, findings and export follow upstream changes; no separate cache key was added. |
+
+## Rev 5.2 · R1 Trust in dimensions and output (branch claude/project-thread-6fcr7h)
+
+| Item | Status | Where |
+|---|---|---|
+| §1.1 One output decision (preview available / checks pending / output blocked / ready to export / file written), bound to job revision, profile digest, program units | done | `convlathe/output.py`; `gui/api.py` `result.decision`; Save & Generate, Export, CLI `post` |
+| Post refusal never replaces a normal `.ngc`; draft text labelled; CLI `--draft` writes `<name>.draft.ngc` | done | `output.write_ngc`, `NgcPanel` DRAFT label, Review |
+| Failed replacement names the file still on disk | done | `output.WriteFailed` |
+| §1.2 Program IN · View MM badge, one-click return | done | toolbar `unitsBadge` |
+| Quick Entry drafts converted from their original unit; incomplete drafts keep it; cleared on job replacement; warning before discard | done | `gui/panels.QuickEntry`, `_confirm_discard` |
+| Setup selector labelled as program units | done | `gui/forms._job` |
+| One formatter for tree, tool sketch, readouts, generated names (user names untouched) | done | `units.display` |
+| §1.3 X roughing: Max/Min Z step (axial, no halving) along X, ΔØ along Z, normal step for Contour; direction-aware display table; saved jobs keep motion | done | `units.step_meaning`, `diametral_keys(..., params)`, `schema.op_schema`, setup sheet, form note with edge limit; ID "Rough bore by facing passes" preset |
+| §1.5 Pending edits visible outside the form; Generate commits, then Correct or Revert | done | `ContextForm.pending_items`, step strip hint |
+| Review/NGC marked previous revision after a committed edit; cross-highlight suspended until revisions match | done | `NgcPanel.mark_stale`, `ReviewPanel.mark_previous`, `_seek`, `_ngc_line` |
+| "3 operations · 1 needs a tool"; inherited Quick Moves tool named | done | `workspace.stage_summary`, tree |
+| §E Tri-state Auto / Explicit passes / Request native with result ("Auto → G33 · G76 not qualified") | done | `planners._common.cycle_request`, `stats["cycle_result"]`, form `cycleResult` |
+| Engineering: move undo merge keys / clean state into `model/service.py` | open | not started in R1; forms still coalesce through `svc._undo` |
+
+Fixed on the way: a stored `"native": "auto"` on a drill was truthy and requested native G83; now Auto. SectionView's viewport timer now calls a bound method (the stored `signal.emit` aborted the offscreen GUI suite once PyQt5 was installed).
+Implementation and machine behaviour remain unverified; no machine runs.

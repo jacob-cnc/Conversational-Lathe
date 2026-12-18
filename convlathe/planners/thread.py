@@ -123,7 +123,8 @@ class ThreadPlanner(Planner):
         sched = depth_schedule(t["depth"], p.get("passes"), p.get("first_doc"))
         sched += [t["depth"]] * int(p.get("spring_passes", 1))
         angle = math.radians(float(p.get("infeed_angle", t["entry"])))
-        native = p.get("native", "auto")
+        from ._common import REQUEST_LABEL, cycle_request
+        native = cycle_request(p.get("native", "auto"))
         # TC-4: evidence counts only for this exact operation combination
         combo = {"units": getattr(ctx.job.units, "value", str(ctx.job.units)),
                  "side": "id" if internal else "od", "infeed": round(math.degrees(angle), 4),
@@ -141,6 +142,18 @@ class ThreadPlanner(Planner):
             use_g76 = taper == 0 and qual("g76")
             if use_g76 and t["starts"] > 1 and not qual("g33"):
                 use_g76 = False        # L4: G33 multi-start is proven before G76 equivalence
+        if native is True:
+            why = "requested" if use_g76 else ("taper: E/L cannot express it" if taper else "G76 not available")
+        elif native is False:
+            why = "explicit passes"
+        elif use_g76:
+            why = "G76 qualified"
+        else:
+            why = ("tapered thread" if taper else
+                   "multi-start waits for qualified G33" if t["starts"] > 1 and qual("g76") else
+                   "G76 not qualified")
+        res.stats["cycle_result"] = {"request": REQUEST_LABEL[native], "code": "G76" if use_g76 else "G33",
+                                     "reason": why}
         if native is True and taper:
             res.findings.append(Finding("THREAD_NATIVE_TAPER", Severity.INFO,
                                         "G76 E/L do not define a body taper; using explicit G33 passes",

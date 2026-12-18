@@ -90,7 +90,13 @@
   "form.combo_units.view_unnamed": 68,
   "form.combo_work_offset.view_unnamed": 69,
   "form.pin": 70,
-  "form.pin.expand": 71
+  "form.pin.expand": 71,
+  "form.box_approach": 72,
+  "form.box_approach.b_approach_reset": 73,
+  "form.box_approach.b_approach_toggle": 74,
+  "form.box_approach.field_feed_approach_mm": 75,
+  "form.box_approach.field_x_position_mm": 76,
+  "form.box_approach.field_z_position_mm": 77
  },
  "P": {
   "playback": 1,
@@ -123,7 +129,8 @@
  },
  "R": {
   "review": 1,
-  "review.label": 2
+  "review.label": 2,
+  "review.banner": 3
  },
  "S": {
   "steps": 1,
@@ -169,6 +176,7 @@
   "main.drawer.toggle": 23,
   "main.inspector": 24,
   "main.quick_box": 25,
-  "main.quick_box.head": 26
+  "main.quick_box.head": 26,
+  "main.units_badge": 27
  }
 }

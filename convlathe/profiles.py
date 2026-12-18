@@ -112,7 +112,11 @@ INDUSTRY_ZX = MachineProfile(
     },
     defaults={
         "comp_rough": "computer", "comp_finish": "auto",
-        "clear_radial_mm": 1.0, "clear_axial_mm": 1.0,
+        "clear_radial_mm": 1.0, "clear_axial_mm": 1.0,   # drill, thread, Quick Moves, transfers
+        # R3 (UX review 5.2): generated entries of Face, roughing, finishing,
+        # grooving and parting. Radial value is a radius. plan/entry.py.
+        "approach": {"x_position_mm": 0.050 * IN, "z_position_mm": 0.050 * IN,
+                     "feed_approach_mm": 0.025 * IN},
         "chuck_clear_mm": 0.125 * IN,     # W1-Q4: boundary allowance from an operator-set chuck face
         "park": {"z": 2.0 * IN, "d": 4.0 * IN},
         "start": {"z": 2.0 * IN, "d": 4.0 * IN},
@@ -155,6 +159,17 @@ def profile_from_dict(d: dict) -> MachineProfile:
     d["x_limits_r_mm"] = tuple(d.get("x_limits_r_mm", (0, 150)))
     d["z_limits_mm"] = tuple(d.get("z_limits_mm", (-300, 300)))
     d["factory"] = False          # an imported file never becomes the factory profile
+    # R3: an older profile without approach settings takes the new defaults;
+    # explicit values are kept and validated (never clamped)
+    from .plan.entry import DEFAULT_APPROACH, validate as _validate_approach
+    dflt = dict(d.get("defaults") or {})
+    ap = dict(DEFAULT_APPROACH)
+    ap.update({k: v for k, v in (dflt.get("approach") or {}).items() if v is not None})
+    probs = _validate_approach(ap)
+    if probs:
+        raise ValueError("machine profile approach settings: " + "; ".join(probs))
+    dflt["approach"] = ap
+    d["defaults"] = dflt
     for cap in d.get("capabilities", {}).values():
         if isinstance(cap, dict):
             cap["verified"] = False   # copied files confer no earned verification

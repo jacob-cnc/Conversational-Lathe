@@ -51,6 +51,23 @@ def p(op, key, default=None):
     return default if v is None else v
 
 
+def cycle_request(value):
+    """R1 tri-state cycle selector: None = Auto, True = Request native,
+    False = Explicit passes. Older jobs store "auto" (or nothing) for Auto."""
+    if value is True or value is False:
+        return value
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v in ("native", "true", "yes", "1"):
+            return True
+        if v in ("explicit", "false", "no", "0"):
+            return False
+    return None
+
+
+REQUEST_LABEL = {None: "Auto", True: "Native", False: "Explicit"}
+
+
 def pf(op, key, default: float) -> float:
     try:
         return float(p(op, key, default))
@@ -79,6 +96,16 @@ def defaults(ctx) -> dict:
 
 
 def clearances(op, ctx) -> Tuple[float, float]:
+    """(radial, axial) positioning clearance in mm, radial as a radius.
+
+    Operations covered by the shared entry approach (plan/entry.py COVERED)
+    use the machine's Approach settings and their own overrides; the rest
+    (drill, thread, form, Quick Moves) keep the legacy clear_* defaults so a
+    shared fallback never changes them indirectly."""
+    from ..plan.entry import COVERED, resolve
+    if getattr(op, "type", None) in COVERED:
+        s = resolve(op, getattr(ctx, "profile", None))
+        return s.x_position_mm, s.z_position_mm
     d = defaults(ctx)
     return (pf(op, "clear_radial", d.get("clear_radial_mm", 1.0)),
             pf(op, "clear_axial", d.get("clear_axial_mm", 1.0)))
