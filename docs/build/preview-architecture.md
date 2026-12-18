@@ -123,3 +123,36 @@ The editor routes thread tools through the turning builder. A threading move's [
 - In `un/1-4-20-unc-3a`, change only `extra.tip_radius` from 0.05 to 0.17 mm. Today the cutter radius changes but the editor geometry stays identical. The editor and playback must both update. The contact midpoint stays fixed while the nose center moves 0.12 mm radially. Invalidate cached geometry even when T and generic nose radius stay unchanged.
 - Compare the tip under a 60° OD and ID fixture at the same axial station. For R = 0.2 mm the two tangencies must be at Z ±0.17320508 mm and radial offset +0.1 mm OD or −0.1 mm ID. Show any generic Q marker separately in diagnostics only. Never imply the modeled flank beyond a round nose proves material removal where the cutter model lacks it.
 - Leave the previous [drill reference finding](../../agent-sync/codex-lathe.md) independent of this rendering change. Compare generated text before and after the thread drawing change to confirm that only visualization changed.
+
+## Preview C · Playback performance evidence and interaction checks
+
+Measured on 4a4f9e4 using Windows x64, Python 3.11, PyQt5 offscreen with Segoe UI and Consolas explicitly registered, app dark theme, high-DPI flags and a requested 1400 × 900 window. Timings cover synchronous calls on this desktop. They exclude monitor presentation, native LinuxCNC and any claim about the lathe PC. No runtime change was committed.
+
+### Two different stalls
+
+**Operation boundaries.** Open [sleeve-solid](../../examples/sleeve-solid.json), process initial events and visit the first motion of each of its seven operations via MainWindow._slider. Repeat in program order. A profiler run attributed about 93% of warm boundary time to tracing zone loops. The current [_zones_cache](../../convlathe/gui/main_window.py) holds column data, but [set_zones](../../convlathe/gui/section_view.py) clears the scene and PartZones.loops reconstructs the polygons on each return. An isolated in-memory test supplied the identical precomputed loops to the existing painter. With full viewport rendering into an 878 × 531 ARGB image, all 35 image hashes matched their corresponding unmodified frames across five traversals.
+
+| Measurement | Samples | Median ms | Maximum ms |
+|---|---:|---:|---:|
+| First boundary visits, update only | 7 | 185.96 | 270.68 |
+| Repeat visits, update only | 7 | 121.23 | 182.55 |
+| Repeat visits including full viewport render | 7 | 126.21 | 155.81 |
+| Precomputed loops including full viewport render | 35 | 7.08 | 9.98 |
+
+Precomputation moves work away from the transition. It does not eliminate the first computation. Prepare the current and next stages before the cursor needs them. Cache immutable physical loops with the existing stage key plus radial cap and refinement window/resolution. Keep base and refined outputs distinct. Limit retained data by size, discard stale worker results, and create Qt scene objects on the GUI thread. Change only stock layers on stage transitions. Keep path items, tool and cursor alive. If a stage is late, keep the previous stock explicitly labelled until the correct one arrives. Never advance the stock label ahead of its image.
+
+**Large paths.** Separately, use N connected feed segments from Z0 to Z−20 with r = 6 + sin(6.28 i/N) mm for vertex i. Fit the entire curve. Measure 40 seeks near the end and full QGraphicsView renders at 727 × 531 with no material layers. Here the bottleneck is repainting thousands of individual paths, even without a stage change.
+
+| Segments | Initial scene build ms | Median marker update ms | Full render median / p95 ms |
+|---|---:|---:|---:|
+| 100 | 2.3 | 0.05 | 0.88 / 1.01 |
+| 1,000 | 16.9 | 0.15 | 2.17 / 2.35 |
+| 10,000 | 177.0 | 1.31 | 17.95 / 18.92 |
+
+One complete redraw at 10,000 spans already exceeds the 16.7 ms target for 60 fps here. A full image render is a stress test, not a measured live frame rate. Keep static path geometry separate from the active stroke. Batch adjacent spans with matching style into bounded chunks if necessary, retaining a spatial lookup back to individual move IDs for picking. Repaint the old and new tool bounds plus changed progress. Measure normal dirty-region playback and forced redraws separately. Compare frame times with the holder, refined stock and new thread contours enabled.
+
+### Interaction regressions to cover with the same fixture
+
+- In overview the slider already holds zero. Dispatching the first move ID through _ngc_line leaves playback_index unset because setValue(0) emits no change. The first _play_step advances directly to slider position 1. Explicit cursor seeks must work even when a widget value stays unchanged. Play must traverse the first approach.
+- Calling _setup_playback with the play toggle active leaves the timer running. When the plan is replaced, stop the clock and reject queued ticks from the old revision. A findings-only update to the same plan should preserve playback.
+- At 100 logical DPI the offscreen window requested at 1400 px expanded to 1506 px on the sleeve example. The single-line Findings hint and playback row contribute to minimum width. Check a real 1366 px desktop before adding labels. Allow hint wrapping or elision, preserve tool, diameter, Z and playback controls, and keep the full move ID available on demand. Recheck with actual installed fonts. Headless Qt without registered fonts exaggerated the minimum width and is unsuitable for layout acceptance.
