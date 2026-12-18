@@ -52,18 +52,20 @@ LAYERS = {
     "stock": ("Stock to remove", True),
     "allowance": ("Finish allowance", True),
     "residual": ("Left after stage", True),
+    "approx": ("Approximate target (thread/groove/hole)", True),
     "overcut": ("Overcut", True),
     "unknown": ("Undeclared space (hatch)", False),
     "mirror": ("Mirrored half (full silhouette)", True),
     "features": ("Feature outlines", True),
     "paths": ("Toolpaths", True),
 }
-ZONE_ORDER = ("unknown", "stock", "residual", "allowance", "target", "overcut")
+ZONE_ORDER = ("unknown", "stock", "residual", "allowance", "target", "approx", "overcut")
 ZONE_STYLE = {   # zone -> (theme colour attr, alpha, pattern)
     "stock": ("stock_fill", 150, Qt.SolidPattern),
     "allowance": ("allowance_fill", 170, Qt.SolidPattern),
     "residual": ("residual_fill", 150, Qt.SolidPattern),
     "target": ("part_fill", 230, Qt.SolidPattern),
+    "approx": ("part_edge", 140, Qt.FDiagPattern),
     "overcut": ("overcut_fill", 220, Qt.SolidPattern),
     "unknown": ("unknown_hatch", 120, Qt.BDiagPattern),
 }
@@ -360,10 +362,36 @@ class SectionView(QGraphicsView):
                     if zone == "target" and not flip:
                         edge = QPen(QColor(t.part_edge), 1.2)
                         edge.setCosmetic(True)
-                    item = sc.addPath(path, edge, QBrush(c, pattern))
+                    brush = QBrush(c, pattern)
+                    if pattern != Qt.SolidPattern:
+                        # keep hatch spacing in screen pixels, not scene mm
+                        m = self.transform()
+                        sx, sy = abs(m.m11()) or 1.0, abs(m.m22()) or 1.0
+                        brush.setTransform(QTransform.fromScale(1.0 / sx, 1.0 / sy))
+                    item = sc.addPath(path, edge, brush)
                     item.setZValue(-12 + zi * 0.1 + (0.05 if window else 0))
                     if not flip:
                         item.setData(0, ("zone", zone))
+            if self.layers.get("target", True):
+                self._draw_outlines(zones, mirror, t)
+
+    def _draw_outlines(self, zones, mirror, t) -> None:
+        """UX-B2: an ID-only target is an outline, not a fill."""
+        try:
+            runs = zones.outlines()
+        except Exception:
+            return
+        pen = QPen(QColor(t.part_edge), 1.2, Qt.DashLine)
+        pen.setCosmetic(True)
+        for flip in ((False, True) if mirror else (False,)):
+            f = _mpt if flip else _pt
+            for run in runs:
+                path = QPainterPath()
+                path.moveTo(f(run[0]))
+                for p in run[1:]:
+                    path.lineTo(f(p))
+                item = self.scene().addPath(path, pen)
+                item.setZValue(-11)
 
     def _draw_features(self) -> None:
         from ..geometry.features import feature_chain

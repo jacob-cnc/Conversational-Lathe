@@ -26,7 +26,8 @@ def sev_color(sev: str) -> str:
 # status itself is unchanged (nothing is promoted to hide a notice).
 # UXB-Q5: purely informational evidence notices.
 REVIEW_ONLY_CODES = frozenset({"POST_CAPABILITY_UNQUALIFIED", "THREAD_TARGET_UNQUALIFIED",
-                               "MULTISTART_UNQUALIFIED"})
+                               "MULTISTART_UNQUALIFIED",
+                               "BLADE_CAPACITY_UNCHECKED"})   # TE-3 coverage notice (PR 24)
 # UX21: optional stock coverage is a contextual hint, never a row before Generate.
 HINT_CODES = frozenset({"NO_STOCK", "STOCK_UNKNOWN", "STOCK_ASSUMED"})
 # UX21 / UXB-Q5: interference and overcut. Refuse/acknowledge = confirmed,
