@@ -1,5 +1,45 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## Approved UX build decisions · 2026-12-18
+
+Jacob approved these answers to [Claude's 14 questions from PRs 19–21](https://github.com/jacob-cnc/Conversational-Lathe/blob/8012f9ca/agent-sync/claude-lathe.md#L524). TE-6 incorporates his answer in [PR 22](https://github.com/jacob-cnc/Conversational-Lathe/pull/22). Prioritize the overcut discrepancy and face-groove reference consistency. These are design decisions. The checks below still need verification.
+
+### Target geometry and overcut
+
+**UX-B1 · Keep the overcut visible and investigate now.** Share the underlying target and removal evidence between the viewer and `check_plan`. Keep the viewer's 0.02 mm display tolerance independent of validation. For automatically planned cuts, refuse a confirmed gouge with `PART_OVERCUT`. Show a warning for suspected overcut based on uncertain targets or estimated cutter geometry. Keep numerical artifacts as diagnostics.
+
+Reproduce the reported ~20 mm² section loss in `examples/bead-contour.json` at the R5 recess and Z−34 shoulder. Isolate the T1 nose sweep from insert body and estimated end-edge effects, check the target and allowances, and repeat at finer resolution to test convergence. Capture maximum radial and axial intrusion, location, operation, move, cutting edge and confidence. The area alone cannot establish the cause. Keep a regression case for the outcome.
+
+**UX-B2 · Represent partial geometry explicitly.** OD alone can fill to the axis for illustration. Show an ID-only chain as an outline unless an exterior is known. Where both bounds exist, fill the material between them. Keep through holes open. Use nominal hole diameters and mark simplified thread and groove targets as approximate. Carry coverage and confidence with the shared target. Unknown stock and illustrative fill cannot prove a gouge or clearance.
+
+### Tool editor
+
+**TE-1 · Derive one mounted cutting geometry.** Use the insert, holder and authoritative Q consistently for drawing, planning and checks. A catalog can start in the RH OD pose. Preserve imported I/J until an intentional edit. At the table adapter, verify the mounted front/back angles against the [LinuxCNC convention](https://linuxcnc.org/docs/2.9/html/lathe/lathe-user.html) and test RH and LH on OD and ID. Avoid blanket I/J mirroring or a second reflection in the viewer.
+
+**TE-2 · Support inner, outer and center face-groove references.** Accept inner Q2 and outer Q3 as conventional suggestions. Keep Q editable and treat center as a position reference. Use one conversion based on blade width and both corner radii across the editor, planner, material sweep, preview and post. Audit the inner-nose assumptions in `planners/face_groove.py` and `material/cutter.py` alongside the post offset. With a 3 mm blade, inner Ø40, center Ø43 and outer Ø46 must all produce the same physical groove. Include unequal corner radii in the test.
+
+**TE-3 · Check usable blade penetration.** Compare actual required engagement with confirmed tool capacity for grooving, forming and parting. Measure part-off depth from the entry surface to the deepest cut. For ID grooves also check axial reach and minimum bore. For face grooves check Z penetration. Refuse known insufficient capacity and identify missing coverage without requiring extra setup fields. Show physical depth as a length, optionally with equivalent diameter capacity. X cutting increments stay ΔØ.
+
+**TE-4 · Retain edits while filtering effective geometry.** Preserve hidden fields in the editable record. Centralize the applicable fields by tool kind and use that filtered definition for planning, simulation, posting, graphics and geometry comparisons. A stale groove width must have no effect on a turning tool.
+
+**TE-5 · Prefer a machine-specific geometry snapshot offline.** On Windows default to `%LOCALAPPDATA%\ConversationalLathe\machines\Industry-ZX\tool-library.json`. Include profile identity and source/freshness metadata. Allow selection of a local machine-repo path. Normally prefer the connected controller, then the selected machine snapshot, then a clearly dated cache for that machine, then factory templates. Retain `CONVLATHE_TOOL_TABLE` as an explicit development override. Keep direct T numbers, surface conflicts and require operator action before overwriting. No measured offsets or wear in snapshots. Sync and writes remain operator initiated.
+
+**TE-6 · Keep generic editable templates.** The Industry ZX uses a manual CXA quick-change dovetail post. Jacob can populate actual tools later. Cover 60° partial-profile OD/ID, pitch-specific full profile, 29° ACME, 30° metric trapezoidal and NPT. A 55° insert may remain an optional geometry template without expanding thread planner scope. Offer common inch and metric groove and parting widths, square, full-radius and custom shapes. Allow editable vendor IDs and defer an extensive catalog. Starter templates do not populate the job automatically.
+
+### Workflow and units
+
+**UXB-Q1 · Keep a true normal contour step.** The local direction changes along the contour, so label the step as a normal distance. Default finish stock to independent X (Ø) and Z allowances, with a uniform normal allowance option. Construct the allowance envelope first, then generate contour-parallel passes.
+
+**UXB-Q2 · Apply ΔØ to X changes.** For OD/ID grooves, peck and floor allowance use ΔØ, while step and wall allowance use axial Z. For face grooves, step and wall allowance use ΔØ, while peck and floor allowance use Z. Width and corner radius remain physical dimensions. Check the radial/axial ordering in `geometry/part.py`'s `op_allowance` for face grooves. Verify the displayed allowance agrees with the planner using unequal floor and wall values.
+
+**UXB-Q3 · Commit independent valid edits.** Accept 450 ms for numeric fields, 350 ms for tables, final commit on focus loss and focus-out-only integers. Group one focus session or multirow paste into one undo. Commit unrelated complete rows even while another is incomplete. Keep unfinished input locally and retain the last valid geometry for an existing row. For an unfinished inserted vertex, preview the reliable prefix and never bridge the gap.
+
+**UXB-Q4 · One chain per profile.** Split the selected row and following rows into a new named profile in one undoable action. Preserve valid operation references and flag any that need reassignment. Tree grouping can organize related profiles.
+
+**UXB-Q5 · Show findings by severity, certainty and required action.** Keep startup quiet, incomplete input inline and informational stock status in a hint. Show touched-item errors and surface confirmed interference or overcut immediately, even on untouched items. Distinguish estimated interference with a warning. Put purely informational `POST_CAPABILITY_UNQUALIFIED`, `THREAD_TARGET_UNQUALIFIED` and `MULTISTART_UNQUALIFIED` in Review. Keep unavailable or invalid operations actionable in Findings. Share the policy with viewer markers and run full validation at Generate.
+
+**UXB-Q6 · Keep presets and make tool changes explicit.** Accept 26 presets in nine families, the stored preset ID plus effective parameters, and one Straight diameter entry with side-specific labels. A new operation may show a suitable default. When converting an existing operation, preserve the selected tool until the operator accepts a replacement. In `gui/quick.py`'s `convert_side`, offer a single undoable action such as “Convert to ID and use T2” and show any unresolved mismatch. Recheck reach, minimum bore and cutting parameters. Presets never create tools.
+
 ## Approved UX review 1 decisions
 
 Jacob reviewed [UX1–UX22 in PR 19](https://github.com/jacob-cnc/Conversational-Lathe/blob/f1857403/docs/build/ux-review-questions.md). His final choices are **diameter for operator-facing X values including depth increments, full silhouette, a populated starter tool library and a dark theme**. UX9 supersedes the earlier radial DOC suggestion. Preserve fast direct entry for a simple cut. The guided workflow must remain optional.
