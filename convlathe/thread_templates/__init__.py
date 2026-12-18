@@ -226,7 +226,7 @@ def build(entry_id: str, machine: str = "industry-zx") -> Job:
         "z_ref": g["relief_z"], "ref_edge": "front", "width": g["relief_w"], "d_floor": g["relief_d"],
         "d_top": g["major"], "relief_clearance": RELIEF_CLEARANCE_MM})
     tparams = {"form": e.form, "pitch": e.pitch, "d_major": g["major"], "pd_target": g["pd"],
-               "d_root": g["root"],      # derived for review and the part target; the planner recomputes it
+               "d_root": g["root"],      # saved derived value for offline review only (T7)
                "z_front": 0.0, "z_back": g["relief_z"] - 0.5 * g["relief_w"], "starts": 1,
                "thread_class": e.thread_class, "label": e.designation,
                "minor_max": e.minor_max, "minor_min": e.minor_min}
@@ -236,6 +236,7 @@ def build(entry_id: str, machine: str = "industry-zx") -> Job:
     except KeyError:
         pass                       # not in the vendored catalogue: custom form/pitch/d_major
     thread = Feature(new_id("feat"), "thread", e.designation, "od", params=tparams)
+    relief.params["relief_for"] = thread.id     # floor follows the thread's current root (T3/T7)
     job.features += [prof, relief, thread]
 
     t1 = ensure_tool(job, 1, "turn_od", nose_radius=0.4, insert="DCMT 11T304",
@@ -247,6 +248,7 @@ def build(entry_id: str, machine: str = "industry-zx") -> Job:
     t3 = ensure_tool(job, 3, "thread_od", nose_radius=ins.get("tip_radius", 0.05),
                      insert=ins["insert"], description=ins["description"])
     t3.extra.update({k: ins[k] for k in ("tip_radius", "tip_flat") if k in ins})
+    t3.extra["flank_angle"] = td.FORMS[e.form][0]
     if ins["partial"]:
         t3.extra["tip_note"] = "typical partial-profile tip radius; set from the insert data sheet"
 

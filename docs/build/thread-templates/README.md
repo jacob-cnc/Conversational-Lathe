@@ -169,3 +169,21 @@ File > New from template > Thread.
 * Known leftovers: an M3x0.35 finish shows one `PART_OVERCUT_SUSPECTED` at
   the relief (nominal target), and 3/8-16 roughing reports `INACCESSIBLE_STOCK` at
   the chamfer. Roughing leaves about 0.3 mm instead of 0.2 mm (`RESIDUAL_STOCK`, info) on 43 sizes.
+
+## 9. T7 applied (2026-12-18, PR 28 review)
+
+* Thread target, simulation, overcut checks and the setup sheet use the planner's
+  **current** root: `threads.pd_target.resolved_root(job, feature)` (PD target +
+  the thread op's tool). The OD silhouette stays at the crest; the root envelope
+  is `TargetColumns.root_outer`, drawn as an approximate band and used by the
+  overcut checks (`check_outer`).
+* A saved `d_root` is kept for offline review only. When it differs from the
+  current root, the planner adds `THREAD_ROOT_STALE` (info), and nothing validates against it.
+* One tip definition, `threads.pd_target.effective_tip(tool, form)`, is used by the
+  planner and by `material/cutter.py`. `extra.tip_flat` takes precedence over `extra.tip_radius`,
+  which takes precedence over `nose_radius`. The flank angle comes from `extra.flank_angle`, then the form,
+  then 60°. A radius tip is modelled as a circle one radius behind the tip point; a flat
+  tip is a trapezoid whose flat is the tip point.
+* The relief floor follows the current root: the groove's `relief_for` points to the
+  thread, and `relief_clearance` sets the gap (`pd_target.relief_floor`).
+* Direct depth entry for custom threads (no `pd_target`) is unchanged.

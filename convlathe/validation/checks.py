@@ -317,7 +317,7 @@ class _OvercutCheck:
         js = [j for j in (i - 1, i, i + 1) if 0 <= j < self.n]
         if any(tc.outer[j] is None for j in js):
             return None
-        hi = min(tc.outer[j] for j in js) - OVERCUT_CHECK_TOL
+        hi = min(tc.check_outer(j) for j in js) - OVERCUT_CHECK_TOL
         inner = [tc.inner[j] for j in js]
         if any(v is not None for v in inner):
             if any(v is None for v in inner):
@@ -325,7 +325,7 @@ class _OvercutCheck:
             lo = max(inner) + OVERCUT_CHECK_TOL
         else:
             lo = 0.0
-        approx = any(tc.approx_outer[j] or tc.approx_inner[j] for j in js)
+        approx = any(tc.approx_outer[j] or tc.approx_inner[j] or tc.root_outer[j] is not None for j in js)
         return (lo, hi, approx) if hi > lo else None
 
     def _axial(self, i: int, r: float, reach: int = 400) -> float:
@@ -334,7 +334,7 @@ class _OvercutCheck:
         tc = self.tc
         for d in range(1, reach):
             for j in (i - d, i + d):
-                if 0 <= j < self.n and (tc.outer[j] is None or tc.outer[j] <= r
+                if 0 <= j < self.n and (tc.outer[j] is None or tc.check_outer(j) <= r
                                         or (tc.inner[j] is not None and tc.inner[j] >= r)):
                     return (d - 0.5) * self.dz
         return reach * self.dz
@@ -387,8 +387,8 @@ class _OvercutCheck:
             for h in basis:
                 if h[0] not in deepest or h[1] < deepest[h[0]][1]:
                     deepest[h[0]] = h
-            best_r = max(deepest.values(), key=lambda h: self.tc.outer[h[0]] - h[1])
-            rad = self.tc.outer[best_r[0]] - best_r[1]
+            best_r = max(deepest.values(), key=lambda h: self.tc.check_outer(h[0]) - h[1])
+            rad = self.tc.check_outer(best_r[0]) - best_r[1]
             ax, best_a = 0.0, best_r
             for i, h in deepest.items():
                 d = self._axial(i, h[1])

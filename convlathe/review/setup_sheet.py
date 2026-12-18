@@ -122,8 +122,15 @@ def setup_sheet_html(job: Job, profile=None, plan=None, post_result=None,
     if not stock:
         stock.append("Stock not declared")
     dims = []
+    from ..threads.pd_target import resolved_root
     for f in job.features:
+        root = resolved_root(job, f) if f.kind == "thread" else None
+        if root is not None:          # T7: the planner's current root, not a saved one
+            dims.append(f"<li>{_e(f.name or f.id)} PD target: {_n(f.params['pd_target'], u, Kind.DIAMETER)}, "
+                        f"root with the current tool: {_n(root, u, Kind.DIAMETER)}</li>")
         for k, v in f.params.items():
+            if root is not None and k in ("d_root", "pd_target"):
+                continue
             if isinstance(v, (int, float)) and (k.startswith(("d", "z", "pitch", "width", "depth"))):
                 kind = Kind.DIAMETER if k.startswith("d") else Kind.LENGTH
                 dims.append(f"<li>{_e(f.name or f.id)} {_e(k)}: {_n(v, u, kind)}</li>")

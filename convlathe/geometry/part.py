@@ -47,6 +47,15 @@ class TargetColumns:
     approximate: List[str] = field(default_factory=list)         # features drawn nominally
     approx_outer: List[bool] = field(default_factory=list)       # binding OD bound is nominal
     approx_inner: List[bool] = field(default_factory=list)       # binding ID bound is nominal
+    # T7: root envelope of PD-targeted OD threads (radius), approximate; the
+    # silhouette stays at the crest, checks allow the thread cut down to here
+    root_outer: List[Optional[float]] = field(default_factory=list)
+
+    def check_outer(self, i: int) -> Optional[float]:
+        """OD bound the checks use: the silhouette, or the thread root inside it."""
+        ro = self.outer[i]
+        rr = self.root_outer[i] if self.root_outer else None
+        return ro if rr is None or ro is None else min(ro, rr)
 
     def z(self, i: int) -> float:
         return self.z_min + (i + 0.5) * self.dz
@@ -63,9 +72,14 @@ class TargetColumns:
         return any(r is not None for r in self.outer) or any(r is not None for r in self.inner)
 
 
-def _feature_bounds(f) -> List[Tuple[str, List[Tuple[float, float]]]]:
+def _feature_bounds(f, job=None) -> List[Tuple[str, List[Tuple[float, float]]]]:
     """[(side, polyline [(z, r)])] of a feature's radial boundary; side od|id."""
     p = f.params or {}
+    if job is not None and f.kind == "groove" and p.get("relief_for"):
+        from ..threads.pd_target import relief_floor
+        rf = relief_floor(job, f)
+        if rf is not None:
+            p = dict(p, d_floor=rf)
     side = getattr(f, "side", "od") or "od"
     try:
         if f.kind == "groove" and not p.get("profile") and "d_floor" in p and "width" in p:
@@ -78,9 +92,7 @@ def _feature_bounds(f) -> List[Tuple[str, List[Tuple[float, float]]]]:
             zf = float(p.get("z_front", 0.0))
             return [("id", [(zf, float(p["d"]) / 2), (zf - float(p.get("depth", 0.0)), float(p["d"]) / 2)])]
         if f.kind == "thread" and "d_major" in p:
-            # a thread is finished at its root where one is known (T5: the derived
-            # d_root of a PD-targeted thread); else at the nominal crest
-            r = float(p.get("d_root") or p["d_major"]) / 2
+            r = float(p["d_major"]) / 2      # OD silhouette at the crest (T7)
             sd = "id" if p.get("internal") else "od"
             return [(sd, [(float(p.get("z_front", 0.0)), r), (float(p.get("z_back", 0.0)), r)])]
         if f.kind == "face":
@@ -96,9 +108,25 @@ def _feature_bounds(f) -> List[Tuple[str, List[Tuple[float, float]]]]:
 
 
 def target_columns(job, z_min: float, dz: float, n: int) -> TargetColumns:
-    tc = TargetColumns(z_min, dz, n, [None] * n, [None] * n, [], [False] * n, [False] * n)
+    tc = TargetColumns(z_min, dz, n, [None] * n, [None] * n, [], [False] * n, [False] * n, [None] * n)
+    from ..threads.pd_target import resolved_root
     for f in job.features:
-        for side, pts in _feature_bounds(f):
+        if f.kind != "thread":
+            continue
+        try:
+            root = resolved_root(job, f)     # the planner's current root (T7)
+        except Exception:
+            root = None
+        if root is None:
+            continue
+        p = f.params
+        lo, hi = sorted((float(p.get("z_front", 0.0)), float(p.get("z_back", 0.0))))
+        for i in range(max(0, int(math.ceil((lo - z_min) / dz - 0.5))),
+                       min(n - 1, int(math.floor((hi - z_min) / dz - 0.5))) + 1):
+            cur = tc.root_outer[i]
+            tc.root_outer[i] = root / 2 if cur is None else min(cur, root / 2)
+    for f in job.features:
+        for side, pts in _feature_bounds(f, job):
             approx = f.kind in ("thread", "hole") or (f.kind == "groove" and not (f.params or {}).get("profile"))
             if approx:
                 tc.approximate.append(f.id)
@@ -255,6 +283,9 @@ def part_zones(job, grid, before=None, after=None, allowance: Tuple[float, float
         zones["target"][i] = t
         if tc.approx_outer[i] or tc.approx_inner[i]:
             zones["approx"][i] = t       # nominal thread/groove/hole target (UX-B2)
+        rr, ro = tc.root_outer[i], tc.outer[i]
+        if rr is not None and ro is not None and rr < ro:
+            zones["approx"][i] = _norm(zones["approx"][i] + [(rr, ro)])   # thread root envelope (T7)
         # allowance band: target dilated by ax_r radially and ax_z axially
         band: List[Interval] = []
         if ax_r > 0 or ax_z > 0:
@@ -271,7 +302,9 @@ def part_zones(job, grid, before=None, after=None, allowance: Tuple[float, float
             zones["residual"][i] = _sub(_sub(left, t), band)
             declared = col_iv(grid if before is None else before, i, "material")
             # a sliver under OVERCUT_TOL is column sampling, not a cut into the part
-            core = _norm([(a + OVERCUT_TOL if tc.inner[i] is not None else a, b - OVERCUT_TOL) for a, b in t])
+            co = tc.check_outer(i)
+            core = _norm([(a + OVERCUT_TOL if tc.inner[i] is not None else a, min(b, co) - OVERCUT_TOL)
+                          for a, b in t])
             oc = _and(_and(core, declared), _norm(col_iv(after, i, "air")))
             zones["overcut"][i] = oc
     return PartZones(z_min, dz, n, zones, tc)

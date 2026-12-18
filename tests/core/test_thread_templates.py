@@ -87,3 +87,60 @@ def test_tool_tip_outside_class_minor_is_flagged():
     tool.extra["tip_flat"] = 0.2 * IN / 2                  # far too wide: root lands above minor max
     plan = plan_job(job)
     assert any(f.code == "THREAD_TOOL_ROOT" for f in plan.findings)
+
+
+def _thread(plan):
+    return next(r for r in plan.ops if r.stats.get("pd_target"))
+
+
+def _target_root(job):
+    from convlathe.geometry.part import target_columns
+    tc = target_columns(job, -20.0, 0.05, 400)
+    return 2 * min(r for r in tc.root_outer if r is not None)
+
+
+def test_radius_override_drives_planner_cutter_and_target():
+    """T7: extra.tip_radius overrides nose_radius in the planner, the material
+    model and the part target alike."""
+    from convlathe.material.cutter import cutter_for
+    job = tt.build("un/1-2-13-unc-3a")
+    tool = next(t for t in job.tools if t.kind == "thread_od")
+    tool.nose_radius, tool.extra["tip_radius"] = 0.4, 0.1
+    plan = plan_job(job)
+    feat = next(f for f in job.features if f.kind == "thread")
+    want = tip_diameter(feat.params["pd_target"], feat.params["pitch"], "60", tip_radius=0.1)
+    assert _thread(plan).stats["d_root"] == pytest.approx(want)
+    assert _target_root(job) == pytest.approx(want, abs=1e-9)
+    nose = next(c for c in cutter_for(tool).components if c.name == "nose")
+    assert nose.radius == pytest.approx(0.1) and nose.center == pytest.approx((0.0, 0.1))
+    assert not [f for f in plan.findings if "OVERCUT" in f.code or f.severity.value == "refuse"]
+
+
+@pytest.mark.parametrize("eid", ["acme/1-2-10-acme-3g", "tr/tr20x4-7e"])
+def test_flat_tip_reaches_the_tip_point(eid):
+    """A flat tip's lowest edge is the planned tip point (no nose-radius offset)."""
+    from convlathe.material.cutter import cutter_for
+    job = tt.build(eid)
+    tool = next(t for t in job.tools if t.kind == "thread_od")
+    nose = next(c for c in cutter_for(tool).components if c.name == "nose")
+    assert min(r for _z, r in nose.poly) == pytest.approx(0.0)
+    assert max(z for z, r in nose.poly if r == 0.0) == pytest.approx(tool.extra["tip_flat"] / 2)
+    plan = plan_job(job)
+    assert not [f for f in plan.findings if "OVERCUT" in f.code or f.severity.value == "refuse"]
+
+
+def test_tool_swap_at_fixed_pd_recomputes_root_and_flags_saved_value():
+    job = tt.build("acme/3-4-6-acme-3g")
+    feat = next(f for f in job.features if f.kind == "thread")
+    tool = next(t for t in job.tools if t.kind == "thread_od")
+    before = _thread(plan_job(job)).stats["d_root"]
+    tool.extra["tip_flat"] *= 0.9                       # a different insert, same PD target
+    plan = plan_job(job)
+    after = _thread(plan).stats["d_root"]
+    assert after < before and after == pytest.approx(_target_root(job), abs=1e-9)
+    assert feat.params["d_root"] == pytest.approx(before)          # saved value kept for review
+    assert any(f.code == "THREAD_ROOT_STALE" for f in plan.findings)
+    from convlathe.threads.pd_target import relief_floor
+    relief = next(f for f in job.features if f.kind == "groove")
+    assert relief_floor(job, relief) == pytest.approx(after - 0.10)   # relief follows the root (T3)
+    assert not [f for f in plan.findings if "OVERCUT" in f.code or f.severity.value == "refuse"]
