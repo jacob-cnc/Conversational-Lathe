@@ -24,11 +24,30 @@ except ImportError:          # pragma: no cover - geometry stays importable with
     QWidget = object
 
 
+HOLDER_ALPHA = 56          # ~22 %: the editor holder is a faint ghost, like playback (rev 5 §F 1)
+
+
+def prim_style(pr: Prim, hot: bool = False):
+    """(line style, alpha) for a drawing primitive in the editor graphic.
+
+    Rev 5 §F 1 / R8: the holder is always an assumption, so it is drawn as a
+    thin, faint, solid ghost (never dashed) that keeps the insert and active
+    edge dominant; editing a holder field (reach, min bore) brings it up.
+    Other assumed values (an edge length, a missing reach) stay dashed, and
+    the centre line is dash-dot."""
+    if pr.kind == "holder":
+        return "solid", 255 if hot else HOLDER_ALPHA
+    if pr.kind == "center":
+        return "dashdot", 255
+    return ("dash" if pr.assumed else "solid"), 255
+
+
 ROLE_ALIASES = {"kappa": ("kappa", "front_angle"), "style": ("insert",), "insert": ("insert",),
                 "end_angle": ("usable_edge",), "mount_confirmed": ("usable_edge",),
                 "face_ref": ("face_ref", "orientation"), "ref_corner": ("ref_corner", "orientation"),
                 "orientation": ("orientation",), "hand": ("hand",),
-                "face_d_min": ("width",), "face_d_max": ("width",)}
+                "face_d_min": ("width",), "face_d_max": ("width",),
+                "reach": ("reach", "holder"), "min_bore": ("min_bore", "holder")}
 
 
 class ToolPreview(QWidget):
@@ -101,14 +120,16 @@ class ToolPreview(QWidget):
             if pr.kind in ("arc", "dim", "usable") and not hot and pr.kind != "usable" and pr.role != "hand":
                 if pr.role not in ("width", "reach", "diameter"):
                     continue                  # angle arcs / minor dims only when focused
-            pen = QPen(accent if hot else {"holder": faint, "center": faint, "dim": muted,
-                                            "arc": muted, "usable": QColor(t.ok)}.get(pr.kind, text))
+            col = accent if hot else {"holder": QColor(t.muted), "center": faint, "dim": muted,
+                                      "arc": muted, "usable": QColor(t.ok)}.get(pr.kind, text)
+            style, alpha = prim_style(pr, hot)
+            if alpha < 255:
+                col = QColor(col)
+                col.setAlpha(alpha)
+            pen = QPen(col)
             pen.setWidthF(2.4 if hot else (1.6 if pr.kind in ("edge", "body", "usable") else 1.0))
             pen.setCosmetic(True)
-            if pr.assumed or pr.kind == "holder":
-                pen.setStyle(Qt.DashLine)
-            if pr.kind == "center":
-                pen.setStyle(Qt.DashDotLine)
+            pen.setStyle({"dash": Qt.DashLine, "dashdot": Qt.DashDotLine}.get(style, Qt.SolidLine))
             p.setPen(pen)
             if pr.pts:
                 poly = QPolygonF([self._map(q, fit) for q in pr.pts])

@@ -1242,6 +1242,17 @@ building; say if any is wrong:
   menu but stay for labels of saved jobs; nothing converts saved records.
 - R6-Q5 · Material to remove is shown in the inspector only for a measured
   stock front; Auto is resolved by the face planner at generation (R2).
+
+## Rev 5 · R8 tool workflow, findings fixes, setup sheet, Help (2026-12-18)
+
+Branch `claude/project-thread-ywj0hv`. Readings taken while building; say if any is wrong:
+
+- R8-Q1 · Help example values are placeholders resolved from the example job at display time (`convlathe/help/topics.json`), so Help and Templates share one versioned job. Topic prose is hand-written.
+- R8-Q2 · "Compare T numbers" compares job tools with the machine library (snapshot / tool table on disk) by direct T: kind, insert family, nose radius, Q. Advisory only; printed on the setup sheet.
+- R8-Q3 · NGC overwrite asks only when the file changed on disk since this window wrote it, or when its name differs from the job file's (likely another job's program).
+- R8-Q4 · Help unpinned follows the focused inspector field while the Help tab is visible; pinned keeps the topic.
+- R8-Q5 · Face, drill and part link no feature (they plan from their own values), so their header says so instead of asking for a link.
+- R8 finding for Codex · Inch posting of a metric G83 peck rounds Q to 4 decimals (5 mm → Q0.1969 = 5.0013 mm), and the controller's accumulated pecks drift from the plan (0.0053 mm at Z-17 over 30 mm), tripping CYCLE_EQUIVALENCE. The drilling example uses a 6 mm peck (as sleeve-solid does), which stays inside tolerance; the post rounding itself is unchanged.
 ## Rev 5 · R7 vertex editing and profile extents (2026-12-18)
 
 Built on branch `claude/project-thread-xyqgt2` (PR into nzq8j0). Applied list

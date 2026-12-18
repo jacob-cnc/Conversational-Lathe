@@ -1,0 +1,87 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "Part off \u00b7 finished face Z-30",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 0,
+  "setup": {
+    "start_pose": null,
+    "held_side": "chuck",
+    "blank": {
+      "d_outer": 40.0,
+      "d_inner": 0.0,
+      "z_front": 0.5,
+      "z_back": -60.0
+    },
+    "park": null,
+    "work_offset": "G54",
+    "stock": []
+  },
+  "features": [],
+  "tools": [
+    {
+      "profile": null,
+      "source": "project",
+      "insert": "",
+      "description": "3 mm parting blade",
+      "lateral": false,
+      "min_bore": null,
+      "kind": "part",
+      "orientation": null,
+      "number": 5,
+      "reach": null,
+      "nose_radius": 0.1,
+      "point_angle": null,
+      "id": "tool_75abdd58b3",
+      "width": 3.0,
+      "diameter": null,
+      "hand": "right",
+      "back_angle": null,
+      "front_angle": null
+    }
+  ],
+  "operations": [
+    {
+      "enabled": true,
+      "name": "Part off",
+      "tool_id": "tool_75abdd58b3",
+      "feature_ids": [],
+      "params": {
+        "z": -30.0,
+        "datum": "finished_face",
+        "d_stop": 0.0,
+        "feed": 0.05,
+        "rpm": 400,
+        "separation_pause": true
+      },
+      "id": "op_0725470624",
+      "overrides": {},
+      "type": "part",
+      "preset": "part"
+    },
+    {
+      "enabled": false,
+      "name": "Part to a \u00d83 web",
+      "tool_id": "tool_75abdd58b3",
+      "feature_ids": [],
+      "params": {
+        "z": -30.0,
+        "datum": "finished_face",
+        "d_stop": 3.0,
+        "feed": 0.05,
+        "rpm": 400
+      },
+      "id": "op_c15f43f841",
+      "overrides": {},
+      "type": "part",
+      "preset": "part"
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

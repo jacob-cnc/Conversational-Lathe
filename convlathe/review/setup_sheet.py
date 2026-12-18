@@ -81,8 +81,49 @@ def tool_svg(t: ProjectTool, size: int = 90) -> str:
     return "".join(parts)
 
 
+def operator_items(job: Job, manual_speed: bool = False) -> dict:
+    """Rev 5 R8 (§3 G): what the operator must do by hand, in program order.
+
+    ``notes``: stops, inspection stops and messages with their text;
+    ``speeds``: manual spindle changes (only when the profile has a manual
+    spindle; an S word is then advisory); ``custom``: custom G-code blocks
+    with the units they were written in."""
+    from ..planners.manual import EVENT_LABELS, event_record
+    notes, speeds, custom = [], [], []
+    rpm_now = None
+    n = 0
+    for op in job.operations:
+        if not op.enabled:
+            continue
+        n += 1
+        label = op.name or op.type
+        if op.type == "event":
+            ev = event_record(op.params or {})
+            t = ev.get("type", "")
+            text = str(ev.get("text", "") or "").strip()
+            if t == "custom":
+                custom.append((n, label, text, ev.get("units") or "untagged"))
+            elif t in ("stop", "optional_stop", "inspection", "message", "comment"):
+                notes.append((n, EVENT_LABELS.get(t, t), text))
+            elif t == "spindle" and ev.get("rpm"):
+                speeds.append((n, label, ev.get("rpm"), rpm_now))
+                rpm_now = ev.get("rpm")
+            continue
+        rpm = (op.params or {}).get("rpm")
+        if manual_speed and isinstance(rpm, (int, float)) and rpm and rpm != rpm_now:
+            speeds.append((n, label, rpm, rpm_now))
+            rpm_now = rpm
+    return {"notes": notes, "speeds": speeds, "custom": custom}
+
+
 def setup_sheet_html(job: Job, profile=None, plan=None, post_result=None,
-                     exceptions: Optional[List[str]] = None) -> str:
+                     exceptions: Optional[List[str]] = None, status: str = "",
+                     program_path: Optional[str] = None, advisories: Optional[List[str]] = None,
+                     revision: Optional[int] = None) -> str:
+    """``status`` labels the sheet ("draft" for an explicit draft program);
+    ``revision`` is the job revision the program was generated from (defaults
+    to the job's); ``advisories`` are differences that do not block output
+    (an advisory tool mismatch stays visible here)."""
     u = job.units
     s = job.setup
     used: List[int] = []
@@ -151,9 +192,28 @@ def setup_sheet_html(job: Job, profile=None, plan=None, post_result=None,
     notes = job.metadata.get("notes") or []
     if isinstance(notes, str):
         notes = [notes]
+    manual = bool(profile is not None and profile.spindle.get("manual_speed"))
+    items = operator_items(job, manual)
+    for n, kind, text in items["notes"]:
+        notes.append(f"Op {n} · {kind}" + (f": {text}" if text else ""))
     spindle = ""
-    if profile is not None and profile.spindle.get("manual_speed"):
+    if manual:
         spindle = "<p><b>Manual spindle:</b> set each speed by hand; S words are advisory.</p>"
+    speed_rows = "".join(
+        f"<tr><td>{n}</td><td>{_e(label)}</td><td>{_e(prev) if prev else 'start'}</td><td><b>{_e(rpm)}</b></td></tr>"
+        for n, label, rpm, prev in items["speeds"])
+    custom_rows = "".join(
+        f"<tr><td>{n}</td><td>{_e(label)}</td><td>{_e(units)}</td><td><pre>{_e(text)}</pre></td></tr>"
+        for n, label, text, units in items["custom"])
+    rev = job.revision if revision is None else revision
+    draft = status.lower() == "draft"
+    state = (f"<p class='draft'><b>DRAFT</b>: this program was written as an explicit draft; "
+             "checks did not clear it for the machine.</p>" if draft else "")
+    where = f"<p>Program file: <code>{_e(program_path)}</code></p>" if program_path else ""
+    adv = ""
+    if advisories:
+        adv = ("<h2>Advisory differences (do not block output)</h2><ul>"
+               + "".join(f"<li>{_e(a)}</li>" for a in advisories) + "</ul>")
     prog = ""
     if post_result is not None:
         prog = (f"<p>Program digest <code>{post_result.digest[:16]}</code>, "
@@ -166,23 +226,26 @@ def setup_sheet_html(job: Job, profile=None, plan=None, post_result=None,
            "table{border-collapse:collapse;width:100%;margin-bottom:12px}"
            "td,th{border:1px solid #999;padding:3px 6px;text-align:left;vertical-align:middle}"
            "h1{font-size:18px}h2{font-size:14px;margin-top:16px}.tag{color:#666}"
+           ".draft{border:2px solid #b45309;padding:4px 8px;color:#b45309}pre{margin:0}"
            "@media print{body{margin:0}}")
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Setup sheet - {_e(job.name)}</title>
 <style>{css}</style></head><body>
-<h1>Setup sheet: {_e(job.name)} <span class="tag">(planned, revision {job.revision})</span></h1>
-<p>Units {u.value} &middot; machine {_e(job.machine)} &middot; datum {_e(s.work_offset)}
+<h1>Setup sheet: {_e(job.name)} <span class="tag">({'draft' if draft else 'planned'}, revision {rev})</span></h1>
+{state}<p>Units {u.value} &middot; machine {_e(job.machine)} &middot; datum {_e(s.work_offset)}
  &middot; held side {_e(s.held_side)} &middot; Conversational Lathe {__version__}</p>
-{spindle}{prog}
+{spindle}{prog}{where}
 <h2>Stock</h2><ul>{''.join(f'<li>{_e(x)}</li>' for x in stock)}</ul>
 <h2>Operations</h2>
 <table><tr><th>#</th><th>Name</th><th>Type</th><th>Tool</th><th>RPM</th><th>Feed/rev</th><th>Cut</th></tr>
 {''.join(rows_ops)}</table>
-<h2>Tools (planned, direct T numbers)</h2>
+<h2>Tools (planned, direct T numbers, in use order)</h2>
 <table><tr><th>Sketch</th><th>T</th><th>Description</th><th>Kind</th><th>Insert</th><th>Nose R</th>
 <th>Width</th><th>Q</th></tr>{''.join(rows_tools)}</table>
+{('<h2>Manual spindle speeds</h2><table><tr><th>Before op</th><th>Name</th><th>From</th><th>Set RPM</th></tr>' + speed_rows + '</table>') if speed_rows else ''}
+{('<h2>Custom G-code blocks (review before running)</h2><table><tr><th>Op</th><th>Name</th><th>Units</th><th>Block</th></tr>' + custom_rows + '</table>') if custom_rows else ''}
 <h2>Critical dimensions</h2><ul>{''.join(dims) or '<li>none recorded</li>'}</ul>
 <h2>Notes</h2><ul>{''.join(f'<li>{_e(n)}</li>' for n in notes) or '<li>none</li>'}</ul>
-{exc}
+{adv}{exc}
 </body></html>
 """

@@ -261,3 +261,25 @@ def test_finish_refuses_a_gap_between_linked_features():
                                     feature_ids=[f.id, g.id], params={"side": "od"}))
     plan = plan_job(job)
     assert "CHAIN_GAP" in [x.code for x in plan.findings if x.severity.value == "refuse"]
+
+
+def test_ranges_example_plans_both_ranges_without_overcut():
+    """examples/profile-ranges.json: V1->V2 then Continue profile V2->V4.
+    The first range's finish leaves along the outward normal at Z-19.2
+    instead of running on into the shoulder."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from examples import make_examples as ex
+    from convlathe.plan.moves import Purpose
+    job = ex.profile_ranges()
+    plan = plan_job(job)
+    bad = [(x.code, x.message) for x in plan.findings if x.severity.value in ("refuse", "warning")]
+    assert not bad
+    first, second = job.operations
+    assert second.params["extent"]["start"] == "v2" and second.params["continues"] == first.id
+    fin = [m for m in plan.moves if m.op_id == f"{first.id}#finish"]
+    cut_end = [m for m in fin if m.purpose is Purpose.CUT][-1].end
+    exit_ = next(m for m in fin if m.purpose is Purpose.EXIT)
+    assert cut_end[0] == pytest.approx(-19.2, abs=1e-6)
+    assert exit_.end[0] == pytest.approx(cut_end[0]) and exit_.end[1] > cut_end[1]
