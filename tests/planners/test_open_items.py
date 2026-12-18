@@ -30,13 +30,18 @@ def test_end_edge_from_insert_and_default():
     assert em.assumed and abs(em.usable - (6.0 - 0.8)) < 1e-9 and abs(em.angle - 5.0) < 1e-9
     conf = end_edge(ProjectTool("a2", 1, insert="CNMG120408", nose_radius=0.8,
                                 extra={"kappa": 95, "mount_confirmed": True}))
-    assert not conf.assumed and conf.source == "insert+mounting"
+    # UX-B3: confirmed mounting confirms the angle; a half-edge length stays an estimate
+    assert not conf.angle_assumed and conf.length_assumed and conf.assumed
+    assert conf.angle_source == "insert+kappa" and conf.source == "insert (half edge)"
     mfr = end_edge(ProjectTool("a3", 1, insert="CNMG120408", nose_radius=0.8, extra={"mfr_usable_edge": 4.0}))
-    assert not mfr.assumed and mfr.source == "manufacturer" and mfr.usable == 4.0
+    assert not mfr.length_assumed and mfr.source == "manufacturer" and mfr.usable == 4.0
+    assert mfr.angle_assumed and mfr.assumed      # UX-B3: a known length with an estimated angle
     assert end_edge(ProjectTool("b", 2, insert="CNMG432", nose_radius=0.8)).usable > 5
     d = end_edge(ProjectTool("c", 3, nose_radius=0.8))
     assert d.assumed and d.usable == 3.0
-    assert not end_edge(ProjectTool("d", 4, extra={"end_edge": 2.0})).assumed
+    op_len = end_edge(ProjectTool("d", 4, extra={"end_edge": 2.0}))
+    assert not op_len.length_assumed and op_len.angle_assumed
+    assert not end_edge(ProjectTool("e", 5, extra={"end_edge": 2.0, "end_angle": 3.0})).assumed
 
 
 def test_radial_stepover_limited_to_usable_edge():
@@ -44,10 +49,13 @@ def test_radial_stepover_limited_to_usable_edge():
     op = Operation("r", "rough_turn", tool_id="t1", feature_ids=["f1"], params={"doc": 5.0, "direction": "x"})
     res, _ = run(j, op)
     f = codes(res)["STEPOVER_LIMITED"]
-    assert "assumed" in f.message
-    assert res.stats["end_edge"] == {"usable": 3.0, "assumed": True, "source": "default"}
+    assert "estimated" in f.message
+    ee = res.stats["end_edge"]
+    assert ee["usable"] == 3.0 and ee["assumed"] and ee["source"] == "default"
+    # UX-B3: the step is the edge's projected Z reach (tangent point + 3 mm along a 3 deg edge)
+    assert abs(ee["reach"] - (0.8 * math.sin(math.radians(3.0)) + 3.0 * math.cos(math.radians(3.0)))) < 2e-3
     lv = res.stats["levels"]
-    assert max(abs(a - b) for a, b in zip(lv, lv[1:])) <= 3.0 + 1e-6
+    assert max(abs(a - b) for a, b in zip(lv, lv[1:])) <= ee["reach"] + 1e-6
 
 
 # ---- W1-Q2 ordered holder contact --------------------------------------------

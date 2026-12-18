@@ -1,26 +1,24 @@
 """Usable cutting edges of a turning insert (W1-Q1).
 
-Q gives the tip direction only (L3); it cannot give edge lengths. The usable
-end (minor) edge that clears the slab between radial (X) roughing layers is
-derived here, in this order:
+Q gives the tip direction only (L3); it cannot give edge lengths. The end
+(minor) edge is one physical segment (``EdgeModel.tangent`` -> ``end``,
+relative to the nose centre) shared by the tool preview, the material sweep,
+the planners' reach limits and radial roughing (UX-B3). Its angle and its
+length are resolved independently, each with its own confidence:
 
-1. ``extra["usable_edge"]`` / ``extra["end_edge"]`` (mm) typed by the
-   operator: ``assumed = False``, source "operator".
-2. ``extra["mfr_usable_edge"]``: the manufacturer's cutting limit for this
-   setup, source "manufacturer".
-3. The ISO insert designation in ``ProjectTool.insert`` (shape letter and
-   inscribed-circle code, e.g. ``CNMG432`` or ``CNMG120408``) plus the
-   entering angle ``extra["kappa"]`` (editable, default 95). Only when the
-   mounting is confirmed (``kappa`` given and ``extra["mount_confirmed"]``)
-   is it ``assumed = False``; the insert size alone confirms neither the
-   mounting angle nor the usable edge (Jacob, W1-Q1).
-4. Otherwise the editable default (3 mm at 3 deg): ``assumed = True``.
+* angle: ``extra["end_angle"]`` (operator) > ``extra["mfr_end_angle"]`` >
+  validated mounted I/J (``tools.mounting``; provisional until
+  ``mounting.CONVENTION_VERIFIED`` and ``mount_confirmed``) > insert shape
+  with ``kappa`` (confirmed by ``mount_confirmed``) > 3 deg default;
+* length (along the edge from the nose tangent point):
+  ``extra["usable_edge"]``/``["end_edge"]`` (operator) >
+  ``extra["mfr_usable_edge"]`` > half the insert's edge minus the nose
+  radius (an estimate) > 3 mm default (an estimate).
 
-Usable length is half the geometric edge length minus the nose radius (the
-conventional "no more than half the edge" rule), never below zero. An
-assumed edge may drive the preview and the pass schedule but cannot prove
-that a rib is gone for a later rapid: planners keep their conservative
-bookkeeping when ``assumed`` is True.
+``assumed`` is True when either property is an estimate. Such an edge may
+drive the preview and the pass schedule and may suggest a contact
+(``PART_OVERCUT_SUSPECTED``), but it can neither prove a gouge nor prove
+that a rib is gone for a later rapid (W1-Q1).
 """
 
 from __future__ import annotations
@@ -28,7 +26,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Tuple
 
 DEFAULT_END_EDGE = 3.0
 DEFAULT_END_ANGLE = 3.0
@@ -43,11 +41,30 @@ _ANSI_IC = {"1": 1 / 8, "2": 1 / 4, "3": 3 / 8, "4": 1 / 2, "5": 5 / 8, "6": 3 /
 
 @dataclass
 class EdgeModel:
-    usable: float        # mm of end edge behind the nose usable for an X step
+    """The trailing end (minor) edge as one physical segment (UX-B3).
+
+    ``tangent`` is where the edge leaves the nose arc and ``end`` the end of
+    its usable part, both relative to the nose centre in physical (z, r)
+    (+r = larger radius) for the tool's mounted pose; ``direction`` is the
+    unit vector from ``tangent`` to ``end``. Every consumer (tool preview,
+    material sweep, reach limits, roughing) uses these endpoints."""
+
+    usable: float        # physical usable length along the edge from the nose tangent, mm
     angle: float         # end-cutting-edge angle, deg (rise away from the work)
     edge_length: Optional[float]   # geometric cutting-edge length, mm (None if unknown)
-    assumed: bool
-    source: str          # operator | manufacturer | insert+mounting | insert (mounting assumed) | default
+    assumed: bool        # either property estimated: the edge cannot prove a contact or a clearance
+    source: str          # length source: operator | manufacturer | insert (half edge) | default
+    angle_assumed: bool = True
+    angle_source: str = "default"   # operator | manufacturer | mounted I/J | insert+kappa | default
+    length_assumed: bool = True
+    direction: Tuple[float, float] = (1.0, 0.0)
+    tangent: Tuple[float, float] = (0.0, 0.0)
+    end: Tuple[float, float] = (0.0, 0.0)
+
+    @property
+    def reach(self) -> float:
+        """Projected Z distance from the nose centre to the usable end."""
+        return abs(self.end[0])
 
 
 def _ic_mm(shape: str, rest: str) -> Optional[float]:
@@ -82,31 +99,106 @@ def _edge_from_ic(shape: str, ic: float) -> float:
     return ic / math.sin(math.radians(a))
 
 
+def _pose_signs(tool) -> Tuple[float, float]:
+    """(trail, out): +1/-1 Z direction the end edge trails toward (away from
+    the cut, opposite the tip's Z sign from Q) and the radial direction away
+    from the work (+1 OD, -1 ID)."""
+    tz = tool.tip_dir()[0] if hasattr(tool, "tip_dir") else -1.0
+    trail = -1.0 if tz > 0 else 1.0
+    out = -1.0 if bool(getattr(tool, "internal", False)) else 1.0
+    return trail, out
+
+
+def _mounted_direction(tool, shape: str) -> Optional[Tuple[float, float]]:
+    """Physical end-edge direction from validated mounted I/J, or None.
+
+    Valid means: both angles given, they read as the pose Q implies
+    (``mounting.check``), unmounted to the RH OD pose they satisfy
+    0 < I < J < 180, J - I matches the insert's included angle when the
+    shape is known, and the derived edge trails away from the cut and rises
+    away from the work. No global ``180 - J`` rule: the shared mounting
+    helper gives the direction for every pose."""
+    from . import mounting
+    f, b = getattr(tool, "front_angle", None), getattr(tool, "back_angle", None)
+    if f is None or b is None:
+        return None
+    if mounting.check(tool) is not None:
+        return None
+    left, internal = mounting.pose(tool)
+    rf, rb = mounting.unmount(f, b, left, internal)
+    if not (0.0 < rf < rb < 180.0):
+        return None
+    inc = SHAPE_ANGLE.get(shape)
+    if inc and abs((rb - rf) - inc) > 2.0:
+        return None
+    d = mounting.edge_direction(b)
+    trail, out = _pose_signs(tool)
+    if d[0] * trail <= 1e-6 or d[1] * out < -1e-9:
+        return None
+    return d
+
+
 def end_edge(tool) -> EdgeModel:
+    """Resolve the end edge's angle and length independently (UX-B3):
+    explicit operator, then manufacturer values for each property; the
+    direction from validated mounted I/J, then the insert's included angle
+    with kappa, then the 3 deg default; the length from the insert's half
+    edge, then the 3 mm default. Directions from I/J stay provisional
+    (assumed) until the mounting convention is verified on the controller
+    (``tools.mounting.CONVENTION_VERIFIED``, TE-1) and the operator confirms
+    the mounting (``extra["mount_confirmed"]``); half-edge and default
+    lengths are always estimates."""
+    from . import mounting
     extra = dict(getattr(tool, "extra", {}) or {})
     nr = max(float(getattr(tool, "nose_radius", 0.0) or 0.0), 0.0)
-    # W1-Q1 (Jacob, PR 13 round): operator > manufacturer > insert with
-    # confirmed mounting > conservative estimate. The insert size alone
-    # confirms neither the mounting angle nor the usable edge.
-    if "end_edge" in extra or "usable_edge" in extra:
-        val = extra.get("usable_edge", extra.get("end_edge"))
-        return EdgeModel(float(val), float(extra.get("end_angle", DEFAULT_END_ANGLE)),
-                         None, False, "operator")
-    if "mfr_usable_edge" in extra:
-        return EdgeModel(float(extra["mfr_usable_edge"]), float(extra.get("end_angle", DEFAULT_END_ANGLE)),
-                         None, False, "manufacturer")
+    trail, out = _pose_signs(tool)
     ins = str(getattr(tool, "insert", "") or "").strip().upper()
-    shape = ins[:1]
-    if shape in SHAPE_ANGLE and len(ins) >= 4:
-        eps = SHAPE_ANGLE[shape] or 90.0
-        kappa = float(extra.get("kappa", DEFAULT_KAPPA))
-        ang = float(extra.get("end_angle", max(180.0 - kappa - eps, 0.5)))
-        ic = _ic_mm(shape, ins[4:])
-        if ic is None:
-            return EdgeModel(DEFAULT_END_EDGE, ang, None, True, "insert")
-        L = _edge_from_ic(shape, ic)
-        confirmed = bool(extra.get("mount_confirmed")) and "kappa" in extra
-        return EdgeModel(max(0.5 * L - nr, 0.0), ang, L, not confirmed,
-                         "insert+mounting" if confirmed else "insert (mounting assumed)")
-    return EdgeModel(DEFAULT_END_EDGE, float(extra.get("end_angle", DEFAULT_END_ANGLE)),
-                     None, True, "default")
+    shape = ins[:1] if ins[:1] in SHAPE_ANGLE and len(ins) >= 4 else ""
+
+    # ---- length ----------------------------------------------------------
+    L_geo = None
+    if "end_edge" in extra or "usable_edge" in extra:
+        usable, l_src, l_assumed = float(extra.get("usable_edge", extra.get("end_edge"))), "operator", False
+    elif "mfr_usable_edge" in extra:
+        usable, l_src, l_assumed = float(extra["mfr_usable_edge"]), "manufacturer", False
+    else:
+        ic = _ic_mm(shape, ins[4:]) if shape else None
+        if ic is not None:
+            L_geo = _edge_from_ic(shape, ic)
+            usable, l_src, l_assumed = max(0.5 * L_geo - nr, 0.0), "insert (half edge)", True
+        else:
+            usable, l_src, l_assumed = DEFAULT_END_EDGE, "insert" if shape else "default", True
+
+    # ---- direction -------------------------------------------------------
+    d = None
+    if "end_angle" in extra:
+        ang, a_src, a_assumed = float(extra["end_angle"]), "operator", False
+    elif "mfr_end_angle" in extra:
+        ang, a_src, a_assumed = float(extra["mfr_end_angle"]), "manufacturer", False
+    else:
+        d = _mounted_direction(tool, shape)
+        if d is not None:
+            ang = math.degrees(math.atan2(abs(d[1]), abs(d[0])))
+            a_src = "mounted I/J"
+            a_assumed = not (mounting.CONVENTION_VERIFIED and bool(extra.get("mount_confirmed")))
+        elif shape:
+            eps = SHAPE_ANGLE[shape] or 90.0
+            kappa = float(extra.get("kappa", DEFAULT_KAPPA))
+            ang = max(180.0 - kappa - eps, 0.5)
+            a_src = "insert+kappa"
+            a_assumed = not (bool(extra.get("mount_confirmed")) and "kappa" in extra)
+        else:
+            ang, a_src, a_assumed = DEFAULT_END_ANGLE, "default", True
+    if d is None:
+        a = math.radians(ang)
+        d = (trail * math.cos(a), out * math.sin(a))
+
+    # ---- one physical segment: nose tangent point and usable end -----------
+    n = (d[1], -d[0])                       # normal of the edge line, toward the work
+    if n[1] * out > 0 or (abs(n[1]) < 1e-12 and n[0] * trail > 0):
+        n = (-n[0], -n[1])
+    tangent = (nr * n[0], nr * n[1])
+    end = (tangent[0] + usable * d[0], tangent[1] + usable * d[1])
+    return EdgeModel(usable, ang, L_geo, bool(a_assumed or l_assumed), l_src,
+                     angle_assumed=bool(a_assumed), angle_source=a_src, length_assumed=bool(l_assumed),
+                     direction=d, tangent=tangent, end=end)

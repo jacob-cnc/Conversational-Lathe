@@ -251,14 +251,16 @@ class RoughTurn(Planner):
         em = end_edge(tool)
         ctxp = _Pass(hf, mat, env, mb, nr_eff, clr_r, clr_a, feed, fr, edge=em)
         if direction in ("x", "radial", "face"):
-            if doc > em.usable + 1e-9:
+            # the axial step the edge clears is its projected Z reach, not
+            # its length along the edge (UX-B3: one physical edge)
+            if doc > em.reach + 1e-9:
                 res.findings.append(info(op, "STEPOVER_LIMITED",
-                                         f"Axial step {doc:.3f} mm exceeds the usable end edge "
-                                         f"{em.usable:.3f} mm ({em.source}"
-                                         + (", assumed" if em.assumed else "") + "); stepping "
-                                         f"{em.usable:.3f} mm.", actions=["set end_edge on the tool",
-                                                                          "set the insert designation"]))
-                doc = max(em.usable, hf.dw)
+                                         f"Axial step {doc:.3f} mm exceeds the usable end edge's Z reach "
+                                         f"{em.reach:.3f} mm ({em.usable:.3f} mm along the edge, {em.source}"
+                                         + (", estimated" if em.assumed else "") + "); stepping "
+                                         f"{em.reach:.3f} mm.", actions=["set end_edge on the tool",
+                                                                         "set the insert designation"]))
+                doc = max(em.reach, hf.dw)
             levels = ctxp.radial(work, doc, mode, min_doc, res)
         else:
             levels = ctxp.longitudinal(work, doc, mode, min_doc, res)
@@ -284,8 +286,9 @@ class RoughTurn(Planner):
                           "leave_radial": lr, "leave_axial": la, "cleanup": cleanup,
                           "region": [round(z_back, 4), round(z_front, 4)], "ends": ends,
                           "bounds": bounds,
-                          "end_edge": {"usable": round(em.usable, 3), "assumed": em.assumed,
-                                       "source": em.source}})
+                          "end_edge": {"usable": round(em.usable, 3), "reach": round(em.reach, 3),
+                                       "assumed": em.assumed, "source": em.source,
+                                       "angle": round(em.angle, 3), "angle_source": em.angle_source}})
         return finish_result(res, mb)
 
     @staticmethod
@@ -416,7 +419,7 @@ class _Pass:
             wl -= d
             levels.append(wl)
             i = hf.idx(wl)
-            reach = min(d, self.edge.usable) if self.edge is not None else d
+            reach = min(d, self.edge.reach) if self.edge is not None else d
             # the end edge spans back to the previous layer: keep it off the floor there
             u_floor = max(env[q] for q in hf.span(wl, wl + reach))
             self.refresh()
