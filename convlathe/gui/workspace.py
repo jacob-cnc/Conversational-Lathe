@@ -36,13 +36,64 @@ def step_status(job, result=None) -> Dict[str, str]:
            "tools": "done" if job.tools else "todo",
            "ops": "done" if job.operations else "todo",
            "review": "todo"}
-    if job.operations and any(o.enabled and not o.tool_id for o in job.operations if o.type not in ("event",)):
+    if job.operations and ops_needing_tool(job):
         out["ops"] = "warn"
-    if result is not None and getattr(result, "post", None) is not None:
+    d = getattr(result, "decision", None) if result is not None else None
+    if d is not None and getattr(result, "post", None) is not None:
+        # R1: done only when the one output decision allows writing
+        out["review"] = "done" if d.can_write else "warn"
+    elif result is not None and getattr(result, "post", None) is not None and d is None:
         out["review"] = "done"
     elif result is not None and getattr(result, "errors", None):
         out["review"] = "warn"
     return out
+
+
+_NO_TOOL_TYPES = ("event",)
+
+
+def ops_needing_tool(job) -> list:
+    """Enabled operations with no tool. A Quick Moves block without its own
+    tool inherits the previous operation's tool, so it only counts when
+    nothing precedes it (R1, UX review 5.2 §1 item 5)."""
+    out, prev = [], None
+    for o in job.operations:
+        if not o.enabled:
+            continue
+        t = job.tool(o.tool_id) if o.tool_id else None
+        if o.type not in _NO_TOOL_TYPES:
+            if t is None and not (o.type == "quick_moves" and prev is not None):
+                out.append(o)
+        prev = t or prev
+    return out
+
+
+def inherited_tool(job, op):
+    """The tool a toolless Quick Moves block inherits, or None."""
+    prev = None
+    for o in job.operations:
+        if o.id == op.id:
+            return prev if not op.tool_id else None
+        if o.enabled and o.tool_id and job.tool(o.tool_id) is not None:
+            prev = job.tool(o.tool_id)
+    return None
+
+
+def stage_summary(job, pending: int = 0) -> str:
+    """"3 operations · 1 needs a tool" instead of a blanket "Ready to generate"."""
+    ops = [o for o in job.operations if o.enabled]
+    if not ops:
+        return ""
+    n = len(ops)
+    parts = [f"{n} operation{'s' if n != 1 else ''}"]
+    need = len(ops_needing_tool(job))
+    if need:
+        parts.append(f"{need} need{'s' if need == 1 else ''} a tool")
+    if pending:
+        parts.append(f"{pending} unfinished entr{'y' if pending == 1 else 'ies'} in the form")
+    if not need and not pending:
+        parts.append("ready to generate")
+    return " · ".join(parts)
 
 
 def is_empty(job) -> bool:

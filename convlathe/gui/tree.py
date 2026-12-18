@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import QAbstractItemView, QMenu, QTreeWidget, QTreeWidgetIt
 
 from . import quick, theme
 from ..units import Kind, Units, display
+from .workspace import inherited_tool
 from .schema import OP_LABELS, OP_SCHEMAS, TOOL_KINDS, feature_label
 
 ROLE = Qt.UserRole
@@ -114,7 +115,9 @@ class JobTree(QTreeWidget):
         g_ops.setData(0, ROLE, ("group", "ops"))
         for n, o in enumerate(job.operations, 1):
             t = job.tool(o.tool_id)
-            info = quick.op_label(o) + " · " + (f"T{t.number}" if t else "no tool") + ("" if o.enabled else " · off")
+            inh = inherited_tool(job, o) if t is None and o.type == "quick_moves" else None
+            info = quick.op_label(o) + " · " + (f"T{t.number}" if t else f"inherits T{inh.number}" if inh
+                                                else "no tool") + ("" if o.enabled else " · off")
             it = QTreeWidgetItem(g_ops, [f"{n}. {o.name or quick.op_label(o)}", info])
             it.setData(0, ROLE, ("op", o.id))
             st = self.op_state.get(o.id)

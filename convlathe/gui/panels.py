@@ -305,18 +305,26 @@ class NgcPanel(QWidget):
             state = f" · {decision.state.value}" if decision is not None and not self.draft else ""
             self.info.setText(f"{head}{post.units.value} · {len(post.text.splitlines())} lines · "
                               f"rev {post.job_revision} · sha256 {post.digest[:12]}{state}"
-                              + ("   ⚠ STALE: job changed since generation" if stale else ""))
+                              + ("   ⚠ Previous revision. Generate (F5) to update." if stale else ""))
         self.info.setProperty("role", "error" if self.draft or stale else "")
         from .theme import repolish
         repolish(self.info)
         self._quiet = False
 
-    def mark_stale(self, stale: bool) -> None:
+    def mark_stale(self, stale: bool, job_revision: Optional[int] = None) -> None:
+        """R1: after a committed edit the shown program is the previous
+        revision; cross-highlighting is suspended until they match."""
         t = self.info.text().split("   ⚠")[0]
-        self.info.setText(t + ("   ⚠ STALE: job changed since generation" if stale else ""))
+        msg = ""
+        if stale:
+            msg = "   ⚠ Previous revision" + (f": the job is now at rev {job_revision}"
+                                             if job_revision is not None else "") + ". Generate (F5) to update."
+        self.info.setText(t + msg)
         self.info.setProperty("role", "error" if stale or getattr(self, "draft", False) else "")
         from .theme import repolish
         repolish(self.info)
+        if stale:
+            self.text.show_lines([])
 
     def show_move(self, move_id: Optional[str], cycle: Optional[str] = None) -> None:
         """Highlight the lines of a move. For a native cycle parent only the cycle

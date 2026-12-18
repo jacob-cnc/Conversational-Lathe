@@ -674,6 +674,55 @@ class ContextForm(QScrollArea):
         self.units = units
         self.refresh()
 
+    # ---- pending local edits (R1, UX review 5.2 §1 item 5) --------------------
+    def flush_pending(self) -> None:
+        """Commit every debounced field and table now (Generate resolves
+        outstanding edits before it plans)."""
+        body = self.widget()
+        if body is None:
+            return
+        for pf in body.findChildren(ParamForm):
+            if pf._pending is not None:
+                pf._timer.stop()
+                pf._flush()
+        for tb in body.findChildren(LiveTable):
+            if tb._timer.isActive():
+                tb.commit()
+
+    def pending_items(self) -> list:
+        """[(widget, description)] of entries kept locally because they are
+        incomplete: invalid fields and incomplete or held table rows. The
+        view keeps showing the last valid values for these."""
+        body = self.widget()
+        if body is None:
+            return []
+        out = []
+        for tb in body.findChildren(LiveTable):
+            _v, bad, _p, held = tb._parse()
+            rows = sorted(set(bad) | set(held))
+            if rows:
+                out.append((tb, f"{tb.title() or 'Table'} row {', '.join(str(r + 1) for r in rows)}"))
+        for w in body.findChildren(QWidget):
+            if bool(w.property("invalid")) and not any(w is t or t.isAncestorOf(w) for t, _d in out):
+                name = w.objectName()
+                lab = name[2:] if name.startswith("f:") else (name or "field")
+                out.append((w, lab))
+        return out
+
+    def focus_pending(self) -> bool:
+        items = self.pending_items()
+        if not items:
+            return False
+        w = items[0][0]
+        self.ensureWidgetVisible(w)
+        w.setFocus()
+        return True
+
+    def revert_pending(self) -> None:
+        """Drop local incomplete entries: rebuild the form from the job."""
+        self._keep_once = False
+        self.refresh()
+
     def show_item(self, kind: str, ident: Optional[str]) -> None:
         if self._keep_once and (kind, ident) == self.sel and self.widget() is not None:
             return

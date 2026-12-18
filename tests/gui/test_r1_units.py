@@ -112,3 +112,62 @@ def test_step_note_names_meaning_and_edge_limit():
     op.params["direction"] = "z"
     op.params["doc"] = 0.5
     assert "change in diameter" in _step_note(op, t, Units.MM)
+
+
+def _rough_selected(w):
+    w.quick_turn(28.0, 0.0, -40.0, 32.0, "od")
+    rough = next(o for o in w.doc.job.operations if o.type == "rough_turn")
+    w.select("op", rough.id)
+    return rough
+
+
+def test_pending_entry_visible_and_generate_resolves(window, monkeypatch):
+    from PyQt5.QtWidgets import QLineEdit
+    w = window
+    rough = _rough_selected(w)
+    field = w.form.widget().findChild(QLineEdit, "f:doc")
+    field.setText("-")                                   # incomplete: kept local
+    field.textEdited.emit("-")
+    w.form.flush_pending()
+    w._poll_pending()
+    assert w._pending_n == 1 and "1 unfinished entry in the form" in w.steps.hint.text()
+    asked = []
+    monkeypatch.setattr(w, "_ask_pending", lambda items: asked.append(items) or "correct")
+    before = w.post_rev
+    w.generate(want_post=True)
+    assert asked and w.post_rev == before               # nothing generated; field focused
+    monkeypatch.setattr(w, "_ask_pending", lambda items: "revert")
+    res = w.generate(want_post=True)
+    assert res is not None and w.form.pending_items() == []
+    assert rough.params["doc"] == w.doc.job.operation(rough.id).params["doc"]
+
+
+def test_committed_edit_marks_review_and_ngc_previous(window):
+    w = window
+    rough = _rough_selected(w)
+    res = w.generate(want_post=True)
+    assert res.decision is not None
+    assert "Previous revision" not in w.ngc.info.text() and not w.review.banner.isVisibleTo(w.review)
+    w.doc.edit("doc", lambda j: j.operation(rough.id).params.__setitem__("doc", 0.7))
+    assert "Previous revision" in w.ngc.info.text()
+    assert w.review.banner.isVisibleTo(w.review) and "Previous revision" in w.review.banner.text()
+    shown = []
+    w.ngc.show_move = lambda mid, cycle=None: shown.append(mid)
+    if w._seq is not None and w._seq.spans:
+        w._seek(0)
+        assert shown == [] or shown == [None]           # cross-highlight suspended
+    w.generate(want_post=True)
+    assert "Previous revision" not in w.ngc.info.text() and not w.review.banner.isVisibleTo(w.review)
+
+
+def test_stage_summary_names_missing_tool():
+    from convlathe.gui.workspace import inherited_tool, stage_summary
+    from convlathe.model.document import Job, Operation, ProjectTool
+    j = Job()
+    j.tools = [ProjectTool("t1", 1)]
+    j.operations = [Operation("a", "rough_turn", tool_id="t1"), Operation("b", "finish"),
+                    Operation("c", "quick_moves"), Operation("d", "event")]
+    assert stage_summary(j) == "4 operations · 1 needs a tool"
+    assert inherited_tool(j, j.operations[2]).number == 1
+    j.operations[1].tool_id = "t1"
+    assert stage_summary(j) == "4 operations · ready to generate"

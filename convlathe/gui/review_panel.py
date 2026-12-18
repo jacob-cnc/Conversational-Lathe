@@ -102,6 +102,7 @@ def review_summary(result, job, profile, review_findings=None) -> dict:
         1 for f in getattr(result, "findings", []) or []
         if f.severity.value == "acknowledge" and f.key not in set(job.acknowledged))
     return {
+        "revision": getattr(job, "revision", None),
         "operations": len(ops),
         "disabled": len(job.operations) - len(ops),
         "tools": tools,
@@ -137,6 +138,12 @@ class ReviewPanel(QScrollArea):
         self.setWidgetResizable(True)
         body = QWidget()
         self.lay = QVBoxLayout(body)
+        self.banner = QLabel()
+        self.banner.setObjectName("reviewPrevious")
+        self.banner.setWordWrap(True)
+        self.banner.setProperty("role", "error")
+        self.banner.setVisible(False)
+        self.lay.addWidget(self.banner)
         self.label = QLabel()
         self.label.setTextFormat(Qt.RichText)
         self.label.setWordWrap(True)
@@ -148,8 +155,18 @@ class ReviewPanel(QScrollArea):
         self.summary: Optional[dict] = None
         self.set_result(None, None, None)
 
+    def mark_previous(self, job_revision: int) -> None:
+        """R1: a committed edit makes the shown review the previous revision."""
+        prev = self.summary is not None and self.summary.get("revision") is not None \
+            and self.summary["revision"] != job_revision
+        self.banner.setVisible(bool(prev))
+        if prev:
+            self.banner.setText(f"Previous revision: this review is for rev {self.summary['revision']}, "
+                                f"the job is now at rev {job_revision}. Generate (F5) to update.")
+
     def set_result(self, result, job, profile, review_findings=None) -> None:
         t = theme.current()
+        self.banner.setVisible(False)
         if result is None or job is None:
             self.summary = None
             self.label.setText(f"<p style='color:{t.muted}'>Generate (F5) to review the program: "

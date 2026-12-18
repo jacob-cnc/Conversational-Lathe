@@ -23,7 +23,7 @@ from . import inspect as inspect_tool
 from .document import Document
 from .refine import INSPECT_DZ, INSPECT_MAX_WINDOW, SETUP, Refiner, StockWorker, auto_spacing, snap_window
 from .workspace import (PLAY_SPEED_DEFAULT, PLAY_SPEED_MAX, PLAY_SPEED_MIN, EmptyCard, ReadoutRow, StepStrip,
-                        Toast, attach_overlay, is_empty, step_status)
+                        Toast, attach_overlay, is_empty, stage_summary, step_status)
 from ..preview.timing import FRAME_MS, Player
 from .forms import ContextForm
 from .panels import FindingsPanel, NgcPanel, QuickEntry, TouchTracker
@@ -71,6 +71,7 @@ class MainWindow(QMainWindow):
         self.result: Optional[api.GenerateResult] = None
         self.result_rev = -1
         self.post_rev = -1
+        self._pending_n = 0            # R1: incomplete local entries, shown outside the form
         self.sel = ("job", None)
         self._seq = None               # preview.sequence.Sequence: slider positions are its spans
         self._play_cur = None          # (span, fraction) or None for the overview
@@ -92,6 +93,10 @@ class MainWindow(QMainWindow):
         self._build_actions()
         inspect_tool.install(self)            # F12 codes + Shift+F12 legend, as in the mill app
         self._connect()
+        self._pending_timer = QTimer(self)
+        self._pending_timer.setInterval(400)
+        self._pending_timer.timeout.connect(self._poll_pending)
+        self._pending_timer.start()
 
         # background preview: Regenerator plans on a worker thread and drops
         # stale results; the signal marshals the result to the Qt thread.
@@ -546,7 +551,9 @@ class MainWindow(QMainWindow):
             self.set_units(want)
         else:
             self._update_units_badge()
-        self.ngc.mark_stale(self.post_rev >= 0 and self.post_rev != job.revision)
+        prev = self.post_rev >= 0 and self.post_rev != job.revision
+        self.ngc.mark_stale(prev, job.revision)          # R1: "previous revision" at once
+        self.review.mark_previous(job.revision)
         self._zones_cache.clear()
         self._stage = None
         self._update_chrome()
@@ -666,7 +673,10 @@ class MainWindow(QMainWindow):
         nxt = next((k for k in ("setup", "part", "tools", "ops") if st[k] == "todo"), None)
         hints = {"setup": "Next: declare stock or a blank", "part": "Next: describe the part",
                  "tools": "Next: add a tool", "ops": "Next: add an operation"}
-        self.steps.set_status(st, hints.get(nxt, "Ready to generate" if job.operations else ""))
+        hint = hints.get(nxt) or stage_summary(job, getattr(self, "_pending_n", 0))
+        if nxt and getattr(self, "_pending_n", 0):
+            hint += f" · {self._pending_n} unfinished entr{'y' if self._pending_n == 1 else 'ies'} in the form"
+        self.steps.set_status(st, hint)
         self.empty_card.setVisible(is_empty(job))
         if self.empty_card.isVisible():
             self.empty_card.raise_()
@@ -845,7 +855,42 @@ class MainWindow(QMainWindow):
         self._show_findings(res)
         self.findings.set_checking(False, r.seconds if not r.error else None)
 
+    def _ask_pending(self, items) -> str:
+        """Generate found entries kept locally: correct them or revert them.
+        Returns "correct" or "revert" (tests replace this)."""
+        names = "; ".join(d for _w, d in items[:3])
+        box = QMessageBox(QMessageBox.Warning, "Unfinished entries",
+                          f"{len(items)} entr{'y is' if len(items) == 1 else 'ies are'} incomplete and not part "
+                          f"of the job yet ({names}). The preview shows the last valid values.", parent=self)
+        fix = box.addButton("Correct it", QMessageBox.AcceptRole)
+        box.addButton("Revert and generate", QMessageBox.DestructiveRole)
+        box.setDefaultButton(fix)
+        box.exec_()
+        return "correct" if box.clickedButton() is fix else "revert"
+
+    def _resolve_pending(self) -> bool:
+        """R1: on Generate, commit outstanding edits; focus or revert the
+        incomplete ones. False = the operator chose to correct first."""
+        self.form.flush_pending()
+        items = self.form.pending_items()
+        if not items:
+            return True
+        if self._ask_pending(items) == "correct":
+            self.form.focus_pending()
+            self.notify("Finish or clear the highlighted entry, then Generate again", 6000, "warn")
+            return False
+        self.form.revert_pending()
+        return True
+
+    def _poll_pending(self) -> None:
+        n = len(self.form.pending_items())
+        if n != self._pending_n:
+            self._pending_n = n
+            self._update_chrome()
+
     def generate(self, want_post: bool = True) -> Optional[api.GenerateResult]:
+        if want_post and not self._resolve_pending():
+            return self.result if self.result_rev == self.doc.job.revision else None
         if want_post:
             self.touch.generated = True          # UX21: Generate shows every check
         job = self.doc.job
@@ -1022,7 +1067,10 @@ class MainWindow(QMainWindow):
         self.view.set_playback(span, fraction)
         if prev is None or seq.spans[prev[0]].parent_id != sp.parent_id:
             cyc = seq.cycle_parents.get(sp.parent_id) if sp.parent_id else None
-            self.ngc.show_move(sp.parent_id, cycle=cyc)
+            if self.post_rev == self.doc.job.revision:   # R1: ids of another revision may collide
+                self.ngc.show_move(sp.parent_id, cycle=cyc)
+            else:
+                self.ngc.show_move(None)
         u = self.units
         p = sp.point_at(fraction)
         loc = (f"Z{from_internal(p[0], Kind.AXIAL, u):.3f} "
@@ -1228,6 +1276,11 @@ class MainWindow(QMainWindow):
     def _ngc_line(self, move_ids) -> None:
         seq = self._seq
         if not self.result or seq is None:
+            return
+        if self.post_rev != self.doc.job.revision:
+            # R1: an old line and a new pass can share an id; no cross-highlight
+            if move_ids:
+                self.notify("This NGC is from a previous revision. Generate (F5) to link it again.", 5000, "warn")
             return
         for mid in move_ids:
             i = seq.first_span_of(mid)
