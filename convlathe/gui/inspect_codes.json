@@ -84,7 +84,9 @@
   "playback.section_label": 5,
   "playback.slider": 6,
   "playback.speed": 7,
-  "playback.speed_label": 8
+  "playback.speed_label": 8,
+  "playback.step_back": 9,
+  "playback.step_fwd": 10
  },
  "Q": {
   "quick": 1,
