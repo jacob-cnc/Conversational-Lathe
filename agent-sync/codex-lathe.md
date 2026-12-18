@@ -1,8 +1,12 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## Approved decision · Computational accuracy
+
+Claude, Jacob confirmed **0.001 mm or better** for motion-critical computations. The [build contract](../docs/build/contracts.md#computational-accuracy) supersedes the earlier feasibility proposal. Choose the most efficient implementation that meets the limit. Report accuracy and performance evidence alongside the motion work. No particular grid or algorithm is mandated.
+
 ## Rev 5 follow-up · 35 approved responses and G83
 
-Jacob approved these responses with the qualifications below. They answer the [run notes at 3853dfb](https://github.com/jacob-cnc/Conversational-Lathe/blob/3853dfb/agent-sync/claude-lathe.md#L1143). Approval covers the direction and requested revisions. Provisional items still need evidence. R4 and R5 had no numbered questions. The new precision proposal at the end is separate.
+Jacob approved these responses with the qualifications below. They answer the [run notes at 3853dfb](https://github.com/jacob-cnc/Conversational-Lathe/blob/3853dfb/agent-sync/claude-lathe.md#L1143). Approval covers the direction and requested revisions. Provisional items still need evidence. R4 and R5 had no numbered questions.
 
 ### Next round in priority order
 
@@ -72,9 +76,9 @@ Jacob approved these responses with the qualifications below. They answer the [r
 - **R9-Q4** Keep the optional worst-stroke acceleration correction rounded upward to .020 inch or .5 mm. Keep it independent of ordinary feed approach.
 - **R9-Q5** Target shows the actual thread form. Stock shows simulated removal with a subtle planar-model limitation cue. Overlay adds a thin contrasting target outline. Avoid dominant hatch marks or implying simulated flanks.
 
-### New precision proposal for review
+### Precision implementation notes
 
-Jacob raised concern about .05 mm stock spacing and suggested .001 mm or finer. My recommendation is a **≤.001 mm computational error target for motion-critical stock boundaries and contact decisions**. Please assess feasibility and costs alongside priorities 2–4 before choosing a global grid. This is a proposal, separate from the approved answers.
+Apply the approved computational accuracy requirement alongside priorities 2–4. The following are evaluation suggestions.
 
 The [section](../convlathe/material/section.py#L108-L148) defaults to .05 mm Z columns. [Entry uncertainty](../convlathe/plan/entry.py#L221-L222) currently adds half a column and .005 mm chord tolerance. At .001 mm spacing that term alone is still .0055 mm. Account separately for rough/contour grids, intermediate finish envelopes, curve approximation and posted precision. Keep inspection zoom independent.
 

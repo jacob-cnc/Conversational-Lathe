@@ -26,6 +26,14 @@ workstream's branch.
 * Manual spindle on Industry ZX: no CSS, S is advisory, `M3` enables encoder
   feedback for G95.
 
+## Computational accuracy
+
+Jacob approved **0.001 mm (1 µm) or better** as the maximum absolute computational error for motion-critical geometry. This covers remaining stock boundaries, roughing and intermediate finishing envelopes, compensated paths and predicted distance to first material contact. Apply the limit to the resulting calculation across all approximation steps. Grid spacing alone does not establish accuracy.
+
+Claude owns the implementation choice. Use whichever method meets the requirement efficiently. Preserve analytic geometry where practical. Display refinement must never change planning or validation. Use sufficient posting precision to preserve the calculated geometry and check rounded output separately. Keep machine accuracy and uncertainty about actual stock distinct from computational error.
+
+Compare against analytic or independently finer references. Report worst errors, changed motion decisions, regeneration time and memory. Include thin features between samples, shallow tapers, arcs, grazing contact and long parts. Flag unresolved cases explicitly. This is an acceptance requirement pending verification.
+
 ## Modules and owners
 
 | Module | Contract | Owner |
