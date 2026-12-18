@@ -72,6 +72,11 @@ class TargetColumns:
         return any(r is not None for r in self.outer) or any(r is not None for r in self.inner)
 
 
+def _is_profile_groove(p: dict) -> bool:
+    from ..planners.profile_groove import is_profile_groove
+    return is_profile_groove(p)
+
+
 def _feature_bounds(f, job=None) -> List[Tuple[str, List[Tuple[float, float]]]]:
     """[(side, polyline [(z, r)])] of a feature's radial boundary; side od|id."""
     p = f.params or {}
@@ -82,6 +87,16 @@ def _feature_bounds(f, job=None) -> List[Tuple[str, List[Tuple[float, float]]]]:
             p = dict(p, d_floor=rf)
     side = getattr(f, "side", "od") or "od"
     try:
+        if f.kind == "groove" and not p.get("profile") and _is_profile_groove(p):
+            # trapezoid shorthand (G05): exact target from the same vertices
+            # the planner uses, so unreachable material shows as residual
+            from .profile import Vertex, build_chain
+            from ..planners.profile_groove import trapezoid_vertices
+            d_top = p.get("d_top") or ((job.setup.blank or {}).get("d_outer") if job is not None else None)
+            if d_top:
+                pts = build_chain([Vertex.from_dict(v) for v in trapezoid_vertices(p, float(d_top))]
+                                  ).chain.polyline(CHORD_TOL)
+                return [(side if side in ("od", "id") else "od", [(float(a), float(b)) for a, b in pts])]
         if f.kind == "groove" and not p.get("profile") and "d_floor" in p and "width" in p:
             w, zr = float(p["width"]), float(p.get("z_ref", 0.0))
             edge = p.get("ref_edge", "front")
@@ -127,7 +142,7 @@ def target_columns(job, z_min: float, dz: float, n: int) -> TargetColumns:
             tc.root_outer[i] = root / 2 if cur is None else min(cur, root / 2)
     for f in job.features:
         for side, pts in _feature_bounds(f, job):
-            approx = f.kind in ("thread", "hole") or (f.kind == "groove" and not (f.params or {}).get("profile"))
+            approx = f.kind in ("thread", "hole") or (f.kind == "groove" and not _is_profile_groove(f.params or {}))
             if approx:
                 tc.approximate.append(f.id)
             for (za, ra), (zb, rb) in zip(pts, pts[1:]):
