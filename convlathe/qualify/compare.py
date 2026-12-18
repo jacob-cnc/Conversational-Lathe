@@ -81,9 +81,8 @@ def model_steps(text: str, line: int, to_mm: float, start: Tuple[float, float]) 
         steps = g76_motion(start, w["Z"] * to_mm, w["I"] * half, w["J"] * half, w["K"] * half,
                            w.get("Q", 0.0), w.get("R", 1.0), int(w.get("H", 0)), unit=to_mm)
         return g, [(k, z, r) for k, z, r in steps]
-    from ..replay.cycles import G83_RAPID_DELTA_IN, drill_points
-    delta = G83_RAPID_DELTA_IN * 25.4
-    pts = drill_points(g, w["R"] * to_mm, w["Z"] * to_mm, w.get("Q", 0.0) * to_mm, delta)
+    from ..replay.cycles import posted_drill_points
+    pts = posted_drill_points(g, w["R"], w["Z"], w.get("Q", 0.0), to_mm)
     return g, [(k, z, start[1]) for k, z in pts]
 
 

@@ -24,6 +24,7 @@ class PostResult:
     digest: str = ""
     job_revision: int = 0
     findings: list = field(default_factory=list)
+    cycle_residuals: Dict[str, float] = field(default_factory=dict)  # N1: drill move id -> worst |dz| mm
 
 
 def post(plan, job, profile, units=None) -> PostResult:
