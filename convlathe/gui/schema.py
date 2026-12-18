@@ -212,17 +212,14 @@ TOOL_FIELD.update({
                       tip="Deepest radial plunge the blade allows (part-off: largest radius it reaches)"),
     "ref_corner": F("ref_corner", "Touched-off corner", widget="choice", choices=("back", "front", "center"),
                     tip="Blade edge the offset is measured on: back (-Z), front (+Z) or center"),
-    "face_ref": F("face_ref", "Reference", widget="choice", choices=("inner", "outer", "center"),
-                  tip="Point of the face-groove blade the offset is measured on: inner edge (Q2 usual), "
-                      "outer edge (Q3 usual) or the middle of the width"),
-    "nose_radius_outer": F("nose_radius_outer", "Outer corner radius", Kind.RADIUS,
-                           tip="Face groove: outer corner radius when it differs from the inner one"),
+    "face_ref": F("face_ref", "Touched-off corner", widget="choice", choices=("inner", "outer"),
+                  tip="Face-groove blade corner the offset is measured on"),
     "face_d_min": F("face_d_min", "Face groove min Ø", Kind.DIAMETER),
     "face_d_max": F("face_d_max", "Face groove max Ø", Kind.DIAMETER),
     "end_angle": F("end_angle", "End-edge angle", Kind.ANGLE),
 })
 TOOL_EXTRA_KEYS = ("kappa", "usable_edge", "mount_confirmed", "groove_depth", "ref_corner",
-                   "face_ref", "face_d_min", "face_d_max", "end_angle", "style", "nose_radius_outer")
+                   "face_ref", "face_d_min", "face_d_max", "end_angle", "style")
 
 # kind -> (basic keys, advanced keys). Style, insert and Q have their own
 # widgets in the editor; hidden fields keep their stored values (UX12).
@@ -232,8 +229,7 @@ TOOL_FIELDS = {
     "bore": (("nose_radius", "reach", "min_bore"), _TURN_ADV),
     "groove_od": (("width", "groove_depth", "ref_corner"), ("nose_radius", "lateral")),
     "groove_id": (("width", "groove_depth", "reach", "min_bore", "ref_corner"), ("nose_radius", "lateral")),
-    "groove_face": (("width", "reach", "face_ref", "face_d_min", "face_d_max"),
-                    ("nose_radius", "nose_radius_outer", "lateral")),
+    "groove_face": (("width", "reach", "face_ref", "face_d_min", "face_d_max"), ("nose_radius", "lateral")),
     "part": (("width", "groove_depth", "ref_corner"), ("nose_radius",)),
     "drill": (("diameter", "point_angle", "reach"), ()),
     "thread_od": (("nose_radius",), ("front_angle", "back_angle")),

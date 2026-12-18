@@ -2,10 +2,8 @@
 
 Feature ``groove`` with side "face": ``z_face`` (face the groove opens on),
 ``depth`` (axial, toward -Z) or ``z_floor``, ``d_inner`` and ``d_outer``
-(groove walls, diameters). Tool ``groove_face``: the schedule is computed
-for the inner (toward the axis) corner nose and every move is then placed at
-the plan point of the tool's reference (inner, outer or center, with both
-corner radii) through tools/face_blade.py (TE-2).
+(groove walls, diameters). Tool ``groove_face``: reference is the inner
+(toward the axis) corner nose; the blade extends outward by ``width``.
 ``tool.extra["first_cut_d"] = [d_min, d_max]`` is the diameter range the
 holder's curvature allows for the first plunge (A6): the first plunge is
 placed inside it or the operation refuses. Later plunges step across the
@@ -24,11 +22,8 @@ from ._common import clearances, info, p, pf, refuse, warn
 
 def plan_face_groove(op, ctx, tool, feat, res: OpResult) -> OpResult:
     g = feat.params
-    from ..tools.face_blade import face_blade
-    fb = face_blade(tool)
-    nr = fb.nr_in                             # inner corner: the schedule's frame
+    nr = max(float(tool.nose_radius or 0.0), 0.0)
     w = float(tool.width or 0.0)
-    shift = fb.plan_from_inner()              # inner nose centre -> plan point
     if tool.kind != "groove_face":
         res.findings.append(refuse(op, "TOOL_SIDE", f"T{tool.number} is not a face grooving tool."))
         return res
@@ -65,7 +60,7 @@ def plan_face_groove(op, ctx, tool, feat, res: OpResult) -> OpResult:
     else:
         res.findings.append(warn(op, "FIRST_CUT_UNKNOWN", f"T{tool.number} has no first-cut diameter "
                                  "range; holder curvature against the groove walls is unchecked."))
-    step = min(pf(op, "step", max(fb.flat, w * 0.5)), w)
+    step = min(pf(op, "step", max(w - 2 * nr, w * 0.5)), w)
     span = max(rc_hi - rc_lo, 0.0)
     n = 1 if span < 1e-9 else int(math.ceil(span / step - 1e-9)) + 1
     rs = [rc_hi - span * i / (n - 1) for i in range(n)] if n > 1 else [rc_hi]
@@ -80,7 +75,7 @@ def plan_face_groove(op, ctx, tool, feat, res: OpResult) -> OpResult:
     moves: List[Move] = []
 
     def mv(kind, z, r, purpose, pid, f=None):
-        moves.append(Move(kind, (z + shift[0], r + shift[1]), purpose, feed=f, op_id=op.id, pass_id=pid,
+        moves.append(Move(kind, (z, r), purpose, feed=f, op_id=op.id, pass_id=pid,
                           removes=kind is not MoveKind.RAPID, comp="computer"))
 
     mv(MoveKind.RAPID, z_top + clr_z, rs[0], Purpose.APPROACH, 0)
@@ -113,6 +108,6 @@ def plan_face_groove(op, ctx, tool, feat, res: OpResult) -> OpResult:
                                  "the leave stays for another operation."))
     res.moves = moves
     res.start, res.end = moves[0].end, moves[-1].end
-    res.stats.update({"plunges": len(rs), "first_plunge_r": rs[0] + shift[1], "z_floor": z_floor,
-                      "side": "face", "reference": fb.ref})
+    res.stats.update({"plunges": len(rs), "first_plunge_r": rs[0], "z_floor": z_floor,
+                      "side": "face"})
     return res
