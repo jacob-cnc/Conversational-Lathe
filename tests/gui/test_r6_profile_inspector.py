@@ -166,6 +166,7 @@ def window(tmp_path, monkeypatch):
     w.show()
     yield w
     w.doc.svc._saved_digest = w.doc.svc._digest()
+    w.quick.clear_draft()              # R1: closing with a Quick Turning draft asks first
     w.close()
 
 
@@ -264,3 +265,124 @@ def test_face_options_follow_active_stages(window):
     _find(body, QCheckBox, "profile_finish_on").setChecked(False)
     _APP.processEvents()
     assert _find(window.form.widget(), QCheckBox, "profile_face_first") is None
+
+
+# ---- Quick Turning ---------------------------------------------------------------------------
+
+def test_journal_preview_consequence_line():
+    from convlathe.gui import quick
+    job = Job()
+    pv = quick.journal_preview(job, 28.0, 0.0, -22.0, 32.0, "od")
+    assert pv["text"] == "Rough + finish · T1 both · local stock · along Z" and not pv["problem"]
+    assert pv["assumed"] and "assumed OD turning tool template" in pv["assumed"][0]
+    ensure_tool(job, 1, "turn_od")
+    pv = quick.journal_preview(job, 28.0, -22.0, 0.0, None, "od", "both", None, 2, "x")
+    assert pv["text"] == "Rough + finish · T1 → T2 · stock from setup · along X"
+    assert pv["swapped"] and (pv["front"], pv["back"]) == (0.0, -22.0)
+    assert len(pv["assumed"]) == 1 and pv["assumed"][0].startswith("T2")
+    pv = quick.journal_preview(job, 22.0, 0.0, -20.0, 24.0, "id", "finish")
+    assert pv["text"].startswith("Finish only · T2 · existing bore") and "along" not in pv["text"]
+    assert "smaller than the finished bore" in pv["problem"]
+
+
+def _type(w, text):
+    from PyQt5.QtTest import QTest
+    w.setFocus()
+    w.clear()
+    QTest.keyClicks(w, text)
+
+
+def _ret(w, ctrl=False):
+    from PyQt5.QtTest import QTest
+    QTest.keyClick(w, Qt.Key_Return, Qt.ControlModifier if ctrl else Qt.NoModifier)
+    _APP.processEvents()
+
+
+from PyQt5.QtCore import Qt  # noqa: E402
+
+
+def test_quick_turning_keyboard_flow_makes_one_profile(window):
+    w = window
+    w._empty_action("quick")
+    _APP.processEvents()
+    q = w.quick
+    assert w.quick_box.is_open() and q.d.hasFocus()
+    _type(q.d, "28")
+    _ret(q.d)                                       # incomplete: Return advances
+    assert q.zf.hasFocus() and not w.doc.job.operations
+    _type(q.zf, "-22")
+    _type(q.zb, "0")                                # typed back to front
+    assert q.swap_row.isVisibleTo(q) and "front Z0" in q.swap_note.text()
+    _type(q.stock, "32")
+    assert q.preview.text() == "Rough + finish · T1 both · local stock · along Z"
+    assert q.assumed.isVisibleTo(q)                 # T1 does not exist yet
+    n = len(w.doc.svc._undo)
+    _ret(q.stock)
+    ops = w.doc.job.operations
+    assert [o.type for o in ops] == ["profile"] and len(w.doc.svc._undo) == n + 1
+    f = w.doc.job.feature(ops[0].feature_ids[0])
+    assert (f.params["z_front"], f.params["z_back"]) == (0.0, -22.0)
+    assert (q.zf.text(), q.zb.text()) == ("0", "-22")        # the fields agree with what was made
+    assert w.sel == ("op", ops[0].id) and w.quick_box.is_open() and q.after.isVisibleTo(q)
+    _ret(q.d)                                       # a second Return adds nothing
+    assert len(w.doc.job.operations) == 1 and "just added" in q.msg.text()
+    w.doc.undo()                                    # one undo removes op, feature, stock and tool
+    assert not w.doc.job.operations and not w.doc.job.features and not w.doc.job.setup.stock
+    assert not w.doc.job.tools
+
+
+def test_quick_turning_repeat_is_explicit_and_ctrl_enter(window):
+    w = window
+    q = w.quick
+    w._empty_action("quick")
+    _type(q.d, "28")
+    _type(q.zf, "0")
+    _type(q.zb, "-10")
+    _ret(q.d, ctrl=True)                            # Ctrl+Enter from any field
+    assert len(w.doc.job.operations) == 1
+    q.btn.click()                                   # same values: warn first
+    assert len(w.doc.job.operations) == 1
+    q.btn.click()                                   # pressed again: explicit duplicate
+    assert len(w.doc.job.operations) == 2
+
+
+def test_add_next_diameter_and_edit_stage(window):
+    w = window
+    q = w.quick
+    w._empty_action("quick")
+    _type(q.d, "28")
+    _type(q.zf, "0")
+    _type(q.zb, "-22")
+    _ret(q.zb)
+    q.next_btn.click()
+    _APP.processEvents()
+    assert q.zf.text() == "-22" and q.d.text() == "" and q.zb.text() == "" and q.d.hasFocus()
+    _type(q.d, "34")
+    _type(q.zb, "-40")
+    _ret(q.zb)
+    ops = w.doc.job.operations
+    assert len(ops) == 2
+    f2 = w.doc.job.feature(ops[1].feature_ids[0])
+    assert (f2.params["d"], f2.params["z_front"], f2.params["z_back"]) == (34.0, -22.0, -40.0)
+    q.edit_finish_btn.click()
+    _APP.processEvents()
+    from convlathe.gui.forms import ParamForm
+    body = w.form.widget()
+    assert w.sel == ("op", ops[1].id) and not w.quick_box.is_open()
+    assert body.findChild(ParamForm, "profile_finish_fields").isVisibleTo(body)
+    assert not body.findChild(ParamForm, "profile_rough_fields").isVisibleTo(body)
+
+
+def test_quick_turning_id_and_options(window):
+    w = window
+    q = w.quick
+    q.set_side("id")
+    assert q.labels[3].text().startswith("Existing bore Ø") and q.btn.text() == "Add ID Profile"
+    q.stages.setCurrentIndex(q.stages.findData("rough"))
+    q.rough_t.setText("5")
+    op_id = w.quick_turn(22.0, 0.0, -20.0, 20.0, "id")
+    op = w.doc.job.operation(op_id)
+    assert op.params["side"] == "id" and not op.params["finish"]["enabled"]
+    assert w.doc.job.tool(op.params["rough"]["tool_id"]).number == 5
+    assert w.doc.job.tool(op.params["rough"]["tool_id"]).kind == "bore"
+    assert w.doc.job.setup.stock[0]["kind"] == "id" and w.doc.job.setup.stock[0]["d"] == 20.0

@@ -58,15 +58,18 @@ def quick_journal(job: Job, d: float, z_front: float, z_back: float,
 def quick_profile(job: Job, d: float, z_front: float, z_back: float,
                   stock_d: Optional[float] = None, side: str = "od", rough_tool: Optional[int] = 1,
                   finish_tool: Optional[int] = None, rough: bool = True, finish: bool = True,
-                  direction: str = "z", name: str = "") -> dict:
+                  direction: str = "z", name: str = "", name_units=None) -> dict:
     """Quick Turning (UX review 5.2 §3 A): one diameter and two Z limits (mm)
     become a straight span feature, an optional local stock declaration
     (stock Ø for OD, existing bore Ø for ID) and ONE OD or ID Profile with
     the rough and finish stages linked to it. Z limits are normalized
     (front = larger Z). Tools that do not exist yet are added as assumed
-    template tools (``extra["template"]``). Returns the created ids."""
+    template tools (``extra["template"]``). The generated name uses the
+    shared formatter in ``name_units`` (R1). Returns the created ids."""
+    from .units import Kind, display
     zf, zb = max(z_front, z_back), min(z_front, z_back)
-    label = f"{'Ø' if side == 'od' else 'Bore Ø'}{d:g}"
+    nu = Units.parse(name_units) if name_units is not None else job.units
+    label = f"{'Ø' if side == 'od' else 'Bore Ø'}{display(d, Kind.DIAMETER, nu)}"
     feat = Feature(new_id("feat"), "span", name=label, side=side,
                    params={"d": d, "z_front": zf, "z_back": zb})
     job.features.append(feat)

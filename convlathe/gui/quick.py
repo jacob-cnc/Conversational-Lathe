@@ -36,6 +36,47 @@ def turning_tool_number(job: Job, side: str = "od") -> int:
     return next(i for i in range(1, 1000) if i not in used)
 
 
+def journal_preview(job: Job, d: Optional[float], z_front: Optional[float], z_back: Optional[float],
+                    stock_d: Optional[float] = None, side: str = "od", stages: str = "both",
+                    rough_tool: Optional[int] = None, finish_tool: Optional[int] = None,
+                    direction: str = "z") -> dict:
+    """Quick Turning consequence line before commit (UX review 5.2 §3 A
+    item 2), e.g. "Rough + finish · T1 both · local stock · along Z".
+
+    Returns ``text``, ``assumed`` (sentences for tools that would be added
+    as templates), ``swapped`` (Z limits typed back to front), ``front`` /
+    ``back`` (normalized, mm) and ``problem`` (empty when committable)."""
+    r_on, f_on = stages in ("both", "rough"), stages in ("both", "finish")
+    rt = rough_tool if rough_tool is not None else turning_tool_number(job, side)
+    ft = finish_tool if finish_tool is not None else rt
+    parts = [{"both": "Rough + finish", "rough": "Rough only", "finish": "Finish only"}[stages]]
+    if r_on and f_on:
+        parts.append(f"T{rt} both" if rt == ft else f"T{rt} → T{ft}")
+    else:
+        parts.append(f"T{rt if r_on else ft}")
+    parts.append(("local stock" if side == "od" else "existing bore") if stock_d is not None else
+                 "stock from setup")
+    if r_on:
+        parts.append("along X" if direction == "x" else "along Z")
+    kind = "turn_od" if side == "od" else "bore"
+    assumed = []
+    for n, used in ((rt, r_on or (f_on and ft == rt)), (ft, f_on and ft != rt)):
+        if used and job.tool_by_number(n) is None:
+            assumed.append(f"T{n} does not exist yet: it will be added as an assumed "
+                           f"{'OD turning tool' if kind == 'turn_od' else 'boring bar'} template "
+                           "(check nose radius and orientation).")
+    swapped = z_front is not None and z_back is not None and z_back > z_front
+    front = max(z_front, z_back) if z_front is not None and z_back is not None else z_front
+    back = min(z_front, z_back) if z_front is not None and z_back is not None else z_back
+    problem = ""
+    if d is None or z_front is None or z_back is None:
+        problem = "Enter Ø, Z front and Z back."
+    else:
+        problem = check_journal(d, z_front, z_back, stock_d, side)
+    return {"text": " · ".join(parts), "assumed": assumed, "swapped": swapped, "front": front,
+            "back": back, "problem": problem, "rough_tool": rt, "finish_tool": ft}
+
+
 DEFAULT_PARAMS = {
     "rough_turn": {"side": "od", "direction": "z", "doc": 1.0, "depth_mode": "equal", "min_doc": 0.2,
                    "leave_radial": 0.2, "leave_axial": 0.1, "feed": 0.2, "rpm": 800},
