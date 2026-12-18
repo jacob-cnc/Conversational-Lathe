@@ -67,6 +67,26 @@ FINISH_FIELDS = [
     F("comp", "Compensation", widget="choice", choices=("auto", "computer", "control", "off")),
     F("lead_in", "Lead in", Kind.LENGTH), F("lead_out", "Lead out", Kind.LENGTH), FEED, RPM]
 
+INCOMING_FIELDS = [
+    F("incoming", "Incoming stock", widget="choice", choices=("auto", "manual"),
+      labels={"auto": "Auto (from the incoming material)", "manual": "Manual X / Z"},
+      tip="Finish only: the stock several finish cuts divide. Auto measures the material from earlier "
+          "toolpaths or the blank; unknown space is never taken as air")]
+INCOMING_MANUAL = [F("incoming_x", "Incoming X (ΔØ)", DD, tip="Stock on the part as a change in diameter"),
+                   F("incoming_z", "Incoming Z", Kind.AXIAL, tip="Stock on faces and shoulders, along Z")]
+
+
+def finish_fields(fin: dict, rough_on: bool):
+    """Finishing body fields; with roughing off and several cuts, where the
+    divided stock comes from (R2-Q3)."""
+    out = list(FINISH_FIELDS)
+    if not rough_on and int(fin.get("passes") or 1) > 1:
+        out[1:1] = INCOMING_FIELDS
+        if str(fin.get("incoming") or "auto") == "manual":
+            out[2:2] = INCOMING_MANUAL
+    return out
+
+
 LEAVE_FIELDS = [F("leave_radial", "X (ΔØ)", DD, tip="Left by roughing, as a change in diameter"),
                 F("leave_axial", "Z", Kind.AXIAL,
                   tip="Left by roughing on faces and shoulders, along Z; also the face's Z leave")]
@@ -237,10 +257,12 @@ def build(form, lay, op) -> None:
         ff.build(face_fields(side), face, units)
         ff.edited.connect(lambda k, v: edit(f"Face {k}", lambda o: ps.set_section_value(o, "face", k, v), ff))
         fl.addWidget(ff)
-        mat = QLabel(_material_text(face, prm, summ, units))
+        mat = _FaceStockLabel(form, oid)
         mat.setObjectName("profile_face_material")
         mat.setWordWrap(True)
         mat.setProperty("role", "muted")
+        mat.update_resolved()
+        form._live[f"profile_face_material:{oid}"] = mat      # follows each preview (R6-Q5)
         fl.addWidget(mat)
         if rough.get("enabled") and fin.get("enabled"):
             early = _keyed(QCheckBox("Finish face before\nprofile roughing"), "profile_face_first")
@@ -304,7 +326,7 @@ def build(form, lay, op) -> None:
     if f_on:
         ffm = ParamForm()
         ffm.setObjectName("profile_finish_fields")
-        ffm.build(FINISH_FIELDS, fin, units)
+        ffm.build(finish_fields(fin, rough_on=bool(rough.get("enabled"))), fin, units)
         ffm.edited.connect(lambda k, v: edit(f"Finish {k}", lambda o: ps.set_section_value(o, "finish", k, v), ffm))
         fsec.body_lay.addWidget(ffm)
         profile_extent.build_finish(form, fsec.body_lay, op)          # rev 5 R7
@@ -371,14 +393,20 @@ def _tool_hint(lay, job, op, side, tool_id, key) -> None:
         lay.addWidget(lab)
 
 
-def _material_text(face: dict, prm: dict, summ, units) -> str:
-    from ..units import from_internal
-    fmt = lambda v: f"{from_internal(v, Kind.AXIAL, units):.{units.decimals}f}".rstrip("0").rstrip(".")  # noqa
-    leave = f"Z leave {fmt(float(prm.get('leave_axial') or 0.0))} {units.value} (the profile's Z stock to leave)"
-    front, z = face.get("stock_front"), face.get("z")
-    if front is None:
-        return f"Stock front: Auto, from the material in the face band at this stage. {leave}."
-    if z is None:
-        return f"Stock front: measured Z{fmt(front)}. {leave}."
-    rem = max(0.0, float(front) - float(z))
-    return f"Material to remove: {fmt(rem)} {units.value} (measured front Z{fmt(front)}). {leave}."
+class _FaceStockLabel(QLabel):
+    """Auto front, source and material to remove (R6-Q5), refreshed from
+    the current plan; stale or unknown values say so."""
+
+    def __init__(self, form, oid):
+        super().__init__()
+        self.form, self.oid = form, oid
+
+    def update_resolved(self) -> None:
+        job = self.form.doc.job
+        op = job.operation(self.oid)
+        if op is None:
+            return
+        plan = self.form.plan_source() if callable(getattr(self.form, "plan_source", None)) else None
+        fs = ps.face_stock(job, op, plan, self.form.units)
+        self.setText(fs.text)
+        self.setProperty("state", fs.state + (" stale" if fs.stale else ""))
