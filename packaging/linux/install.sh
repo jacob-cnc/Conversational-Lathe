@@ -109,6 +109,14 @@ if [ "$DESKTOP" -eq 1 ] && [ "$HEADLESS" -eq 0 ]; then
     mkdir -p "$DESKTOPDIR"
     sed "s|@BINDIR@|$BINDIR|g" "$HERE/convlathe.desktop.in" > "$DESKTOPDIR/convlathe.desktop"
     chmod 644 "$DESKTOPDIR/convlathe.desktop"
+    # UX22: the app's own icon (the window sets desktop file name "convlathe")
+    ICONDIR="$PREFIX/share/icons/hicolor/256x256/apps"
+    ICON_SRC="$("$VENV/bin/python" -c 'import convlathe.gui, pathlib; print(pathlib.Path(convlathe.gui.__file__).parent / "resources" / "convlathe.png")' 2>/dev/null || true)"
+    if [ -n "$ICON_SRC" ] && [ -f "$ICON_SRC" ]; then
+        mkdir -p "$ICONDIR"
+        cp "$ICON_SRC" "$ICONDIR/convlathe.png"
+        command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q "$PREFIX/share/icons/hicolor" 2>/dev/null || true
+    fi
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOPDIR" 2>/dev/null || true
 fi
 

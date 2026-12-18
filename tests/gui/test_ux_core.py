@@ -1,0 +1,131 @@
+"""UX overhaul core: zones, refinement, crash log, +X down, pan (UX3-UX8, UX22)."""
+
+import json
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+EX = Path(__file__).resolve().parents[2] / "examples"
+
+
+def _job(name):
+    from convlathe.model.document import Job
+    return Job.from_dict(json.loads((EX / name).read_text()))
+
+
+def test_target_zones_journal():
+    from convlathe.geometry.part import part_zones
+    from convlathe.material.section import Section
+    job = _job("journal-metric.json")
+    g = Section.from_setup(job)
+    z = part_zones(job, g, None, None, (0.2, 0.1))
+    assert z.area("target") > 0
+    assert z.area("allowance") > 0
+    # allowance never overlaps the target
+    for i in range(z.n):
+        for a, b in z.cols["allowance"][i]:
+            for c, d in z.cols["target"][i]:
+                assert min(b, d) - max(a, c) <= 1e-9
+
+
+def test_empty_job_has_no_target():
+    from convlathe.geometry.part import part_zones, target_columns
+    from convlathe.material.section import Section
+    from convlathe.model.document import Job
+    job = Job()
+    g = Section.from_setup(job)
+    assert not target_columns(job, g.z_min, g.dz, g.n).known()
+    z = part_zones(job, g)
+    assert z.area("target") == 0 and z.area("stock") == 0
+
+
+def test_auto_spacing():
+    from convlathe.gui.refine import auto_spacing
+    assert auto_spacing(200.0, 1000, 0.05) is None          # zoomed out: base is fine
+    assert auto_spacing(5.0, 1000, 0.05) == 0.01
+    assert auto_spacing(0.5, 1000, 0.05) == 0.001
+
+
+def test_refiner_background_and_cache():
+    from convlathe.gui.refine import SETUP, Refiner
+    from convlathe.plan.job_planner import plan_job
+    job = _job("journal-metric.json")
+    plan = plan_job(job, checks=False)
+    got = []
+    r = Refiner(got.append)
+    key = r.request(job, plan, (SETUP, None), (-6.0, -2.0), 0.005)
+    t0 = time.time()
+    while not got and time.time() - t0 < 30:
+        time.sleep(0.05)
+    assert got and got[0].key == key and got[0].error is None and len(got[0].section) == 2
+    r.request(job, plan, (SETUP, None), (-6.0, -2.0), 0.005)      # cache hit, synchronous
+    assert len(got) == 2 and got[1].seconds == 0.0
+
+
+def test_crash_report_written(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVLATHE_LOG_DIR", str(tmp_path))
+    from convlathe.gui import crashlog
+    try:
+        raise ValueError("boom")
+    except ValueError as exc:
+        path = crashlog.write_report(type(exc), exc, exc.__traceback__, "test")
+    assert path and path.exists() and "ValueError: boom" in path.read_text()
+
+
+@pytest.fixture
+def window(tmp_path, monkeypatch):
+    pytest.importorskip("PyQt5")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("CONVLATHE_RECOVERY_DIR", str(tmp_path / "rec"))
+    from PyQt5.QtCore import QSettings
+    from PyQt5.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from convlathe.gui.main_window import MainWindow
+    w = MainWindow(settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat))
+    w.resize(1400, 900)
+    w.show()
+    yield w, app
+    w.doc.discard_recovery() if hasattr(w.doc, "discard_recovery") else None
+    w.close()
+
+
+def test_window_x_down_zones_and_pan(window):
+    from PyQt5.QtCore import QPoint, QPointF, Qt
+    w, app = window
+    assert w.empty_card.isVisible()
+    assert w.view.x_down                       # Industry ZX: +X toward the operator
+    assert w.open_path(str(EX / "journal-metric.json"))
+    assert not w.empty_card.isVisible()
+    assert w.view.zones is not None and w.view.zones.area("target") > 0
+    # +X down: a larger radius maps lower on screen
+    y_small = w.view.mapFromScene(QPointF(0, -1.0)).y()
+    y_big = w.view.mapFromScene(QPointF(0, -10.0)).y()
+    assert y_big > y_small
+    # left-drag on empty space pans even when the part fits
+    vp = w.view.viewport()
+    before = w.view.mapToScene(vp.rect().center())
+    from PyQt5.QtCore import QEvent
+    from PyQt5.QtGui import QMouseEvent
+
+    def send(kind, pos, button, buttons):
+        app.sendEvent(vp, QMouseEvent(kind, QPointF(pos), button, buttons, Qt.NoModifier))
+    start = QPoint(20, 20)
+    send(QEvent.MouseButtonPress, start, Qt.LeftButton, Qt.LeftButton)
+    for k in range(1, 6):
+        send(QEvent.MouseMove, start + QPoint(20 * k, 0), Qt.NoButton, Qt.LeftButton)
+    send(QEvent.MouseButtonRelease, start + QPoint(100, 0), Qt.LeftButton, Qt.NoButton)
+    after = w.view.mapToScene(vp.rect().center())
+    assert abs(after.x() - before.x()) > 1e-6
+    assert vp.cursor().shape() == Qt.ArrowCursor
+    assert not w.statusBar().isVisible()
+
+
+def test_window_theme_switch(window):
+    w, app = window
+    w.set_theme("light")
+    from convlathe.gui import theme
+    assert theme.current().name == "light"
+    w.set_theme("dark")
+    assert theme.current().name == "dark"

@@ -26,6 +26,7 @@ STEPS = (0.001, 0.002, 0.005, 0.01, 0.02)  # automatic spacings, mm
 MAX_COLUMNS = 20000                      # hard cap per request
 INSPECT_MAX_WINDOW = 10.0                # mm: 10 000 columns at 0.001
 CACHE_SIZE = 8
+SETUP = "__setup__"                     # stage: the declared material
 
 
 def auto_spacing(window_mm: float, viewport_px: int, base_dz: float,
@@ -68,8 +69,8 @@ class Refiner:
         self.busy = False
 
     @staticmethod
-    def key(revision, plan, op_id, window, dz) -> tuple:
-        return (revision, id(plan), op_id, round(window[0], 6), round(window[1], 6), dz)
+    def key(revision, plan, stages, window, dz) -> tuple:
+        return (revision, id(plan), tuple(stages), round(window[0], 6), round(window[1], 6), dz)
 
     def cached(self, key):
         with self._lock:
@@ -78,10 +79,14 @@ class Refiner:
                 self._cache.move_to_end(key)
             return sec
 
-    def request(self, job, plan, op_id, window, dz) -> tuple:
-        """Start (or reuse) a refinement. Returns its key; ``on_done`` gets a
-        :class:`Refined` unless a newer request superseded it."""
-        key = self.key(job.revision, plan, op_id, window, dz)
+    def request(self, job, plan, stages, window, dz) -> tuple:
+        """Start (or reuse) a refinement of each stage in ``stages``: SETUP (the
+        declared material), an op id (the material before that op) or None
+        (after the last op). Returns its key; ``on_done`` gets a
+        :class:`Refined` whose ``section`` is the tuple of sections, unless a
+        newer request superseded it."""
+        stages = tuple(stages)
+        key = self.key(job.revision, plan, stages, window, dz)
         hit = self.cached(key)
         if hit is not None:
             self.on_done(Refined(key, hit, 0.0))
@@ -92,7 +97,7 @@ class Refiner:
             self._token += 1
             token = self._token
         self.busy = True
-        threading.Thread(target=self._run, args=(token, key, snap, plan, op_id, window, dz),
+        threading.Thread(target=self._run, args=(token, key, snap, plan, stages, window, dz),
                          name="section-refine", daemon=True).start()
         return key
 
@@ -109,11 +114,21 @@ class Refiner:
         with self._lock:
             return token == self._token
 
-    def _run(self, token, key, job, plan, op_id, window, dz) -> None:
+    def _run(self, token, key, job, plan, stages, window, dz) -> None:
+        from ..material.section import Section
         from .api import high_res_section
         t0 = time.perf_counter()
+        cancel = lambda: not self._current(token)       # noqa: E731
         try:
-            sec = high_res_section(job, plan, op_id, window, dz=dz, cancel=lambda: not self._current(token))
+            out = []
+            for st in stages:
+                if st == SETUP:
+                    out.append(Section.from_setup(job, dz=dz, z_window=window))
+                else:
+                    out.append(high_res_section(job, plan, st, window, dz=dz, cancel=cancel))
+                if out[-1] is None:
+                    break
+            sec = tuple(out) if out and all(x is not None for x in out) else None
             err = None
         except Exception as exc:          # reported to the caller, never raised in the worker
             sec, err = None, f"{exc.__class__.__name__}: {exc}"
