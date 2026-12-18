@@ -22,7 +22,8 @@ from . import inspect as inspect_tool
 from .document import Document
 from .refine import INSPECT_DZ, INSPECT_MAX_WINDOW, SETUP, Refiner, auto_spacing, snap_window
 from .workspace import (PLAY_SPEED_DEFAULT, PLAY_SPEED_MAX, PLAY_SPEED_MIN, EmptyCard, ReadoutRow, StepStrip,
-                        Toast, attach_overlay, is_empty, play_interval_ms, step_status)
+                        Toast, attach_overlay, is_empty, step_status)
+from ..preview.timing import FRAME_MS, Player
 from .forms import ContextForm
 from .panels import FindingsPanel, NgcPanel, QuickEntry, TouchTracker
 from .review_panel import ReviewPanel
@@ -107,7 +108,8 @@ class MainWindow(QMainWindow):
         self._recovery_timer.timeout.connect(self.doc.write_recovery)
         self._recovery_timer.start()
         self._play_timer = QTimer(self)
-        self._play_timer.setInterval(play_interval_ms(self.speed_slider.value()))
+        self._play_timer.setInterval(FRAME_MS)       # PR C: frame clock; speed scales preview time
+        self._player = None
         self._play_timer.timeout.connect(self._play_step)
 
         # UX7: finer sections of the visible window are computed off the GUI thread
@@ -325,7 +327,7 @@ class MainWindow(QMainWindow):
         self.findings.acknowledge.connect(self._acknowledge)
         self.ngc.line_moves.connect(self._ngc_line)
         self.slider.valueChanged.connect(self._slider)
-        self.play_btn.toggled.connect(lambda on: self._play_timer.start() if on else self._play_timer.stop())
+        self.play_btn.toggled.connect(self._play_toggled)
         self.step_back_btn.clicked.connect(lambda: self.step_move(-1))
         self.step_fwd_btn.clicked.connect(lambda: self.step_move(1))
 
@@ -854,6 +856,7 @@ class MainWindow(QMainWindow):
             self.play_btn.setChecked(False)          # a replaced plan stops the clock
             self._seq = seq
             self._play_cur = None
+            self._player = Player(seq, speed=self.speed_slider.value())
         n = len(seq.spans)
         self.slider.blockSignals(True)
         self.slider.setEnabled(bool(n))
@@ -870,14 +873,19 @@ class MainWindow(QMainWindow):
     def _slider(self, pos: int) -> None:
         self._seek(pos, 1.0)
 
-    def _seek(self, span: Optional[int], fraction: float = 1.0) -> None:
+    def _seek(self, span: Optional[int], fraction: float = 1.0, from_player: bool = False) -> None:
         """Move the one playback cursor. Works even when the slider value does
         not change (explicit seeks to span 0)."""
         seq = self._seq
+        if not from_player and self._player is not None and span is not None and seq is not None and seq.spans:
+            self._player.seek_span(min(max(int(span), 0), len(seq.spans) - 1), fraction)
         if seq is None or not seq.spans or self.result is None:
             return
-        if span is None:
+        if span is None:                          # back to the overview
             self._play_cur = None
+            if self._player is not None:
+                self._player.pause()
+                self._player.started, self._player.t = False, 0.0
             self.view.set_playback(None)
             return
         span = min(max(int(span), 0), len(seq.spans) - 1)
@@ -908,22 +916,42 @@ class MainWindow(QMainWindow):
             self._show_section_for(sp.op_id)
 
     def _set_play_speed(self, percent: int) -> None:
-        if hasattr(self, "_play_timer"):
-            self._play_timer.setInterval(play_interval_ms(percent))
+        if getattr(self, "_player", None) is not None:
+            self._player.set_speed(percent)          # rebase: the tool stays put
         self.settings.setValue("playback_pct", int(percent))
 
+    def _play_toggled(self, on: bool) -> None:
+        p = self._player
+        if on and p is not None and self._seq is not None and self._seq.spans:
+            if self._play_cur is not None and not p.started:
+                p.seek_span(*self._play_cur)
+            p.play()
+            self._play_timer.start()
+        else:
+            if p is not None:
+                p.pause()
+            self._play_timer.stop()
+            if on:
+                self.play_btn.setChecked(False)
+
     def _play_step(self) -> None:
-        seq = self._seq
-        if seq is None or not seq.spans:
+        """Frame tick: distance-based preview time (PR C). Stops exactly at tool
+        changes and programmed stops, and at the end."""
+        p = self._player
+        if p is None or self._seq is None or not self._seq.spans:
             self.play_btn.setChecked(False)
             return
-        if self._play_cur is None:              # Play from overview starts at the first approach
-            self._seek(0)
-            return
-        if self._play_cur[0] >= len(seq.spans) - 1:
+        if not p.playing and not p.started:      # direct call from the overview
+            p.play()
+        events = p.tick()
+        span, frac = p.position()
+        self._seek(span, frac, from_player=True)
+        if not p.playing:
             self.play_btn.setChecked(False)
-            return
-        self._seek(self._play_cur[0] + 1)
+            stop = next((e for e in reversed(events) if e.stops), None)
+            if stop is not None:
+                what = {"tool_change": f"tool change to T{stop.tool}", "first_tool": f"first tool T{stop.tool}"}
+                self.play_label.setText(self.play_label.text() + "   ⏸ " + what.get(stop.type, stop.type))
 
     def step_move(self, delta: int) -> None:
         """Single step: pause playback and visit exact motion boundaries
