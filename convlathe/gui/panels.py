@@ -35,7 +35,8 @@ HINT_CODES = frozenset({"NO_STOCK", "STOCK_UNKNOWN", "STOCK_ASSUMED"})
 # Generate and labelled as an estimate.
 INTERFERENCE_CODES = frozenset({"RAPID_INTO_MATERIAL", "HOLDER_COLLISION", "HOLDER_CONTACT",
                                 "START_IN_MATERIAL", "OUTSIDE_TRAVEL", "OUTSIDE_LIMITS",
-                                "CROSSES_CENTRE", "COMP_OFF_OVERCUT", "PART_OVERCUT"})
+                                "CROSSES_CENTRE", "COMP_OFF_OVERCUT", "PART_OVERCUT",
+                                "PART_OVERCUT_SUSPECTED"})
 CONFIRMED = ("refuse", "acknowledge")
 
 

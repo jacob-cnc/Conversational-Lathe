@@ -649,6 +649,6 @@ Branch `claude/project-thread-45pus0`, PR into `claude/project-thread-nzq8j0`.
   one-step "Convert to ID and use T#" and "Use T#"; `tool_problems` checks
   kind, minimum bore and reach. Untouched preset defaults follow the new side.
 
-Open: PART_OVERCUT itself (UX-B1) is not emitted yet; the policy is ready for it.
+PART_OVERCUT (confirmed) and PART_OVERCUT_SUSPECTED (estimated) from 5f85e8b follow the same policy.
 A preview-only (uncommitted) prefix for unfinished rows would need a viewer hook;
 today the committed geometry simply stays at the reliable prefix.
