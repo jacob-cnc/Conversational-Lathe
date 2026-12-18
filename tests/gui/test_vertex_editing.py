@@ -32,7 +32,6 @@ def window(tmp_path, monkeypatch):
     w = MainWindow(settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat))
     w.resize(1600, 1000)
     w.show()
-    w.form.confirm_split = False
 
     def setup(j):
         ensure_tool(j, 1, "turn_od")
@@ -319,6 +318,15 @@ def test_split_preview_text_and_split(window):
     window.doc.edit("range", lambda j: mx.set_extent(j, _op(window).id, 1, 3))
     text = window.form.split_text(f.id, 2)
     assert "B–C" in text and "break at B" in text and "need review" in text
-    window.form._split_profile(f.id, 2)
+    vt = _open_profile(window)
+    vt.table.setCurrentCell(2, 0)
+    vt._new_chain()                                   # the button: preview first, nothing split yet
+    _APP.processEvents()
+    from PyQt5.QtWidgets import QWidget
+    assert window.form.findChild(QWidget, "split_preview").isVisible()
+    assert window.view.vertices.lost_span == (f.id, 1, 2) and len(window.doc.job.features) == 1
+    window.form.findChild(QPushButton, "split_go").click()
+    _APP.processEvents()
+    assert window.view.vertices.lost_span is None
     assert len(window.doc.job.features) == 2
     assert [v["z"] for v in window.doc.job.features[1].params["vertices"]] == [-20.0, -45.0]

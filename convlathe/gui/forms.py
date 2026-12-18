@@ -752,7 +752,7 @@ class ContextForm(QScrollArea):
         self.vertex_table = None
         self._row_editor = None
         self._vertex_sel = None        # (feature id, row) kept across rebuilds
-        self.confirm_split = True      # tests turn the split dialog off
+        self._split_box = None         # inline split preview of the open profile
 
     def live_edit(self, label: str, fn, merge=None, keep: bool = True) -> None:
         """One document edit from a live field or table.
@@ -814,6 +814,7 @@ class ContextForm(QScrollArea):
             self.pin.clear()
         self.vertex_table = None
         self._row_editor = None
+        self._split_box = None
         job = self.doc.job
         body = QWidget()
         lay = QVBoxLayout(body)
@@ -1103,23 +1104,33 @@ class ContextForm(QScrollArea):
         return "\n".join(sp.lines() + split_impact(self.doc.job, fid, n)
                          + ["The new profile is not joined to this one; nothing bridges the gap."])
 
+    def preview_split(self, fid: str, n: int) -> None:
+        """rev 5 R7: show the lost span (dashed on the part) and affected
+        breaks and ranges inline, with Split / Cancel. No modal dialog."""
+        box = getattr(self, "_split_box", None)
+        if box is None:
+            return self._split_profile(fid, n)
+        self._split_text.setText(self.split_text(fid, n))
+        self._split_pending = (fid, n)
+        box.setVisible(True)
+        self.lost_span.emit((fid, n - 1, n))
+        self.ensureWidgetVisible(box)
+
+    def _split_decide(self, go: bool) -> None:
+        pend = getattr(self, "_split_pending", None)
+        self._split_pending = None
+        self.lost_span.emit(None)
+        if self._split_box is not None:
+            self._split_box.setVisible(False)
+        if go and pend:
+            self._split_profile(*pend)
+
     def _split_profile(self, fid: str, n: int) -> None:
         """UXB-Q4: one chain per profile. Rows from index ``n`` move to a new
         named profile in one undoable step; operations keep cutting the
         original and the new profile lists them for reassignment. Rev 5 R7:
-        the lost span and affected breaks are previewed first."""
+        the button path previews the loss first (``preview_split``)."""
         from ..model.document import new_id
-        if self.confirm_split:
-            from PyQt5.QtWidgets import QMessageBox
-            text = self.split_text(fid, n)
-            self.lost_span.emit((fid, n - 1, n))
-            try:
-                ans = QMessageBox.question(self, "Start new chain here?", text + "\n\nSplit the profile?",
-                                           QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
-            finally:
-                self.lost_span.emit(None)
-            if ans != QMessageBox.Yes:
-                return
         nid = new_id("feat")
 
         def fn(j):
