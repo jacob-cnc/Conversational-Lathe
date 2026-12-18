@@ -192,11 +192,27 @@ def _fallback_text(w: QWidget) -> str:
 
 
 def assign_names(win) -> dict:
-    """Give stable names; returns {name: widget}. Safe to call again."""
+    """Give stable names; returns {name: widget}. Safe to call again.
+
+    Crash-safe walk (intermittent segfault in w.parentWidget()): retired
+    panels are deleted first (DeferredDelete) and garbage-collected, then the
+    cyclic GC is paused for the walk, so a Python-owned widget cannot be
+    collected (deleting its C++ children) while we hold wrappers to them.
+    Wrappers already deleted are skipped."""
+    import gc
     from PyQt5.QtCore import QCoreApplication, QEvent
-    # Retired inspector panels wait for deleteLater; drop them first so they
-    # are not named as duplicates.
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    gc.collect()
+    was = gc.isenabled()
+    gc.disable()
+    try:
+        return _assign_names(win)
+    finally:
+        if was:
+            gc.enable()
+
+
+def _assign_names(win) -> dict:
     taken: dict = {}
     seen: set = {id(win)}
     for attr in ("inspect_overlay", "inspect_legend"):
@@ -205,13 +221,16 @@ def assign_names(win) -> dict:
             seen.add(id(extra))
     for attr, prefix in ROOTS:
         root = getattr(win, attr, None)
-        if isinstance(root, QWidget):
+        if isinstance(root, QWidget) and not sip.isdeleted(root):
             _claim(root, prefix, taken, seen, recurse=True)
     _walk_attrs(win, "main", taken, seen)
     for w in win.findChildren(QWidget):          # widget-tree order: stable
-        if id(w) in seen or isinstance(w, InspectOverlay):
+        if id(w) in seen or isinstance(w, InspectOverlay) or sip.isdeleted(w):
             continue
-        if isinstance(w.parentWidget(), _QT_INTERNAL) or w.objectName().startswith("qt_"):
+        try:
+            if isinstance(w.parentWidget(), _QT_INTERNAL) or w.objectName().startswith("qt_"):
+                continue
+        except RuntimeError:                     # deleted under the wrapper
             continue
         for kind, short in _FALLBACK:
             if isinstance(w, kind):
@@ -295,13 +314,13 @@ class InspectOverlay(QWidget):
         out = []
         for name, w in self.names.items():
             try:
-                if w is self or not w.isVisible() or w.window() is not self.win:
+                if sip.isdeleted(w) or w is self or not w.isVisible() or w.window() is not self.win:
+                    continue
+                # a scroll area (the section view) is fully covered by its viewport
+                shown = w.viewport() if isinstance(w, QAbstractScrollArea) else w
+                if _inside_small_named(w) or shown.visibleRegion().isEmpty():
                     continue
             except RuntimeError:                  # deleted since the last scan
-                continue
-            # a scroll area (the section view) is fully covered by its viewport
-            shown = w.viewport() if isinstance(w, QAbstractScrollArea) else w
-            if _inside_small_named(w) or shown.visibleRegion().isEmpty():
                 continue
             r = QRect(w.mapTo(self.win, QPoint(0, 0)), w.size())
             if r.width() >= 4 and r.height() >= 4:

@@ -258,7 +258,12 @@ def test_cached_inspection_hits_are_shown(window):
     it must be shown, and a later hit must win over an earlier window."""
     w, app = window
     assert w.open_path(str(EX / "sleeve-solid.json"))
-    w.generate(want_post=False)
+    import time
+    for _ in range(100):                        # let the open's background plan + checks land first,
+        app.processEvents()                     # so the plan (part of the cache key) stays put
+        time.sleep(0.02)
+    w.generate(want_post=True)
+    plan = w.result.plan
     w.hires_action.setChecked(True)
     app.processEvents()
     assert w._stage is not None
@@ -276,6 +281,7 @@ def test_cached_inspection_hits_are_shown(window):
         assert ref is not None and ref[1][0] <= z0 and ref[1][1] >= z1
         shown.append(ref[1])
     # the third (cached) request was shown immediately and not superseded
+    assert w.result.plan is plan
     w.view.refined = None
     w.view.visible_z = lambda: (-20.0, -19.0)
     w._refine()
