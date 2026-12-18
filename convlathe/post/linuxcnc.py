@@ -45,6 +45,7 @@ from .. import __version__
 from ..geometry.entities import Arc, Line, add, dist, dot, left, mul, unit
 from ..geometry.offset import _intersect
 from ..model.document import Job, ProjectTool
+from ..tools.kinds import effective
 from ..plan.moves import Move, MoveKind, Plan, Purpose
 from ..units import Units, fmt
 from ..validation.findings import Finding, Severity
@@ -202,7 +203,7 @@ class _Writer:
 
     # ---- tool handling ----------------------------------------------
     def tool_lines(self, number: int, ids: List[str], first: bool, note: str = ""):
-        tool = self.job.tool_by_number(number)
+        tool = effective(self.job.tool_by_number(number))
         if self.comp:
             self.emit("G40", ids, "comp off for tool change")
             self.comp = None
@@ -398,9 +399,9 @@ def post(plan: Plan, job: Job, profile, units: Optional[Units] = None) -> PostRe
     for i, m in enumerate(moves):
         ev = m.event or {}
         if m.kind is MoveKind.EVENT and ev.get("type") in ("tool_change", "first_tool"):
-            cur = job.tool_by_number(int(ev.get("tool", ev.get("number", ev.get("t", 0)))))
+            cur = effective(job.tool_by_number(int(ev.get("tool", ev.get("number", ev.get("t", 0))))))
         elif m.op_id in w.ops and w.ops[m.op_id].tool_number is not None:
-            t = job.tool_by_number(w.ops[m.op_id].tool_number)
+            t = effective(job.tool_by_number(w.ops[m.op_id].tool_number))
             if cur is None or (t is not None and t.number != cur.number):
                 cur = t
         tool_at[i] = cur
@@ -447,7 +448,7 @@ def post(plan: Plan, job: Job, profile, units: Optional[Units] = None) -> PostRe
                 used.append(n)
     if profile.defaults.get("tool_comments", True):
         for n in used:
-            t = job.tool_by_number(n)
+            t = effective(job.tool_by_number(n))
             if t:
                 w.emit(cam_tool_comment(t, profile, u))
     w.emit(f"{u.gcode} G7 G18 G40 G49 G80" if profile.diameter_mode else f"{u.gcode} G8 G18 G40 G49 G80",

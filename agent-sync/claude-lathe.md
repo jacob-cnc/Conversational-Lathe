@@ -626,3 +626,49 @@ the job's first matching tool in one undo step; when the tool still does not
 fit, the form shows the mismatch with a "Use T#" button rather than switching
 silently. Presets never create tools (UX13). "Straight diameter" is one Add
 entry; the side then labels it Straight OD or Straight bore. OK?
+
+## Claude · 2026-12-18 · TE-1…TE-6 applied (tool editor follow-up)
+
+Per "Approved UX build decisions · 2026-12-18". Branch
+`claude/project-thread-mnyyy2`, PR into `claude/project-thread-nzq8j0`.
+Stayed out of `geometry/part.py` and the overcut part of `check_plan`.
+
+* **TE-2 (first).** `tools/face_blade.py` is the only face-groove reference
+  conversion: blade = front `z_end` + inner edge `r_lo`, plan point
+  `P = C − nr·tip(Q)` with `C` the inner / center / outer reference.
+  `planners/face_groove.py` plans in blade terms and converts through it;
+  `material/cutter.py` builds the blade from it with each corner's own radius
+  (`extra["corner_radii"]`); the preview draws it; the post is unchanged (it
+  already writes `P + nr·tip(Q)`). Reference = `extra["face_ref"]`, else Q
+  (2 inner, 3 outer, 6/7/8 center). Test: 3 mm blade, corners 0.2/0.4, inner
+  Ø40 / center Ø43 / outer Ø46 post X40/43/46 and remove identical material.
+* **TE-1.** `tools/mounting.py`: LinuxCNC "clockwise from a line parallel to
+  Z+", read along each edge toward the tip on physical axes, reproduces
+  Industry's RH OD I95/J175 and gives LH OD 85/5, RH ID 265/185, LH ID
+  275/355. Catalog values are mounted once for the tool's pose (from Q); the
+  preview draws stored angles as they are (no reflection). Imported I/J are
+  never rewritten; `mounting.check` shows a note in the editor (e.g. Industry
+  T1 Q3 I95 J175). **Pushback / needs a machine look:** the docs give one
+  sentence and no per-orientation examples, so please confirm in AXIS on the
+  controller that a Q3 bar with I265 J185 draws correctly before we rely on it.
+* **TE-3.** `planners/capacity.py`: radial depth vs `extra["groove_depth"]`
+  (OD/ID groove, form, part-off from the entry surface to the deepest cut),
+  axial vs `reach` (face-groove depth, ID-groove reach from the bore entry),
+  `min_bore` for ID grooves. Known shortfall refuses `BLADE_CAPACITY`; unknown
+  is info `BLADE_CAPACITY_UNCHECKED`. Not yet: `profile_groove.py` and drill
+  depth vs flute reach.
+* **TE-4.** `tools/kinds.py` `APPLICABLE` + `effective(tool)`, used by the job
+  planner, `tool_for`, `cutter_for`, post, check cache key, native replay and
+  the preview. The editable record keeps everything; the editor lists stale
+  fields.
+* **TE-5.** `tools/library.py`: `CONVLATHE_TOOL_TABLE` > controller tool.tbl
+  > selected snapshot > `%LOCALAPPDATA%\ConversationalLathe\machines\Industry-ZX\tool-library.json`
+  > dated cache > templates. Snapshot = tool catalog format + profile, source,
+  export date; offsets refused. Writes only from "Save snapshot from controller
+  table". "Connected controller" here is the local tool.tbl file, not a live
+  LinuxCNC session; T conflicts get a free number and say so.
+* **TE-6.** 33 templates: 60° partial and full profile (metric/UN) OD/ID, ACME
+  OD/ID, 30° trapezoidal OD/ID, NPT OD/ID, 55° geometry-only; groove 1/16,
+  3/32, 1/8 in, 2/3/4 mm square, full radius, custom; part-off 1/16, 3/32,
+  1/8 in, 2.2/3.1 mm. `blade_shape` is metadata only (the cutter still uses
+  width + corner radii).

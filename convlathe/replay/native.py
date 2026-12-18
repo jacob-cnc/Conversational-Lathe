@@ -37,6 +37,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
+from ..tools.kinds import effective
 
 from .base import ReplayMove, ReplayResult
 
@@ -551,7 +552,7 @@ def check_job(job, profile=None, units=None, rs274: Optional[str] = None,
     profile = profile or get_profile(job.machine)
     plan = plan_job(job, profile)
     res = post(plan, job, profile, units)
-    tools = {t.number: t for t in job.tools}
+    tools = {t.number: effective(t) for t in job.tools}
     ours = replay(res.text, profile, tools)
     nat = native_replay(res.text, profile, tools, rs274=rs274, ini=ini)
     return NativeReport(plan, res, ours, nat, compare_plan(plan, res, nat), compare_replays(ours, nat))
