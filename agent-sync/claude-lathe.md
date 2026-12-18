@@ -1414,6 +1414,90 @@ to confirm or correct:
   at least .010" it offers *Set feed approach to <available rounded down to
   .0001">* as a one-undo fix. Below the minimum no override is offered.
 
+## Rev 5 follow-up · N2 profile finishing and face stock (2026-12-18)
+
+Branch `claude/project-thread-xv6jou` (PR into nzq8j0). Priorities 2, 3, 5;
+R2-Q2..Q5, R6-Q5. Applied list in `docs/build/decisions-applied.md`
+"Rev 5 follow-up · N2". Planned motion and simulator runs only.
+
+**Priority 2 · intermediate finish cuts (R2-Q2).**
+- New exact check `planners/envelope_check.py`: the part dilated by the
+  scheduled stock box ([-Z, +Z] × [down, +X]) as convex pieces; path lines
+  and arcs measured against them in closed form (endpoints, common normals,
+  intersections), not sampled. Target arcs are split at 0.1 µm sagitta and
+  that sagitta is added to the requirement.
+- Each intermediate cut is qualified as planned and as posted in mm (3
+  places) and inch (4 places, X on diameter, I/K radius, arc end-radius
+  spread measured both ways). Envelopes get a built-in clearance margin
+  (8.1 µm: one 5 µm column, simplification, arc fit, posting, chord); if a
+  check ever fails the margin grows by the measured shortfall (twice), then
+  `FINISH_ENVELOPE_UNPROVEN` refuses. The test also posts, replays the NGC
+  with `replay()` and re-measures independently.
+- Worst clearance over the examples (OD shaft with joined face, ID bore,
+  2–4 cuts, computer and control): +3.2 µm (no intrusion); largest +7.5 µm
+  (extra stock the next cut meets). The box dilation now takes ceil(Z/dw)+1
+  columns (a wall between columns was seen up to a column late).
+- Rounded corners post as arcs (fit to the envelope columns, 0.5 µm), straight
+  runs as Douglas-Peucker lines (1 µm). OD shaft intermediate: 11–12 blocks
+  (5–7 arcs) vs 9 for the final cut; ID bore: 3 blocks. Blocks under 0.01 mm
+  are reported (`FINISH_SHORT_BLOCKS`, one 5 µm connector on the shaft).
+  Stats per cut: `stats["intermediate"]` (blocks, arcs, min block, clearance
+  planned / posted mm / posted inch in µm, margin).
+- Undercuts are detected on the chain before any height field:
+  `FINISH_OVERHANG` refuses several cuts, offering one cut + spring passes or a
+  shorter extent with a groove toolpath. One cut is unaffected.
+- Mixed compensation disclosed: `FINISH_MIXED_COMP` (cuts 1..n-1 computed nose
+  paths, only the final cut G41/G42; a wear offset moves the final cut only).
+- Cost: about 1 s of planning per extra intermediate cut on the 45 mm shaft.
+
+**Priority 3 · integrated-face front reach (R2-Q5).** The fixed `fz + leave +
+0.5` is gone. The rough stage's open front now reaches the local stock front
+in the ring outside the rim (Ø rim + X leave outward; inside the rim for ID)
+in the incoming material of that stage (`rough._face_ring_reach`, via
+`face.band_front`). Shaft example: Z+0.1 (= face + Z leave), was Z+0.6; no
+rough cut beyond it; the finish stage's incoming stock has no ring and the
+joined finish runs its scheduled cuts only (no skim). Inside the rim the face
+allowance stays (floor beyond the front is rim + X leave). Unknown stock in the
+ring: reach = face + Z leave + nose + feed approach with `FRONT_REACH_ASSUMED`.
+
+**Priority 5 · finish-only incoming stock (R2-Q3), unknown ≠ air (R2-Q4),
+inspector Auto front (R6-Q5).**
+- `finish.incoming` = `auto` (default) | `manual` with `incoming_x` (radial,
+  shown ΔØ) / `incoming_z`; fields appear only with roughing off and 2+ cuts.
+  One cut needs no number. Auto measures the smallest X (stock above flat runs)
+  then Z (least axial dilation in columns) containing the incoming material,
+  rounded up a column, 1 mm at each profile end left out (corner the rougher's
+  nose leaves at a protected end). Shaft after rough-only: X 0.424 ΔØ, Z 0.20
+  (true 0.40 / 0.10). Unknown space above the profile refuses
+  (`FINISH_INCOMING_UNKNOWN`: "not air", Manual X/Z, declare a blank, one cut).
+  Uses `sec.bands()` when N6's exact sections land.
+- `STOCK_ASSUMED` now says why Auto cannot rough (unknown, not air), the
+  one-pass assumption and to enter Stock front Z; face stats `auto_status`.
+- Inspector: `profile_summary.face_stock()` shows Auto front, source and
+  material to remove from the current preview's first face stage, marks a
+  preview from an earlier revision "edited since, updating", computes it
+  directly (face stage alone on the declared setup) when this profile is the
+  first toolpath and there is no preview, else "at the next preview". The
+  label refreshes after each preview (`form._live`).
+
+**N1 finding · bead-contour / bead-recess native replay.** Built rs274
+(LinuxCNC 2.9.10). Cause: end-edge-lifted controller-comp references kept
+near-collinear vertices after a ~0.1 mm segment (line 423: 1.2° turn). Posted
+rounding flips the turn's sign, so the plan intersected the offset lines
+while rs274 rolled an arc: the junction moved 4.6 µm along the path.
+`finish._drop_ambiguous` removes a vertex whose turn is below what rounding
+can change, 2 × 1.5 µm × (1/la + 1/lb), when the chord is within SHORT_DIP
+(the existing lift-pad rule). `test_native_replay.py`: 37/37 with rs274.
+Plan vs rs274: worst 0.76 µm (mm output), 3.6 µm in inch output (4 decimals;
+within the unchanged comparison tolerance, it is the posted resolution).
+
+Readings, say if wrong: (a) "keep the next allowance" = the swept nose stays
+outside the box dilation of the part by the stock left after that cut;
+extra stock up to the margin (≤ 8 µm) is accepted. (b) Auto incoming is a
+scheduling number from 0.05 mm columns (conservative), not a boundary. (c)
+The ring band is everything outside the rim + X leave; neighbouring stock in
+that band is the profile's to remove up to its local front.
+
 ## Rev 5 follow-up · N4 Help, corners and small UI answers (2026-12-18)
 
 Branch `claude/project-thread-jiz5hn` (PR into nzq8j0). Applied list in `docs/build/decisions-applied.md` "Rev 5 follow-up · N4". Readings taken while building; say if any is wrong:
