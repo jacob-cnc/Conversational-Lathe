@@ -74,7 +74,7 @@ def test_generate_posts_and_syncs_lines(window):
         pytest.skip("post not available: " + "; ".join(res.errors))
     line = sorted(int(k) for k in res.post.line_map)[len(res.post.line_map) // 2]
     w.ngc.text.setTextCursor(QTextCursor(w.ngc.text.document().findBlockByNumber(line - 1)))
-    mid = w.result.plan.moves[w._motion_idx[w.slider.value()]].move_id
+    mid = w._seq.spans[w.slider.value()].parent_id
     assert mid in res.post.line_map[line]
 
 

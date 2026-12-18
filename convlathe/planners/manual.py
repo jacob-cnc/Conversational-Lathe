@@ -5,8 +5,16 @@ Quick Moves: ``params["moves"]`` is a list of entries
      "z": .., "d": .. (absolute), "dz": .., "dd": .. (increment, resolved once),
      "feed": .., "radius": .. | "cz": .., "cr": .. (arc centre), "seconds": ..}
 Omitted axes inherit the previous pose; omitted feed inherits the previous
-feed. Rapids remove nothing. Coordinates are tool point positions as typed
-(``ref="tip"``), matching what the operator sees on the controller.
+feed. Rapids remove nothing. Coordinates are typed as the controlled (tip)
+point, matching what the operator sees on the controller.
+
+Entry (Codex Quick Moves finding): the operation starts where the tool is,
+the incoming pose (or the typed ``from``, which the job planner positions to
+and checks). ``res.start`` is that pose, never the first destination, so no
+rapid is ever inserted to a cut endpoint. Typed tip coordinates are
+converted once to the plan's nose-centre frame through the shared tip offset
+(tools.orientation.tip_offset); the post adds the same offset back, so the
+typed values are what it writes. One physical pose is carried throughout.
 
 Events: ``params["event"]`` = {"type": "stop"|"optional_stop"|"inspection"|
 "dwell"|"spindle"|"coolant"|"comment"|"custom"|"work_offset", ...}.
@@ -31,10 +39,17 @@ _KIND = {"rapid": MoveKind.RAPID, "feed": MoveKind.FEED,
 @register("quick_moves", "Quick Moves")
 class QuickMovesPlanner(Planner):
     def plan(self, op: Operation, ctx: PlanContext) -> OpResult:
+        from ..tools.orientation import tip_offset
         res = OpResult(op_id=op.id, tool_number=ctx.tool.number if ctx.tool else None)
-        pos = op.params.get("from") or ctx.extra.get("pos")
-        if isinstance(pos, dict):
-            pos = (pos["z"], pos["d"] / 2)
+        off = tip_offset(ctx.tool)
+        pos = None                     # typed (tip) frame
+        frm = op.params.get("from")
+        if frm is not None:
+            pos = (float(frm["z"]), float(frm["d"]) / 2) if isinstance(frm, dict) else tuple(map(float, frm))
+        elif ctx.extra.get("pos") is not None:
+            inc = ctx.extra["pos"]     # plan (nose-centre) frame
+            pos = (inc[0] + off[0], inc[1] + off[1])
+        start_tip = pos
         feed = op.params.get("feed")
         out: List[Move] = []
         clear = ctx.profile.defaults.get("clear_radial_mm", 1.0)
@@ -83,11 +98,24 @@ class QuickMovesPlanner(Planner):
                         res.findings.append(Finding("QM_ARC", Severity.REFUSE, f"quick move {i + 1}: {exc}",
                                                     op_id=op.id))
                         continue
-            out.append(Move(mk, (z, r), Purpose.CUT if mk is not MoveKind.RAPID else Purpose.LINK,
-                            feed=feed, center=center, removes=mk is not MoveKind.RAPID, ref="tip",
+            if center is not None:
+                center = (center[0] - off[0], center[1] - off[1])
+            out.append(Move(mk, (z - off[0], r - off[1]), Purpose.CUT if mk is not MoveKind.RAPID else Purpose.LINK,
+                            feed=feed, center=center, removes=mk is not MoveKind.RAPID,
                             comp="off", pass_id=i))
             pos = (z, r)
         res.moves = out
+        if start_tip is not None:
+            res.start = (start_tip[0] - off[0], start_tip[1] - off[1])
+        elif out:
+            res.findings.append(Finding("QM_START_UNKNOWN", Severity.REFUSE,
+                                        "Quick Moves: the starting position is unknown; give a From position",
+                                        op_id=op.id, actions=["Set From (Z and Ø)"]))
+            res.moves = []
+            return res
+        last = next((m.end for m in reversed(out) if m.end is not None), None)
+        if last is not None:
+            res.end = last
         if op.params.get("rpm"):
             res.spindle = {"rpm": float(op.params["rpm"]), "dir": "cw", "css": None}
         return res

@@ -132,19 +132,19 @@ def test_window_theme_switch(window):
 
 
 def test_playback_speed_default_quarter_and_range(window, tmp_path):
-    from convlathe.gui.workspace import PLAY_BASE_MS, play_interval_ms
+    from convlathe.preview.timing import FEED_MM_S, FRAME_MS
     w, _ = window
-    # 100 % now = a quarter of the original 100 % (60 ms -> 240 ms per move)
-    assert PLAY_BASE_MS == 240
+    # 100 % = a quarter of the original 100 %: a 5 mm feed takes 240 ms (distance based, PR C)
+    assert FEED_MM_S * 0.240 == pytest.approx(5.0)
     assert w.speed_slider.value() == 100
-    assert w._play_timer.interval() == PLAY_BASE_MS
+    assert w._play_timer.interval() == FRAME_MS
     assert (w.speed_slider.minimum(), w.speed_slider.maximum()) == (1, 200)
+    assert w.open_path(str(EX / "journal-metric.json"))
+    w.generate(want_post=False)
     w.speed_slider.setValue(200)
-    assert w._play_timer.interval() == PLAY_BASE_MS // 2
+    assert w._player.speed == 200
     w.speed_slider.setValue(1)
-    assert w._play_timer.interval() == 100 * PLAY_BASE_MS
     assert w.settings.value("playback_pct") in (1, "1")
-    assert play_interval_ms(100) == PLAY_BASE_MS
 
 
 def test_visual_debug_codes_match_mill_format(window, tmp_path):
@@ -205,3 +205,30 @@ def test_ngc_view_edit_tab_colours(window):
     assert view.gutter_width() > 0
     view.show_lines([2])
     assert view.extraSelections() and view.play_lines == [2]
+
+
+def test_playback_walks_g76_children_and_marks_cycle_line(window, tmp_path):
+    from convlathe.model import io
+    w, app = window
+    job = io.load(str(EX / "two-start.json"))
+    [o for o in job.operations if o.type == "thread"][0].params["native"] = True
+    io.save(job, str(tmp_path / "g76.json"))
+    assert w.open_path(str(tmp_path / "g76.json"))
+    res = w.generate(want_post=True)
+    if res.post is None:
+        pytest.skip("post not available")
+    seq = w._seq
+    assert len(seq.cycle_parents) == 2 and w.slider.maximum() == len(seq.spans) - 1
+    parent = next(iter(seq.cycle_parents))
+    w._ngc_line([parent])
+    sp = seq.spans[w.slider.value()]
+    assert sp.parent_id == parent and sp.child == 0
+    for _ in range(4):
+        w.step_fwd_btn.click()
+    assert "G76 start 1" in w.play_label.text()
+    hl = w.ngc.text.play_lines
+    assert hl and all("G76" in w.ngc.text.document().findBlockByNumber(ln - 1).text() for ln in hl)
+    # Play from the overview starts at the first approach (span 0), not span 1
+    w._seek(None)
+    w._play_step()
+    assert w.slider.value() == 0 and w.view.playback_index == 0

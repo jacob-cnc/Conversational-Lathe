@@ -105,8 +105,11 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None,
                                          f"{op.name or op.type}: no tool assigned", op_id=op.id,
                                          actions=["assign tool"]))
             continue
+        # the pose the operation starts from: after a tool change the tool
+        # comes from the park position (Quick Moves inherit it, Codex finding)
+        changing = tool is not None and current_tool is not None and tool.number != current_tool.number
         ctx = PlanContext(job=job, profile=profile, material=section.copy() if section else None,
-                          tool=tool or current_tool, extra={"pos": pos})
+                          tool=tool or current_tool, extra={"pos": park if changing else pos})
         try:
             res: OpResult = planner.plan(op, ctx)
         except Exception as exc:
@@ -152,7 +155,8 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None,
                               event={"type": "spindle", **res.spindle}))
         # ---- transfer to the op's first pose -------------------------------
         first = res.start or next((m.end for m in res.moves if m.is_motion() and m.end), None)
-        op_internal = bool(tool and tool.internal) or bool(op.params.get("side") == "id")
+        eff_tool = tool or current_tool
+        op_internal = bool(eff_tool and eff_tool.internal) or bool(op.params.get("side") == "id")
         if first is not None and motion:
             local += _transfer(pos, first, pos_internal, op_internal, section, profile, Purpose.TRANSFER)
         local += res.moves
