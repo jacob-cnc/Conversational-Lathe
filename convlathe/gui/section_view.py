@@ -53,6 +53,7 @@ LAYERS = {
     "allowance": ("Finish allowance", True),
     "residual": ("Left after stage", True),
     "approx": ("Approximate target (thread/groove/hole)", True),
+    "threads": ("Thread sections", True),
     "overcut": ("Overcut", True),
     "unknown": ("Undeclared space (hatch)", False),
     "mirror": ("Mirrored half (full silhouette)", True),
@@ -170,6 +171,8 @@ class SectionView(QGraphicsView):
         self.apply_theme()
         from .debug_overlay import DebugOverlay
         self.overlay = DebugOverlay(self)
+        from .thread_layer import ThreadLayer
+        self.threads = ThreadLayer(self)       # Preview D: axial thread sections
 
     # ---- appearance -----------------------------------------------------------
     def apply_theme(self) -> None:
@@ -304,7 +307,9 @@ class SectionView(QGraphicsView):
         z0, z1, _, rmax = self._extent()
         r_cap = self._r_cap()
         pad = max(5.0, 0.15 * (z1 - z0))
+        self.threads.resolve(self.job)
         self._draw_zones(r_cap)
+        self.threads.draw()
         # centre line and origin
         cl = QPen(QColor(t.axis), 0, Qt.DashDotLine)
         cl.setCosmetic(True)
@@ -368,6 +373,11 @@ class SectionView(QGraphicsView):
                         m = self.transform()
                         sx, sy = abs(m.m11()) or 1.0, abs(m.m22()) or 1.0
                         brush.setTransform(QTransform.fromScale(1.0 / sx, 1.0 / sy))
+                    if zone == "approx":
+                        # Preview D: a resolved thread replaces its nominal hatch
+                        mask = self.threads.hatch_mask(flip)
+                        if not mask.isEmpty():
+                            path = path.subtracted(mask)
                     item = sc.addPath(path, edge, brush)
                     item.setZValue(-12 + zi * 0.1 + (0.05 if window else 0))
                     if not flip:
@@ -598,11 +608,13 @@ class SectionView(QGraphicsView):
         h = (rmax * 2.3 + 2 * pad) if mirror else (rmax * 1.15 + 2 * pad)
         self.fitInView(QRectF(z0 - pad, lo, (z1 - z0) + 2 * pad, h), Qt.KeepAspectRatio)
         self._fitted = True
+        self.threads.check_lod()
         self._vp_timer.start()
 
     def wheelEvent(self, ev) -> None:
         f = 1.2 if ev.angleDelta().y() > 0 else 1 / 1.2
         self.scale(f, f)
+        self.threads.check_lod()
         self._vp_timer.start()
 
     def resizeEvent(self, ev) -> None:
