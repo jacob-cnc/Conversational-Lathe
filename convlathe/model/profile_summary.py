@@ -310,6 +310,9 @@ def face_stock(job, op, plan=None, units: Units = Units.MM) -> FaceStock:
     out = FaceStock()
     leave = float(prm.get("leave_axial") or 0.0)
     z = face.get("z")
+    if z is None:                       # blank = the profile's front
+        st = next((x for x in expand_stages(op, job).stages if x.key in ("face_rough", "face_finish")), None)
+        z = st.op.params.get("z") if st is not None else None
     if face.get("stock_front") is not None:
         out.state, out.front, out.source = "measured", float(face["stock_front"]), "measured"
         if z is not None:

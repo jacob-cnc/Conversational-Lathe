@@ -614,6 +614,45 @@ def _drop_short(pts, min_len, sg):
                     pts[k:k + 2] = [x]
                     continue
         k += 1
+    return _drop_ambiguous(pts, sg)
+
+
+POST_ROUND = 0.0015  # mm: worst posted rounding of a point (inch: 1.27 um Z, 0.64 um radius)
+
+
+def _drop_ambiguous(pts, sg):
+    """Drop near-collinear vertices whose turn could change sign once both
+    neighbours are rounded by the post (N1 finding, bead-contour line 423):
+    under controller compensation a vertex the plan treats as concave (offset
+    lines intersected) but the controller sees as convex (an arc rolled
+    around it), or the reverse, moves the compensated junction along the
+    path by micrometres. A turn smaller than the direction change rounding
+    can cause, 2 * POST_ROUND * (1/la + 1/lb), is removed when the chord
+    stays within SHORT_DIP of the vertex (the lift pad covers it)."""
+    pts = list(pts)
+    changed = True
+    while changed:
+        changed = False
+        k = 1
+        while k < len(pts) - 1:
+            a, q, b = pts[k - 1], pts[k], pts[k + 1]
+            la = math.hypot(q[0] - a[0], q[1] - a[1])
+            lb = math.hypot(b[0] - q[0], b[1] - q[1])
+            if la < 1e-12 or lb < 1e-12:
+                del pts[k]
+                changed = True
+                continue
+            cr = ((q[0] - a[0]) * (b[1] - q[1]) - (q[1] - a[1]) * (b[0] - q[0])) / (la * lb)
+            dt = ((q[0] - a[0]) * (b[0] - q[0]) + (q[1] - a[1]) * (b[1] - q[1])) / (la * lb)
+            turn = abs(math.atan2(cr, dt))
+            amb = 2.0 * POST_ROUND * (1.0 / la + 1.0 / lb)
+            if turn <= amb:
+                from .envelope_check import dist_pt_seg
+                if dist_pt_seg(q, a, b) <= SHORT_DIP:
+                    del pts[k]
+                    changed = True
+                    continue
+            k += 1
     return pts
 
 
@@ -815,9 +854,8 @@ def measure_incoming(sec, chain, side) -> dict:
     z_lo, z_hi = min(zs), max(zs)
     from ..geometry.entities import polyline_extreme_r_at_z
     cols = []
-    for i in range(sec.n):
-        z0 = sec.z_min + i * sec.dz
-        z1 = z0 + sec.dz
+    bands = _bands(sec)
+    for z0, z1, ivs in bands:
         if z1 <= z_lo + 1e-9 or z0 >= z_hi - 1e-9:
             continue
         # the profile's highest point (in u) over the column: conservative
@@ -828,7 +866,7 @@ def measure_incoming(sec, chain, side) -> dict:
             continue
         pu = max(sg * v for v in vals)
         top = None
-        for a, b, st in sec.cols[i]:
+        for a, b, st in ivs:
             hi_u = max(sg * a, sg * b)
             if hi_u <= pu + 1e-9:
                 continue
@@ -845,15 +883,15 @@ def measure_incoming(sec, chain, side) -> dict:
     # ahead while they hold material; it must be covered by the Z allowance
     # of the front face. Unknown space ahead of known stock ends the scan
     # (the face front itself is the face stage's to establish, R2-Q4).
-    i0 = int(math.floor((z_hi - sec.z_min) / sec.dz + 1e-9))
-    for i in range(max(0, i0), min(sec.n, i0 + 400)):
-        z0 = sec.z_min + i * sec.dz
+    for z0, z1, ivs in bands:
         if z0 < z_hi - 1e-9:
             continue
-        tops = [max(sg * a, sg * b) for a, b, st in sec.cols[i] if st is CellState.MATERIAL]
+        if z0 > z_hi + 20.0:
+            break
+        tops = [max(sg * a, sg * b) for a, b, st in ivs if st is CellState.MATERIAL]
         if not tops:
             break
-        cols.append((z0, z0 + sec.dz, NEG, NEG, max(tops)))
+        cols.append((z0, z1, NEG, NEG, max(tops)))
     cols.sort(key=lambda c: c[0])
     # the profile's own ends meet stock the profile does not describe (a
     # protected back end, a corner the roughing nose left there): columns
@@ -865,6 +903,7 @@ def measure_incoming(sec, chain, side) -> dict:
     flat = [c for c in cols if c[2] > NEG / 2 and c[2] - c[3] <= 0.002 and c[4] is not None and inner(c)]
     x = max([c[4] - c[2] for c in flat] + [0.0])
     # Z: least axial dilation (in whole columns) that covers every column's top
+    grid = max((c[1] - c[0] for c in cols), default=sec.dz)
     n = len(cols)
     need = [c[4] - x if (c[4] is not None and inner(c)) else None for c in cols]
     base = [c[2] for c in cols]
@@ -879,14 +918,22 @@ def measure_incoming(sec, chain, side) -> dict:
                 ok = False
                 break
         if ok:
-            z = k * sec.dz
+            z = k * grid
             break
     if z is None:
         return {"status": "unknown", "why": "not contained by any Z allowance over the profile"}
     if z > 0:
-        z += sec.dz        # a face inside a column is located no better than one column
-    return {"status": "known", "x": math.ceil(x * 1e6) / 1e6, "z": round(z, 6), "grid": sec.dz,
+        z += grid          # a face inside a column is located no better than one column
+    return {"status": "known", "x": math.ceil(x * 1e6) / 1e6, "z": round(z, 6), "grid": grid,
             "ends_skipped": END_SKIP}
+
+
+def _bands(sec):
+    """(z0, z1, intervals) per column in Z order: the section's exact bands
+    when it has them (N6), else its uniform columns."""
+    if hasattr(sec, "bands"):
+        return list(sec.bands())
+    return [(sec.z_min + i * sec.dz, sec.z_min + (i + 1) * sec.dz, sec.cols[i]) for i in range(sec.n)]
 
 
 END_SKIP = 1.0     # mm at each end of a finish-only profile left out of the incoming-stock measure
