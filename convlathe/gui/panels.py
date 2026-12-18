@@ -24,23 +24,37 @@ def sev_color(sev: str) -> str:
 
 # UX17: routine qualification status moves to the Review summary; evidence
 # status itself is unchanged (nothing is promoted to hide a notice).
-REVIEW_ONLY_CODES = frozenset({"POST_CAPABILITY_UNQUALIFIED"})
+# UXB-Q5: purely informational evidence notices.
+REVIEW_ONLY_CODES = frozenset({"POST_CAPABILITY_UNQUALIFIED", "THREAD_TARGET_UNQUALIFIED",
+                               "MULTISTART_UNQUALIFIED"})
 # UX21: optional stock coverage is a contextual hint, never a row before Generate.
 HINT_CODES = frozenset({"NO_STOCK", "STOCK_UNKNOWN", "STOCK_ASSUMED"})
-# UX21: confirmed interference shows promptly whatever was touched.
+# UX21 / UXB-Q5: interference and overcut. Refuse/acknowledge = confirmed,
+# shown immediately even on untouched items; warning = estimated (uncertain
+# target or estimated cutter geometry), shown with the touched item or on
+# Generate and labelled as an estimate.
 INTERFERENCE_CODES = frozenset({"RAPID_INTO_MATERIAL", "HOLDER_COLLISION", "HOLDER_CONTACT",
                                 "START_IN_MATERIAL", "OUTSIDE_TRAVEL", "OUTSIDE_LIMITS",
-                                "CROSSES_CENTRE", "COMP_OFF_OVERCUT"})
+                                "CROSSES_CENTRE", "COMP_OFF_OVERCUT", "PART_OVERCUT"})
+CONFIRMED = ("refuse", "acknowledge")
+
+
+def certainty(f) -> str:
+    """'confirmed', 'estimated' or '' (not an interference finding)."""
+    if f.code not in INTERFERENCE_CODES:
+        return ""
+    return "confirmed" if f.severity.value in CONFIRMED else "estimated"
 
 
 def visible_findings(findings, job, touched=frozenset(), generated: bool = False):
-    """Split findings for the panel (UX17, UX21).
+    """Split findings for the panel and viewer (UX17, UX21, UXB-Q5).
 
     Returns ``(rows, hints, review, hidden)``: rows to list, info-level stock
-    coverage hints, review-only qualification notices and the number held back
-    until Generate. Before Generate a finding is listed when it points at a
-    touched item (operation, feature, or an operation using a touched tool or
-    feature) or is a confirmed interference. Generate lists everything.
+    coverage hints, review-only evidence notices and the number held back
+    until Generate. Before Generate a row is listed when it is a confirmed
+    interference or overcut (any item), or a warning or worse on a touched
+    item (operation, feature, or an operation using a touched tool or
+    feature). Generate lists everything.
     """
     touched = set(touched or ())
     rows, hints, review, hidden = [], [], [], 0
@@ -52,7 +66,8 @@ def visible_findings(findings, job, touched=frozenset(), generated: bool = False
         if f.code in HINT_CODES and sev == "info":
             hints.append(f)
             continue
-        if generated or (f.code in INTERFERENCE_CODES and sev != "info") or _touches(f, job, touched):
+        if generated or (f.code in INTERFERENCE_CODES and sev in CONFIRMED) \
+                or (sev != "info" and _touches(f, job, touched)):
             rows.append(f)
         else:
             hidden += 1
@@ -130,7 +145,8 @@ class FindingsPanel(QWidget):
 
     def _item(self, parent, f, job, acked, text=None):
         op = job.operation(f.op_id) if f.op_id else None
-        sev = f.severity.value + (" ✓" if f.key in acked else "")
+        cert = certainty(f)
+        sev = f.severity.value + (f" · {cert}" if cert else "") + (" ✓" if f.key in acked else "")
         cols = [text or f.message, sev, (op.name if op else (f.op_id or "")), self._loc(f)]
         it = QTreeWidgetItem(parent, cols) if parent is not None else QTreeWidgetItem(cols)
         it.setForeground(1, QColor(sev_color(f.severity.value)))

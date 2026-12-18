@@ -120,9 +120,10 @@ def pitch_mm_to_tpi(pitch_mm: float) -> float:
 # UX9: operation parameters that hold a physical radial amount but are shown
 # and entered as a change in diameter (Kind.DIAMETRAL_DEPTH). Shared by the
 # GUI schema and the setup sheet so every operator-facing surface agrees.
-# rough_contour's offset step and leave are normal offsets (equal in X and
-# Z), not X depths, so they stay radial until Codex rules otherwise (UXB-Q1).
+# rough_contour's step and uniform ``leave`` are normal distances, not X
+# depths, so they stay radial; its X allowance is ΔØ (UXB-Q1).
 DIAMETRAL_PARAMS = {
+    "rough_contour": ("leave_radial",),
     "rough_turn": ("doc", "min_doc", "leave_radial"),
     "finish": ("leave",),
     "groove": ("peck", "leave_floor"),          # OD/ID groove: plunge is X

@@ -240,18 +240,37 @@ def part_zones(job, grid, before=None, after=None, allowance: Tuple[float, float
     return PartZones(z_min, dz, n, zones, tc)
 
 
-def op_allowance(op) -> Tuple[float, float]:
-    """(radial X, axial Z) finish allowance an operation leaves, physical mm."""
+def contour_allowance_mode(params: dict) -> str:
+    """``xz`` or ``normal``. Jobs written before UXB-Q1 carry only ``leave``."""
+    m = str((params or {}).get("allowance") or "").lower()
+    if m in ("xz", "normal"):
+        return m
+    p = params or {}
+    if "leave" in p and "leave_radial" not in p and "leave_axial" not in p:
+        return "normal"
+    return "xz"
+
+
+def op_allowance(op, side: str = "") -> Tuple[float, float]:
+    """(radial X, axial Z) finish allowance an operation leaves, physical mm.
+    ``side`` = the cut feature's side; a face groove's floor is axial and its
+    walls radial (UXB-Q2), the reverse of an OD/ID groove."""
     if op is None:
         return (0.0, 0.0)
     p = op.params or {}
     if op.type == "rough_turn":
         return (float(p.get("leave_radial", 0.2) or 0.0), float(p.get("leave_axial", 0.1) or 0.0))
-    if op.type in ("rough_contour", "finish"):
-        v = float(p.get("leave", 0.2 if op.type == "rough_contour" else 0.0) or 0.0)
+    if op.type == "rough_contour":
+        if contour_allowance_mode(p) == "xz":
+            return (float(p.get("leave_radial", 0.2) or 0.0), float(p.get("leave_axial", 0.1) or 0.0))
+        v = float(p.get("leave", 0.2) or 0.0)
+        return (v, v)
+    if op.type == "finish":
+        v = float(p.get("leave", 0.0) or 0.0)
         return (v, v)
     if op.type == "groove":
-        return (float(p.get("leave_floor", 0.0) or 0.0), float(p.get("leave_wall", 0.0) or 0.0))
+        floor, wall = float(p.get("leave_floor", 0.0) or 0.0), float(p.get("leave_wall", 0.0) or 0.0)
+        return (wall, floor) if side == "face" else (floor, wall)
     if op.type == "face":
         return (0.0, float(p.get("finish_leave", 0.0) or 0.0))
     return (0.0, 0.0)
