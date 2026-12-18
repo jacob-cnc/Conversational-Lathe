@@ -57,7 +57,7 @@ def test_sleeve_tools_first_approach_and_park():
     job = io.load("examples/sleeve-solid.json")
     plan = plan_job(job, checks=False)
     seq = S.build(plan, job)
-    assert len(seq.spans) == 124
+    assert len(seq.spans) == 140      # R3: entries split at the rapid-to-feed transition
     assert seq.spans[0].start == S.start_pose(job) and seq.spans[0].length > 0
     order = []
     for s in seq.spans:
