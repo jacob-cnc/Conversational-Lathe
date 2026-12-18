@@ -61,9 +61,8 @@ def detach_pass(job: Job, plan, op_id: str, pass_id: int) -> Optional[Operation]
     if src is None:
         return None
     tool = job.tool(src.tool_id)
-    # tip offset (mm) through the one shared conversion; nr * (tz, tr) below
-    nr = 1.0
-    tz, tr = tool.tip_offset() if tool else (0.0, 0.0)
+    nr = tool.nose_radius if tool else 0.0
+    tz, tr = tool.tip_dir() if tool else (0.0, 0.0)
     moves = [m for m in plan.moves if m.op_id == op_id and m.pass_id == pass_id and m.is_motion()]
     if not moves:
         return None

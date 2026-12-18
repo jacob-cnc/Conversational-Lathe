@@ -125,8 +125,7 @@ def cutter_for(tool) -> Cutter:
         comps.append(Component("edge", True, poly=_rect(dz + rm, dz + L, dr, dr + w)))
         holder = extra.get("holder")
         if holder:
-            hz = _holder(holder, 1.0)
-            comps.append(Component("holder", False, poly=sh(hz.poly)))
+            comps.append(_holder(holder, 1.0))
         else:
             comps.append(Component("holder", False, poly=_rect(dz + L, FAR, dr, dr + w), assumed=True))
         return Cutter(comps, internal=False, holder_modeled=bool(holder), kind=kind)

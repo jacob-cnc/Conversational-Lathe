@@ -26,7 +26,6 @@ from ._common import clearances, info, p, pf, refuse, warn
 def plan_face_groove(op, ctx, tool, feat, res: OpResult) -> OpResult:
     g = feat.params
     w = float(tool.width or 0.0)
-    shift = fb.plan_from_inner()              # inner nose centre -> plan point
     if tool.kind != "groove_face":
         res.findings.append(refuse(op, "TOOL_SIDE", f"T{tool.number} is not a face grooving tool."))
         return res

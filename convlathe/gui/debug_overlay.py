@@ -88,19 +88,13 @@ def nose_and_tip(move, tool) -> Tuple[Tuple[float, float], Tuple[float, float], 
             vec = tool.tip_dir()
         except Exception:
             vec = (0.0, 0.0)
-    off = (vec[0] * nr, vec[1] * nr)
-    if tool is not None and hasattr(tool, "tip_offset"):
-        try:
-            off = tool.tip_offset()          # one conversion (face blades: TE-2)
-        except Exception:
-            pass
     z, r = move.end
     if getattr(move, "ref", "centre") == "tip":
         tip = (z, r)
-        nose = (z - off[0], r - off[1])
+        nose = (z - vec[0] * nr, r - vec[1] * nr)
     else:
         nose = (z, r)
-        tip = (z + off[0], r + off[1])
+        tip = (z + vec[0] * nr, r + vec[1] * nr)
     return nose, tip, vec, nr
 
 
