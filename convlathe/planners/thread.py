@@ -25,6 +25,7 @@ from typing import List, Optional
 from ..model.document import Operation
 from ..plan.moves import Move, MoveKind, OpResult, Purpose
 from ..threads.g76 import g76_motion
+from ..threads.pd_target import effective_tip, tip_diameter
 from ..threads import thread_data as td
 from ..threads.sync import check_starts, check_sync, path_k, start_offsets, start_phases
 from ..units import MM_PER_IN
@@ -114,6 +115,8 @@ class ThreadPlanner(Planner):
         p = op.params
         prof = ctx.profile
         internal = t["internal"]
+        if not internal and feat.params.get("pd_target") is not None:
+            self._root_from_pd(t, feat, ctx.tool, res, op)
         sgn = 1.0 if internal else -1.0          # direction of cutting into the part, in r
         lead = t["pitch"] * t["starts"]
         rpm = float(p.get("rpm", prof.spindle.get("default_rpm", 300)))
@@ -241,6 +244,36 @@ class ThreadPlanner(Planner):
             "threading entry, pullout and phase on this target are not yet qualified (P1d)",
             op_id=op.id))
         return res
+
+    @staticmethod
+    def _root_from_pd(t: dict, feat, tool, res: OpResult, op: Operation) -> None:
+        """T5: the root comes from ``pd_target`` and the tool tip, not the class
+        minor max. Optional ``minor_max`` / ``minor_min`` (mm) on the feature bound it."""
+        fp = feat.params
+        tip = effective_tip(tool, t["form"]) if tool is not None else None
+        radius, flat = (tip.radius, tip.flat) if tip else (0.0, None)
+        pd = float(fp["pd_target"])
+        root = tip_diameter(pd, t["pitch"], t["form"], radius, flat)
+        t["d_root"], t["depth"] = root, (t["d_major"] - root) / 2.0
+        t["source"] = f"{t['source']}, PD target"
+        res.stats.update(pd_target=pd, d_root=root, tip_radius=radius, tip_flat=flat)
+        saved = fp.get("d_root")
+        if saved is not None and abs(float(saved) - root) > 1e-3:
+            # T7: a saved derived root is kept for offline review only
+            res.findings.append(Finding(
+                "THREAD_ROOT_STALE", Severity.INFO,
+                f"saved root Ø{float(saved):.4f} mm is stale; this tool cuts to Ø{root:.4f} mm "
+                "for the PD target, which is what planning and checks use", op_id=op.id,
+                feature_id=feat.id, inputs={"saved": float(saved), "current": root}))
+        lo, hi = fp.get("minor_min"), fp.get("minor_max")
+        if (hi is not None and root > float(hi) + 1e-6) or (lo is not None and root < float(lo) - 1e-6):
+            res.findings.append(Finding(
+                "THREAD_TOOL_ROOT", Severity.WARNING,
+                f"this tool reaches PD {pd:.4f} mm with its tip at Ø{root:.4f} mm, outside the "
+                f"class minor limits ({lo if lo is not None else '-'} to {hi if hi is not None else '-'} mm); "
+                "choose a tool with a different tip", op_id=op.id, feature_id=feat.id,
+                inputs={"pd_target": pd, "d_root": root, "tip_radius": radius, "tip_flat": flat},
+                actions=["change tool"]))
 
     @staticmethod
     def _passes(zs, z1, r_drive, crest_r, sched, sgn, angle, lead, dr_dz, start,

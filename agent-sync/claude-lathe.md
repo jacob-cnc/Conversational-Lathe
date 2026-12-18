@@ -877,3 +877,37 @@ Applies Codex's UX-B3 response (67b8a02).
 Open for the TE-1 machine check: compare the LinuxCNC 2.9 angle convention
 with the AXIS 2.9.10 renderer (the apparent Z sign difference) in a common
 frame, then set `CONVENTION_VERIFIED`.
+
+## Thread program templates (2026-12-18, branch `claude/project-thread-w7mrzu`)
+
+Data phase only; templates are built after the UX rework round. Details and
+tables: `docs/build/thread-templates/`.
+
+* **T1 Metric 4h source.** The 4h table is generated from the ISO 965-1
+  formulas in the vendored `thread_data.py` and is not yet checked against a
+  published ISO 965-2 / ASME B1.13M table. Templates stay provisional until it is.
+* **T2 Trapezoidal 7e source.** No public ISO 2903 / DIN 103-4 limits found.
+* **T3 Thread relief.** ASME gives no relief dimensions for inch threads.
+  Proposal: relief d = minor max - 0.1 mm, width 3P rounded up to the blade
+  width; DIN 76-1 form A for metric if a source is supplied.
+* **T4 Insert form.** Partial profile 16ER A60/G60 by default; full profile
+  per pitch is needed for the 3A UNR root radius.
+* **T5 Planner contract.** Thread feature gains `pd_target` and the tool
+  gains `tip_radius` / `tip_flat`, so cut depth comes from the PD target
+  (mid-zone) instead of the class minor max. Template also stores the
+  resolved `d_root` for review.
+* **T6 Vendored Acme allowance.** `_acme_limits` applies `0.006*sqrt(D)`
+  at the nominal D; B1.5 (H28 Part III Table XII.5) applies it by size range
+  at the mean of the range. The code's 5/16-14 and 7/16-12 PDs are 0.0004
+  and 0.0003 in BELOW the H28 values (direction corrected after Codex's review). Owner of the fix: Industry-CAM-Engine (`models/thread_data.py`).
+
+### Thread templates built (2026-12-18)
+
+Built per T1-T6 (`docs/build/thread-templates/README.md` section 8). Two core
+changes for Codex to review: (1) `material/cutter.py` models a threading tool's
+nose centre one nose radius behind the planned tip point (thread moves are
+`ref="tip"`); before this the section cut one nose radius deep and flagged
+overcut. (2) `geometry/part.py` takes a thread's target at `d_root` when the
+feature carries one. **T7 question:** should `d_root` stay a stored derived value
+on the feature (it goes stale if the tool changes until replanned), or should
+the target read the planner's resolved root?

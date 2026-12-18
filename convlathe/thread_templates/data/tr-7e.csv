@@ -1,0 +1,5 @@
+designation,d_mm,p_mm,cls,d_max,d2_max,d2_min,d3_max,status
+Tr10x2,10,2,7e,10.000,8.929,8.739,7.500,"PROVISIONAL: d2 limits from the DIN 103 values vendored in thread_data._TR_7E (web-sourced, not checked against ISO 2903-2); major min unknown, crest target is d max - 0.05 mm"
+Tr16x4,16,4,7e,16.000,13.905,13.640,11.500,"PROVISIONAL: d2 limits from the DIN 103 values vendored in thread_data._TR_7E (web-sourced, not checked against ISO 2903-2); major min unknown, crest target is d max - 0.05 mm"
+Tr20x4,20,4,7e,20.000,17.905,17.640,15.500,"PROVISIONAL: d2 limits from the DIN 103 values vendored in thread_data._TR_7E (web-sourced, not checked against ISO 2903-2); major min unknown, crest target is d max - 0.05 mm"
+Tr24x5,24,5,7e,24.000,21.394,21.094,18.500,"PROVISIONAL: d2 limits from the DIN 103 values vendored in thread_data._TR_7E (web-sourced, not checked against ISO 2903-2); major min unknown, crest target is d max - 0.05 mm"

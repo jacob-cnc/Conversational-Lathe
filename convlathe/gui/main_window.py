@@ -196,6 +196,7 @@ class MainWindow(QMainWindow):
         self.addToolBar(tb)
         fm = mb.addMenu("&File")
         self._act("&New", self.file_new, QKeySequence.New, fm, tb)
+        self._act("New from &Thread Template…", self.file_new_thread_template, None, fm)
         self._act("&Open…", self.file_open, QKeySequence.Open, fm, tb)
         self.recent_menu = fm.addMenu("Open &Recent")
         self._act("&Save", self.file_save, QKeySequence.Save, fm, tb)
@@ -895,6 +896,25 @@ class MainWindow(QMainWindow):
         if self._confirm_discard():
             self.doc.new()
             self._reset_after_load()
+
+    def file_new_thread_template(self) -> None:
+        """A new job from an OD thread template (convlathe.thread_templates)."""
+        from PyQt5.QtWidgets import QInputDialog
+        from .. import thread_templates as tt
+        fams = [f for f, es in tt.by_family().items() if es]
+        fam, ok = QInputDialog.getItem(self, "Thread template", "Thread family:", fams, 0, False)
+        if not ok:
+            return
+        entries = tt.by_family()[fam]
+        labels = [e.label for e in entries]
+        lab, ok = QInputDialog.getItem(self, "Thread template", f"{fam} size:", labels, 0, False)
+        if not ok or not self._confirm_discard():
+            return
+        e = entries[labels.index(lab)]
+        self.doc.new(tt.build(e.id, machine=self.doc.job.machine or "industry-zx"))
+        self._reset_after_load()
+        if not e.verified:
+            self.notify(f"{e.designation}: provisional data - {e.note}", 10000)
 
     def file_open(self, path=None) -> None:
         if not self._confirm_discard():
