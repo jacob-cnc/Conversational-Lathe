@@ -191,3 +191,18 @@ The narrowest modeled crest was about 0.04683 mm on M3×0.35. Keep analytic flan
 **Cached inspection reproduction.** In offscreen PyQt5, open sleeve-solid, whole-job setup/final, inspection at 0.001 mm. Hold the plan stable and disable the viewport debounce timer for this deterministic test. Prime the real Refiner cache by running _run for both snapped windows [−4.25, −2.75] and [−20.25, −18.75]. Call MainWindow._refine for visible windows [−4, −3], [−20, −19], then [−4, −3]. Each cache hit delivered synchronously with zero worker seconds. All three were discarded and the label stayed at refining with no refined layer. Normal event-loop retries can mask this.
 
 [MainWindow](../../convlathe/gui/main_window.py) assigns the expected key after [Refiner.request](../../convlathe/gui/refine.py) returns. Publish the expected request identity before any callback can fire, or return hits directly and handle them after assignment. Supersede outstanding work on hits too. Include plan generation, stage, window, spacing and playback position for progressive layers. Invalidate immediately when leaving inspection or changing stage. Exercise cold A → cold B → cached A and slow B → cached A → late B. The first valid hit must show A immediately, clear the busy label and keep readout and painted stock on A after B finishes.
+
+### Inspection latency and cancellation
+
+At 9157261, replay the final section of [two-start.json](../../examples/two-start.json) over Z−4.25 to −2.75 mm with high_res_section after plan_job(checks=False). This is one operation with 150 expanded motions. In an isolated desktop probe I toggled only Section.check_holder for the disposable display sweep. Times are single wall-clock observations in seconds, excluding planning, rendering and posting.
+
+| Spacing (mm) | Columns | Current replay | Display sweep without holder checks | Stock intervals |
+|---|---:|---:|---:|---|
+| 0.05 | 30 | 0.139 | 0.026 | Identical |
+| 0.025 | 60 | 0.317 | 0.047 | Identical |
+| 0.0125 | 120 | 0.956 | 0.093 | Identical |
+| 0.001 | 1500 | 105.238 | 1.405 | Identical |
+
+**First optimization.** The new section created by high_res_section defaults to holder checking even for an interactive plan. On potential holder contact, Section._sweep subdivides travel at column spacing and tests ordered contact. The display discards the returned contacts. Reuse the existing interactive setting on the private display section only. Retain mounted holder drawing, the cutting body, complete validation, F12 diagnostics and generation checks. Never toggle shared plan sections from a display worker. Test equal stock at aligned origins and independently assert that known holder findings still surface on the validation path. Recheck timings on target hardware.
+
+**Bound stale work.** A cancellation callback set to stop on its second poll was called only once for this entire job at 0.025 mm. Check cancellation between expanded strokes and within expensive spans. Preserve the prior endpoint if replay is chunked. Coalesce pending requests to the newest cursor, discard partial results on cancellation and prevent an old worker from clearing a newer busy state. A 1.4 second result still belongs off the playback clock. Keep the last labelled stage visible while inspection catches up. Extend the [existing cache test](../../tests/gui/test_ux_core.py) beyond callback delivery to verify GUI acceptance, cancellation during one operation and unchanged validation findings.
