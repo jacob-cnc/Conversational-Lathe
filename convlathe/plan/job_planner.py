@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
+from ..tools.kinds import effective
 from ..model.document import Job, Operation, ProjectTool
 from ..planners import get_planner, PlanContext
 from ..profiles import MachineProfile, get_profile
@@ -92,7 +93,7 @@ def plan_job(job: Job, profile: Optional[MachineProfile] = None, section=None,
     for op in job.operations:
         if not op.enabled:
             continue
-        tool = job.tool(op.tool_id) if op.tool_id else None
+        tool = effective(job.tool(op.tool_id)) if op.tool_id else None   # TE-4
         planner = get_planner(op.type)
         if planner is None:
             plan.findings.append(Finding("UNIMPLEMENTED", Severity.REFUSE,

@@ -73,6 +73,15 @@ def _top_r(op, ctx, side, z_lo, z_hi, fallback):
     return None, "unknown"
 
 
+def _entry_z(ctx):
+    """Z of the face an ID tool enters from: material front, else blank front."""
+    sec = ctx.material
+    if sec is not None and sec.z_front() is not None:
+        return sec.z_front()
+    zf = (ctx.job.setup.blank or {}).get("z_front")
+    return float(zf) if zf is not None else None
+
+
 def _plunge(mb, w, u_top, u_bot, feed, peck, mode, cb, clr):
     """Plunge at w from clearance above u_top to u_bot (cut frame), pecking."""
     mb.rapid(w, u_top + clr, Purpose.LINK)
@@ -146,6 +155,17 @@ class Groove(Planner):
             res.findings.append(refuse(op, "BLADE_TOO_WIDE", f"Groove {width:.3f} is narrower than the "
                                        f"{bl.w:.3f} blade.", feature_id=feat.id,
                                        actions=["choose a narrower blade"]))
+            return res
+        from .capacity import check_min_bore, check_penetration
+        ok = check_penetration(op, tool, res, abs(r_top - r_floor), "radial", "Groove plunge",
+                               location=(z_hi, r_floor), feature_id=feat.id)
+        if side == "id":
+            entry = _entry_z(ctx)
+            ok = check_min_bore(op, tool, res, 2 * r_top, location=(z_hi, r_top), feature_id=feat.id) and ok
+            if entry is not None:
+                ok = check_penetration(op, tool, res, entry - z_lo, "axial", "ID groove reach",
+                                       location=(z_lo, r_top), feature_id=feat.id) and ok
+        if not ok:
             return res
         corners = dict(g.get("corners") or {})
         top_ch = float(corners.pop("top_chamfer", corners.pop("chamfer", 0.0)) or 0.0)
@@ -337,6 +357,10 @@ class Part(Planner):
                                        location=(zc, r_end)))
             return res
         x_lo = (getattr(ctx.profile, "x_limits_r_mm", None) or (None,))[0]
+        from .capacity import check_penetration
+        if not check_penetration(op, tool, res, r_top - (r_end - bl.nr), "radial", "Part-off",
+                                 location=(zc, r_end)):
+            return res
         if x_lo is not None and r_end - bl.nr < x_lo - 1e-9:
             res.findings.append(refuse(op, "OUTSIDE_TRAVEL",
                                        f"The blade bottom would reach r {r_end - bl.nr:.3f} mm, past "

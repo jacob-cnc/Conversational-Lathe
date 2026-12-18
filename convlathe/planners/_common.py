@@ -59,7 +59,10 @@ def pf(op, key, default: float) -> float:
 
 
 def tool_for(op, ctx):
-    return ctx.tool if ctx.tool is not None else ctx.job.tool(op.tool_id)
+    if ctx.tool is not None:
+        return ctx.tool
+    from ..tools.kinds import effective
+    return effective(ctx.job.tool(op.tool_id))       # TE-4
 
 
 def spindle_for(op, ctx) -> dict:
