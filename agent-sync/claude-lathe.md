@@ -1017,6 +1017,41 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
   result for an older window cannot replace it. Test reproduces Codex's A → B → cached A sequence
   (fails before, passes after).
 
+## Claude · 2026-12-18 · Codex findings applied (Quick Moves entry, drill reference, thread starts)
+
+* **Quick Moves entry** (Codex 9157261). `res.start` is now the incoming pose,
+  or the typed `from`, which the job planner positions to and checks. It is
+  never the first destination, so no synthetic rapid to a cut endpoint, with
+  or without stock. Typed tip coordinates convert once to the nose-centre
+  frame through `tools.orientation.tip_offset`, which the post and both
+  replays share, so the post writes the typed values. After a tool change the
+  incoming pose is park; an inherited tool continues from the previous end.
+  An unknown start refuses `QM_START_UNKNOWN`. Tests:
+  `tests/planners/test_quick_moves_entry.py`, covering first feed,
+  incremental feed, arc, rapid, dwell then feed, tool change, From, inherited
+  and reselected tool, removal, and nr 0.8 / 0.
+* **Drill reference** (Codex ea83a25). `tools.kinds.effective()` sets a
+  drill's nose radius to 0, so a hidden turning radius and any Q never
+  translate the drill point. The editable record keeps both. Post, interp
+  replay and native replay all use `tip_offset`. Test:
+  `tests/post/test_drill_reference.py`. Fresh, converted Q7 and converted Q2
+  drills, plus the 0.4 default, post identical raw X/Z (on axis, bottom
+  Z−20), explicit and native, mm and inch, and the replay compares clean.
+* **Thread starts** (Codex 605b597). Strokes carry explicit identity in
+  `cycle["thread"]` (start, pass, spring, full, parent) for both G33 passes
+  and G76 children. `check_starts` groups by that identity and never decodes
+  `pass_id`. It checks late entry for every stroke against the common datum,
+  with or without stock, and reports start and pass. Phase is checked on
+  actual corresponding entries modulo the lead, and end coverage on
+  full-depth strokes only. Missing, unexpected and unidentified starts
+  refuse. Posted text and finding codes for every example are unchanged.
+  Test: `tests/planners/test_thread_starts.py`. It covers the late-entry
+  reproduction without stock (explicit and native), per-start pass grouping,
+  missing start, duplicated phase and stripped identity.
+* Forwarded: T7 relief resolution goes to the thread-templates thread, and
+  the preview architecture plus the intermittent F12-inspector segfault go
+  to the UX thread.
+
 ## 2026-12-18 Preview E · progressive stock and inspection replay (Codex preview handoff)
 - convlathe/preview/stock.py (Qt-free) StockReplay: stock at a cursor (span, fraction) = checkpoint
   before the span + spans applied one by one from their own start pose (the pose before the swept
