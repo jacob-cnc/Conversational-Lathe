@@ -1051,3 +1051,35 @@ I93/J148 untagged; tag them with a convention if they should drive edges.
 * Forwarded: T7 relief resolution goes to the thread-templates thread, and
   the preview architecture plus the intermittent F12-inspector segfault go
   to the UX thread.
+
+## 2026-12-18 Preview E · progressive stock and inspection replay (Codex preview handoff)
+- convlathe/preview/stock.py (Qt-free) StockReplay: stock at a cursor (span, fraction) = checkpoint
+  before the span + spans applied one by one from their own start pose (the pose before the swept
+  motion), each with its operation's effective tool and the parent's `removes`; the partial span is a
+  copy of its Move ending at Span.point_at(fraction) (exact line/arc). Seeds: Plan.incoming per
+  operation block at base resolution, declared setup for an inspection window. Checkpoints every 32
+  spans plus a rolling one at the last cursor, LRU-bounded at 200 000 columns. Rewind uses the nearest
+  earlier checkpoint, never a backwards sweep. All work on private copies with check_holder off;
+  Plan.incoming/section and findings are never written (tests assert it).
+- Baseline: replaying all spans from setup reproduces every Plan.incoming and Plan.section exactly on
+  all 8 examples; window replays equal a whole-part replay column for column at aligned origins.
+- high_res_section now uses the same replay: fixes the feed-first seed (test reproduces the Quick
+  Moves case: old op-local replay left the first cut as MATERIAL), skips spans by travel extent
+  including start pose and arc extrema, polls cancel between spans (incl. G76/G83 children; a cancel
+  on the 2nd poll stops at the 2nd poll), holder checks off on the display section only. Two-start
+  final over Z−12..−2 at 0.01 mm: 3.22 s → 0.19 s on this container.
+- GUI: View › "Stock removal during playback" (QSettings progressive_stock, default on). The stock
+  label sits in the view header: "Stock: as declared" (whole job), "before operation", "during
+  operation, move k/n", "after operation", "previous operation · updating…" while a new operation's
+  stock is pending. Label and image change together. Base updates come from a coalescing worker
+  (newest request replaces the pending one, a running job is not starved), spaced ≥150 ms; zones and
+  loops are traced in the worker, the GUI only swaps stock layers (paths, tool, cursor stay alive).
+  The 0.001 mm inspection layer follows the cursor once paused (debounced), keyed by stage + span +
+  fraction; moving the cursor drops it at once. Stage refinement never paints over progressive stock.
+  App sets sys.setswitchinterval(0.001) so pure-Python workers do not starve painting.
+- Offscreen desktop probe (container CPU, 200 %, 12 s of play): sleeve-solid 55 fps with stock on vs
+  60 off; bead-contour 49 fps; worker job median 60–70 ms (zone tracing ≈ 56 ms of it, replay ≈ 2 ms);
+  max _play_step 3–7 ms (operation boundaries no longer rebuild synchronously while stock is on).
+  Not measured on the lathe PC.
+- Not in this PR: pass-aware thread removal (Preview D/thread-section thread owns phase), optional
+  feed-proportional timing. Thread passes sweep like any other cut in the 2D section today.

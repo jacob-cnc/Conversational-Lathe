@@ -4,6 +4,7 @@ findings and NGC (bottom), file actions, units toggle and playback."""
 from __future__ import annotations
 
 import copy
+from collections import OrderedDict
 import os
 from pathlib import Path
 from typing import Optional
@@ -20,7 +21,7 @@ from ..api import quick_journal
 from . import api, quick, theme
 from . import inspect as inspect_tool
 from .document import Document
-from .refine import INSPECT_DZ, INSPECT_MAX_WINDOW, SETUP, Refiner, auto_spacing, snap_window
+from .refine import INSPECT_DZ, INSPECT_MAX_WINDOW, SETUP, Refiner, StockWorker, auto_spacing, snap_window
 from .workspace import (PLAY_SPEED_DEFAULT, PLAY_SPEED_MAX, PLAY_SPEED_MIN, EmptyCard, ReadoutRow, StepStrip,
                         Toast, attach_overlay, is_empty, step_status)
 from ..preview.timing import FRAME_MS, Player
@@ -44,6 +45,9 @@ FEATURE_DEFAULTS = {
 
 
 
+STOCK_INTERVAL_S = 0.15     # Preview E: progressive stock updates at most ~6-7 times a second
+
+
 def _safe_emit(signal, value) -> None:
     """Emit from a worker thread; a window deleted mid-plan drops the result."""
     try:
@@ -55,6 +59,7 @@ class MainWindow(QMainWindow):
     _regen_result = pyqtSignal(object)
     _checks_result = pyqtSignal(object)
     _refined = pyqtSignal(object)
+    _stocked = pyqtSignal(object)
 
     def __init__(self, services: Optional[api.Services] = None, settings: Optional[QSettings] = None):
         super().__init__()
@@ -125,6 +130,17 @@ class MainWindow(QMainWindow):
         self._refine_timer.setSingleShot(True)
         self._refine_timer.setInterval(250)
         self._refine_timer.timeout.connect(self._refine)
+        # Preview E: progressive stock during playback, replayed off the GUI thread
+        self._stocked.connect(self._on_stocked)
+        self.stock_worker = StockWorker(lambda r: _safe_emit(self._stocked, r),
+                                        min_interval=STOCK_INTERVAL_S)
+        self.fine_stock_worker = StockWorker(lambda r: _safe_emit(self._stocked, r), name="stock-replay-fine")
+        self.destroyed.connect(self.stock_worker.cancel)
+        self.destroyed.connect(self.fine_stock_worker.cancel)
+        self._stock_replays = OrderedDict()     # (rev, plan id, window, dz) -> StockReplay
+        self._stock_job = None                  # job snapshot the replays read
+        self._stock_shown = None                # key of the progressive base layer on screen
+        self._stock_label = ""                  # label of the stock on screen
 
         self.statusBar().hide()        # UX6: readout under the viewer, notices as toasts
         self.toast = Toast(self.view)
@@ -246,6 +262,13 @@ class MainWindow(QMainWindow):
         self.hires_action.toggled.connect(lambda _on: self._schedule_refine(now=True))
         vm.addAction(self.hires_action)
         tb.addAction(self.hires_action)
+        self.progressive_action = QAction("Stock removal during playback", self, checkable=True)
+        self.progressive_action.setToolTip("Display only: during playback the stock shows material removed "
+                                           "up to the tool position (replayed in the background). Off: the "
+                                           "stock before the operation is shown and labelled.")
+        self.progressive_action.setChecked(self.settings.value("progressive_stock", True, type=bool))
+        self.progressive_action.toggled.connect(self._progressive_toggled)
+        vm.addAction(self.progressive_action)
         lm = vm.addMenu("&Layers")
         self.layer_actions = {}
         from .section_view import LAYERS
@@ -371,6 +394,20 @@ class MainWindow(QMainWindow):
         key = (self.result_rev, id(self.result.plan) if self.result else None, stage[:2], stage[2])
         if self._stage is not None and self._stage == stage and key in self._zones_cache:
             return
+        if self._stock_shown is not None and self._progressive_active():
+            # playback crossed into another operation with progressive stock on
+            # screen: keep that image (no synchronous stage zones, no full
+            # rebuild) until this operation's stock arrives, labelled as such
+            self._stage = stage
+            before = self._stage_section(stage[0])
+            self._stage_grid = before if before is not None else self._stage_section(stage[1])
+            self.view.set_section(self._stage_grid)
+            self._stock_shown = None
+            self._stock_label = "Stock: previous operation"
+            if self.view.refined is not None:
+                self.view.update_stock(refined=None, refine_note="")
+            self.view.set_stock_note(self._stock_label + " · updating…")
+            return
         self._stage = stage
         before = self._stage_section(stage[0])
         after = self._stage_section(stage[1]) if stage[1] != stage[0] else None
@@ -390,6 +427,9 @@ class MainWindow(QMainWindow):
                 self._zones_cache.clear()
             self._zones_cache[key] = zones
         self.view.refined = None
+        self._stock_shown = None
+        self._stock_label = "Stock: before operation" if stage[3] is not None else "Stock: as declared"
+        self.view.stock_note = self._stock_label + (" · updating…" if self._progressive_active() else "")
         self.view.set_zones(zones)
         self._schedule_refine(now=True)
 
@@ -417,12 +457,18 @@ class MainWindow(QMainWindow):
             dz = auto_spacing(width, self.view.viewport().width(), base)
         if dz is None:
             self.refiner.cancel()
+            self.fine_stock_worker.cancel()
             self._refine_key = None
             self._set_refined(None, "")
             return
         win = snap_window(z0, z1, dz)
+        if self._progressive_active():
+            self.refiner.cancel()
+            self._refine_key = None
+            self._request_fine_stock(win, dz, z0, z1)
+            return
         cur = self.view.refined
-        if cur is not None and cur[2] <= dz and cur[1][0] <= z0 and cur[1][1] >= z1:
+        if cur is not None and len(cur) == 3 and cur[2] <= dz and cur[1][0] <= z0 and cur[1][1] >= z1:
             return                      # already fine enough here
         stages = (self._stage[0], self._stage[1]) if self._stage[1] != self._stage[0] else (self._stage[0],)
         self.readout_row.section_label.setText(f"refining {dz:g} mm…")
@@ -860,6 +906,7 @@ class MainWindow(QMainWindow):
             self._seq = seq
             self._play_cur = None
             self._player = Player(seq, speed=self.speed_slider.value())
+            self._reset_stock()
         n = len(seq.spans)
         self.slider.blockSignals(True)
         self.slider.setEnabled(bool(n))
@@ -890,6 +937,7 @@ class MainWindow(QMainWindow):
                 self._player.pause()
                 self._player.started, self._player.t = False, 0.0
             self.view.set_playback(None)
+            self._leave_progressive()
             return
         span = min(max(int(span), 0), len(seq.spans) - 1)
         prev = self._play_cur
@@ -918,6 +966,142 @@ class MainWindow(QMainWindow):
         self.play_label.setToolTip(sp.move_id or "")
         if sp.op_id and (prev is None or seq.spans[prev[0]].op_id != sp.op_id):
             self._show_section_for(sp.op_id)
+        self._request_stock()
+
+    # ---- progressive stock (Preview E) ------------------------------------------
+    def _progressive_active(self) -> bool:
+        return (self.progressive_action.isChecked() and self._play_cur is not None
+                and self.result is not None and self.result.plan is not None
+                and bool(getattr(self.result.plan, "incoming", None)))
+
+    def _progressive_toggled(self, on: bool) -> None:
+        self.settings.setValue("progressive_stock", bool(on))
+        if on:
+            self._request_stock()
+            self._schedule_refine(now=True)
+        else:
+            self._leave_progressive()
+
+    def _reset_stock(self) -> None:
+        """A replaced plan: stop replays and forget their checkpoints."""
+        self.stock_worker.cancel()
+        self.fine_stock_worker.cancel()
+        self._stock_replays.clear()
+        self._stock_job = None
+        self._stock_shown = None
+
+    def _leave_progressive(self) -> None:
+        """Back to the labelled stage stock (overview, or progressive turned off)."""
+        self.stock_worker.cancel()
+        self.fine_stock_worker.cancel()
+        if self._stock_shown is not None or (self.view.refined is not None and len(self.view.refined) > 3):
+            op = self.sel[1] if self.sel[0] == "op" else None
+            if self._play_cur is not None and self._seq is not None:
+                # still playing: the operation under the cursor
+                op = self._seq.spans[self._play_cur[0]].op_id or (self._stage[3] if self._stage else op)
+            self._stage = None
+            self._stock_shown = None
+            self._show_section_for(op)
+        elif self._stage is not None:
+            self.view.set_stock_note(self._stock_label)
+        self._stock_shown = None
+
+    def _replay(self, window=None, dz=None):
+        """StockReplay for the shown plan, cached per resolution (bounded)."""
+        from ..preview.stock import StockReplay
+        plan = self.result.plan
+        key = (self.result_rev, id(plan), window, dz)
+        r = self._stock_replays.get(key)
+        if r is None:
+            if self._stock_job is None:
+                self._stock_job = self.doc.job.clone()
+                self._stock_job.revision = self.doc.job.revision
+            r = StockReplay(self._stock_job, plan, self._seq, window=window, dz=dz)
+            self._stock_replays[key] = r
+            while len(self._stock_replays) > 3:          # base + the last inspection windows
+                self._stock_replays.popitem(last=False)
+        else:
+            self._stock_replays.move_to_end(key)
+        return r
+
+    def _stock_job_fn(self, replay, span, frac, stage, after_fn, r_cap):
+        """Worker job: stock at the cursor plus its zones and traced loops."""
+        from ..geometry.part import part_zones
+        job = self._stock_job
+
+        def fn(cancel):
+            snap = replay.state(span, frac, cancel)
+            after = after_fn(cancel)
+            zones = part_zones(job, snap.section, snap.section, after, stage[2])
+            return snap, zones, zones.loops(r_cap), r_cap
+        return fn
+
+    def _request_stock(self) -> None:
+        """Ask for the stock at the playback cursor (base resolution). Results
+        arrive in order; the stock and its label change together."""
+        if not self._progressive_active() or self._stage is None or self._seq is None:
+            return
+        span, frac = self._play_cur
+        plan = self.result.plan
+        key = ("base", self.result_rev, id(plan), self._stage, span, round(float(frac), 6))
+        if key == self._stock_shown:
+            return
+        self.refiner.cancel()               # stage refinement never paints over progressive stock
+        self._refine_key = None
+        refined = self.view.refined
+        if refined is not None and (len(refined) < 4 or refined[3] != key[3:]):
+            # the inspection layer shows another position: drop it
+            self.view.update_stock(refined=None, refine_note="")
+            self._set_refined(None, "")
+        self._schedule_refine()             # debounced: the fine layer follows once paused
+        replay = self._replay()
+        stage = self._stage
+        after_sec = self._stage_section(stage[1]) if stage[1] != stage[0] else None
+        self.stock_worker.request(key, self._stock_job_fn(replay, span, frac, stage,
+                                                          lambda _c: after_sec, self.view._r_cap()))
+        self.view.set_stock_note(self._stock_label + " · updating…")
+
+    def _request_fine_stock(self, win, dz, z0, z1) -> None:
+        span, frac = self._play_cur
+        plan = self.result.plan
+        cur = self.view.refined
+        pos = (self._stage, span, round(float(frac), 6))
+        if cur is not None and len(cur) > 3 and cur[3] == pos and cur[2] <= dz \
+                and cur[1][0] <= z0 and cur[1][1] >= z1:
+            return
+        replay = self._replay(win, dz)
+        key = ("fine", self.result_rev, id(plan), self._stage, span, round(float(frac), 6), win, dz)
+        self.readout_row.section_label.setText(f"refining {dz:g} mm…")
+        self.fine_stock_worker.request(key, self._stock_job_fn(
+            replay, span, frac, self._stage, lambda c: replay.block_after(span, c), self.view._r_cap()))
+
+    def _on_stocked(self, r) -> None:
+        from ..preview.stock import stock_label
+        key = r.key
+        plan = self.result.plan if self.result else None
+        if not self._progressive_active() or plan is None or key[1:4] != (self.result_rev, id(plan), self._stage):
+            return                      # stale: replanned, another operation, or playback left
+        if r.error or r.section is None:
+            if r.error:
+                self.notify(f"Stock replay failed: {r.error}", 8000, "warn")
+            return
+        snap, zones, loops, r_cap = r.section
+        self.view.prime_loops(zones, r_cap, loops)
+        label = stock_label(snap)
+        if key[0] == "base":
+            self._stock_shown = key
+            self._stock_label = label
+            current = (snap.span, round(snap.fraction, 6)) == (self._play_cur[0], round(float(self._play_cur[1]), 6))
+            note = label if current else label + " · updating…"
+            self.view.update_stock(zones=zones, note=note)
+            return
+        win, dz = key[6], key[7]
+        if (key[3], key[4], key[5]) != (self._stage, self._play_cur[0], round(float(self._play_cur[1]), 6)):
+            return                      # the cursor moved on: refined again when paused
+        self.view.section = snap.section
+        self.readout_row.section_label.setText(f"section {dz:g} mm")
+        self.view.update_stock(refined=(zones, win, dz, (key[3], key[4], key[5])),
+                               refine_note=f"section {dz:g} mm")
 
     def _set_play_speed(self, percent: int) -> None:
         if getattr(self, "_player", None) is not None:
