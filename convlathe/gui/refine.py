@@ -121,16 +121,21 @@ class Refiner:
 
     def _run(self, token, key, job, plan, stages, window, dz) -> None:
         from ..material.section import Section
+        from ..preview import sequence as pseq
+        from ..preview.stock import StockReplay
         from .api import high_res_section
         t0 = time.perf_counter()
         cancel = lambda: not self._current(token)       # noqa: E731
         try:
             out = []
+            replay = None
             for st in stages:
                 if st == SETUP:
                     out.append(Section.from_setup(job, dz=dz, z_window=window))
                 else:
-                    out.append(high_res_section(job, plan, st, window, dz=dz, cancel=cancel))
+                    if replay is None:       # one replay: the after stage resumes from the before stage
+                        replay = StockReplay(job, plan, pseq.build(plan, job), window=window, dz=dz)
+                    out.append(high_res_section(job, plan, st, window, dz=dz, cancel=cancel, replay=replay))
                 if out[-1] is None:
                     break
             sec = tuple(out) if out and all(x is not None for x in out) else None
@@ -146,3 +151,85 @@ class Refiner:
                     self._cache.popitem(last=False)
         self.busy = False
         self.on_done(Refined(key, sec, time.perf_counter() - t0, err))
+
+
+class StockWorker:
+    """Progressive stock in the background (Preview E), latest request wins
+    without starving: while a job runs, newer requests replace one pending
+    request instead of cancelling the running one, so during playback the
+    stock keeps arriving (each result carries the cursor it was computed for,
+    and the caller labels it honestly). ``cancel()`` (replan, leaving
+    playback, resolution change) stops the running job at its next span and
+    drops the pending one; a cancelled job never reports.
+
+    ``fn(cancel)`` runs on a worker thread and returns the payload; ``on_done``
+    receives ``Refined(key, payload, seconds, error)`` on that thread (the
+    GUI marshals it). No Qt here.
+
+    ``min_interval`` spaces job starts (seconds): the pending job waits,
+    sleeping without the GIL, so continuous playback leaves the GUI thread
+    most of the interpreter (zone tracing dominates a job, not the replay)."""
+
+    def __init__(self, on_done: Callable[[Refined], None], name: str = "stock-replay",
+                 min_interval: float = 0.0):
+        self.on_done = on_done
+        self.name = name
+        self.min_interval = float(min_interval)
+        self._started = -1e9
+        self._lock = threading.Lock()
+        self._token = 0
+        self._running = False
+        self._pending = None            # (key, fn)
+        self.last_key = None            # key of the job started last
+
+    @property
+    def busy(self) -> bool:
+        with self._lock:
+            return self._running or self._pending is not None
+
+    def request(self, key, fn) -> None:
+        with self._lock:
+            if self._running:
+                self._pending = (key, fn)
+                return
+            self._running = True
+            token = self._token
+            self.last_key = key
+        self._start(token, key, fn)
+
+    def cancel(self) -> None:
+        with self._lock:
+            self._token += 1
+            self._pending = None
+
+    def _start(self, token, key, fn) -> None:
+        threading.Thread(target=self._run, args=(token, key, fn), name=self.name, daemon=True).start()
+
+    def _current(self, token) -> bool:
+        with self._lock:
+            return token == self._token
+
+    def _run(self, token, key, fn) -> None:
+        from ..preview.stock import Cancelled
+        wait = self._started + self.min_interval - time.perf_counter()
+        if wait > 0:
+            time.sleep(wait)
+        t0 = self._started = time.perf_counter()
+        payload, err = None, None
+        try:
+            payload = fn(lambda: not self._current(token))
+        except Cancelled:
+            payload, err = None, "cancelled"
+        except Exception as exc:          # reported, never raised in the worker
+            payload, err = None, f"{exc.__class__.__name__}: {exc}"
+        if self._current(token) and err != "cancelled":
+            self.on_done(Refined(key, payload, time.perf_counter() - t0, err))
+        with self._lock:
+            nxt = self._pending
+            self._pending = None
+            if nxt is None:
+                self._running = False
+                return
+            token = self._token
+            self.last_key = nxt[0]
+        self._start(token, *nxt)
