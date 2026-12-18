@@ -16,7 +16,8 @@
   "ngc": 6,
   "ngc.info": 7,
   "ngc.text": 8,
-  "ngc.text.gutter": 9
+  "ngc.text.gutter": 9,
+  "findings.detail": 10
  },
  "I": {
   "form": 1,
@@ -75,7 +76,21 @@
   "form.field_name": 54,
   "form.field_nose_radius": 55,
   "form.field_number": 56,
-  "form.tool_preview": 57
+  "form.tool_preview": 57,
+  "form.box_parameters.combo_allowance.view_unnamed": 58,
+  "form.box_parameters.combo_comp.view_unnamed": 59,
+  "form.box_parameters.combo_side.view_unnamed": 60,
+  "form.combo_hand.view_unnamed": 61,
+  "form.combo_held_side.view_unnamed": 62,
+  "form.combo_kind.view_unnamed": 63,
+  "form.combo_orientation.view_unnamed": 64,
+  "form.combo_side.view_unnamed": 65,
+  "form.combo_style.view_unnamed": 66,
+  "form.combo_tool.view_unnamed": 67,
+  "form.combo_units.view_unnamed": 68,
+  "form.combo_work_offset.view_unnamed": 69,
+  "form.pin": 70,
+  "form.pin.expand": 71
  },
  "P": {
   "playback": 1,
@@ -87,7 +102,10 @@
   "playback.speed": 7,
   "playback.speed_label": 8,
   "playback.step_back": 9,
-  "playback.step_fwd": 10
+  "playback.step_fwd": 10,
+  "playback.pause_label": 11,
+  "playback.speed_btn": 12,
+  "playback.tool_field": 13
  },
  "Q": {
   "quick": 1,
@@ -115,13 +133,15 @@
   "steps.buttons_setup": 5,
   "steps.buttons_tools": 6,
   "steps.gen": 7,
-  "steps.hint": 8
+  "steps.hint": 8,
+  "steps.gen_more": 9
  },
  "T": {
   "tree": 1
  },
  "V": {
-  "view": 1
+  "view": 1,
+  "view.header_label": 2
  },
  "W": {
   "main.b_fit_section": 1,
@@ -140,6 +160,15 @@
   "main.recent_menu": 14,
   "main.toast": 15,
   "main.toast.label": 16,
-  "main.vsplit": 17
+  "main.vsplit": 17,
+  "main.b_focus_preview": 18,
+  "main.b_job_tree": 19,
+  "main.drawer": 20,
+  "main.drawer.head": 21,
+  "main.drawer.summary": 22,
+  "main.drawer.toggle": 23,
+  "main.inspector": 24,
+  "main.quick_box": 25,
+  "main.quick_box.head": 26
  }
 }

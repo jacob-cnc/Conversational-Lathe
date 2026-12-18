@@ -95,6 +95,30 @@ machining limits.
 
 Tests: `test_independent_extend_and_trim_per_end`, `test_open_back_needs_operator_chuck_face`, plus the earlier open-front and legacy trim tests.
 
+## Rev 5 · R5 machine-PC layout and playback tool (UX review 5.2 §2, §F 1-3)
+
+Applied on `claude/project-thread-mpfo13`. Implementation only; no machine-PC
+session or operator trial yet, so sizes remain Codex's starting points.
+
+| Item | Applied as | Where |
+|---|---|---|
+| Space budget | `gui/layout.budget(width, height, text_ratio)` follows Codex's 1920/1600/1366/1280/<1280 table (linear in between), protects a 560 px canvas, collapses the drawer on short windows (< 420 px canvas). First run on a screen and **View ▸ Layout ▸ Reset layout** apply it; per-screen splitter restore kept. Tree minimum 180, inspector 280 (was 260/360); form rows wrap labels above long fields; choice boxes size to 8 characters. | `gui/layout.py`, `gui/main_window.py`, `gui/forms.py` |
+| Below 1280 / Focus preview | The job tree hides below 1280 px window width and is revealed with **Job tree** (Ctrl+Shift+T, toolbar); the operator's choice then wins. **Focus preview** (Ctrl+Shift+F) hides tree, inspector and drawer and the same action restores the exact splitters. | `gui/main_window.py` |
+| Quick Entry / tool sketch | Quick Entry folds to a "Quick turning" header once another item is selected (start card reopens it). The tool sketch is pinned above the scrolling fields at 220 px with an expand toggle (380 px). | `gui/workspace.py` Collapsible, PinnedSketch; hook in `gui/tool_editor.py`, `gui/forms.py` |
+| Tree (T1) | Repopulating keeps folded groups, scroll and selection by ID. Under 240 px: one column, one line per row (`1. Rough contour  T1  ▲`), kind and values in the tooltip. State as text: ✖ refused, ▲ warning, ○ not planned, ⊘ off. | `gui/tree.py` |
+| Transport (P2-P10) | 34 px step/play buttons; flexible scrubber; speed popover with 25/50/100/150/200 % presets and a 1-200 % field (still QSettings `playback_pct`); motion details on a second line below 850 px canvas or when they would leave the scrubber under 320 px; pointer Z/Ø fixed at the right. | `gui/workspace.py` ReadoutRow |
+| Legend (V1) | Header line moved above the plot. Key measured to its text, folds to a "Layers" chip under 640 × 380 px or on a click on its title; a swatch click toggles that layer (synced with View ▸ Layers). Overcut is a cross-hatch with a solid boundary, distinct from the dashed rapid. | `gui/section_view.py` |
+| Findings (F1/W12) | Under 760 px the list reflows to one column (severity glyph, cause, operation); location and actions show under the list for the selected row. The drawer's one-line summary shows the highest unresolved blocker (refuse, unacknowledged acknowledge, warning) while closed; clicking it focuses that finding. A blocked Generate opens the drawer. | `gui/panels.py`, `gui/workspace.py` Drawer |
+| Type scale | View ▸ Text size Standard (10 pt labels, 11 pt numerals, 9 pt plot) or Larger (11/12/10), QSettings `type_scale`; readouts use tabular numerals at the numeral size; dark default kept. | `gui/theme.py`, `gui/app.py` |
+| Step strip | Every step selects the **last** item of its group, or (empty group) shows the tree's Add menu; no step creates a record or generates. Review shows the last review or findings. Generate keeps one button; its ▾ menu has *Save job and write NGC* and *Export NGC as…* (the existing R1-owned slots). F5 and Ctrl+Shift+G unchanged. | `gui/workspace.py` StepStrip, `gui/main_window.py` go_step |
+| §F 1 shank ghost | Playback no longer draws the holder. `tool_shape.shank_ghost` derives a tapering outline one insert length behind the seat along the estimated holder direction (55 % far width), drawn as a thin muted line fading from ~18 % to 0, no fill; none for drills. View ▸ Layers ▸ **Shank ghost** (layer key `holder` kept). Display only. | `preview/tool_shape.py`, `gui/section_view.py` |
+| §F 2 controlled point | A labelled tool field (`T1  Z -25.300  Ø 47.600 mm`, 3 decimals mm / 4 inch, same as the pointer); move IDs moved to the tooltip (and F12). | `gui/main_window.py`, `gui/workspace.py` |
+| §F 3 stops | "Paused · Change T1 → T4" beside Play until resumed or stepped. | same |
+| Engineering row 5 | Tool drawing moved to `convlathe/tools/drawing.py` (Qt-free; `gui/tool_preview` re-exports). `tool_shape.resolve(tool)` returns `(shape, reason)`: missing or inconsistent dimensions are named, internal errors are logged with traceback (`tool outline: internal error (logged)`). | `tools/drawing.py`, `preview/tool_shape.py` |
+
+Not done here: the persistent editor drawing still dashes the estimated
+holder (§F 1 asks for the same visual priority there; the tool editor is R8's).
+
 ## Rev 5 · R4 · Manual events, Custom G-code, Quick Moves (ux-review-5 §1 item 4, §D)
 
 | Item | Status | Where |
