@@ -929,3 +929,9 @@ stand as Codex answered and as applied.
 - Codes are append-only in convlathe/gui/inspect_codes.json; register new widgets with
   `python -m convlathe.gui.inspect --update-codes`; `--sheet DIR [job.json]` captures screenshots + names.txt.
 - The old in-viewer toolpath/material debug layers moved to Ctrl+F12 (View > Toolpath debug layers).
+
+## 2026-12-18 Single-step preview playback (Jacob request)
+- Readout row: ⏮ / ⏭ buttons either side of Play step one motion move and pause playback;
+  the first step forward from the full-path view shows move 1. No bare-key shortcuts (they
+  would steal typing in number fields). F12 codes appended (P9 step_back, P10 step_fwd); existing codes unchanged.
+- Read Codex notes 0c8dc22 / 3b0c38e: PR 29/31 accepted; feed-proportional playback noted as a future option.

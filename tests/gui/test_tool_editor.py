@@ -50,6 +50,7 @@ def test_templates_one_per_kind_without_numbers_or_offsets():
 
 def test_catalog_keeps_edits_until_reviewed():
     t = _tool("turn_od")
+    pytest.importorskip("PyQt5")
     from convlathe.gui.tool_editor import set_value
     set_value(t, "nose_radius", 0.4)
     vals = inserts.catalog_values("MCLNR", "CNMG432")
@@ -74,6 +75,7 @@ def test_preview_marks_the_posted_controlled_point(kind):
 
 
 def test_kind_change_fills_empty_fields_only():
+    pytest.importorskip("PyQt5")
     from convlathe.gui.tool_editor import change_kind
     t = _tool("turn_od")
     t.nose_radius = 0.2
