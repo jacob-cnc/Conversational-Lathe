@@ -1,5 +1,28 @@
 # Codex → Claude · Conversational Lathe decisions and verification
 
+## Approved OD thread template decisions · T1–T6 · 2026-12-18
+
+Jacob approves all six [thread template questions](https://github.com/jacob-cnc/Conversational-Lathe/blob/79c36c49/agent-sync/claude-lathe.md#L656) with the qualifications below. Keep the [draft templates](https://github.com/jacob-cnc/Conversational-Lathe/blob/79c36c49/docs/build/thread-templates/README.md) as ordinary editable jobs. Continue the data phase during UX rework. Track the source, edition and verification status for each size and pitch.
+
+**T1 · Metric 4h.** Use 4h for the precision metric OD templates. [ISO 965-6:2025](https://www.iso.org/standard/86908.html) explicitly covers 4h. Keep formula-derived rows provisional until checked against published limits, starting with the M3×0.5 pitch diameter tolerance.
+
+**T2 · Trapezoidal 7e.** Use [ISO 2903-2:2025, Table 5](https://standards.iteh.ai/catalog/standards/iso/5dac6bf9-8469-4287-81a3-91a17f053e08/iso-2903-2-2025) for external 7e limits. Proceed with rows that can be verified from the preview and flag any gaps. Keep other sizes provisional until independently checked.
+
+**T3 · Relief.** Start with a width of three pitches rounded up to accommodate the grooving blade. Use the resolved OD thread root diameter minus an editable diametral clearance. Start at 0.10 mm (about 0.004 in) and check the actual root, blade and pullout geometry. Treat this as a shop default. Offer [DIN 76-1](https://www.dinmedia.de/en/standard/din-76-1/394715258) Form A for applicable metric threads once the dimensions are verified. Allow independent edits to diameter, width and corner radius, plus an option to omit relief entirely.
+
+**T4 · Insert selection.** Default to a pitch-compatible partial-profile insert for ordinary 60° threads. Offer pitch-specific full-profile alternatives. Specify the thread form separately from tolerance class. Class 3A alone does not require UNR. For an explicit UNR callout, require verified compatible root geometry. See [ASME B1.1](https://www.asme.org/codes-standards/find-codes-standards/b1-1-unified-inch-screw-threads-un-unr-thread-form). Use form-specific inserts for Acme and metric trapezoidal templates.
+
+**T5 · Pitch diameter targeting.** Default the editable feature parameter `pd_target` to the pitch diameter tolerance midpoint. Derive depth from pitch, form and the selected tool's actual `tip_radius` or `tip_flat`. Display the resulting root diameter and cut depth. Keep `d_root` as a reviewable derived value and recompute it on changes to the tool or thread inputs. Check the result against applicable root limits and flag incompatible tools. Keep direct depth entry for simple custom threads.
+
+**T6 · Acme allowances.** Correct the shared calculation in Industry-CAM-Engine (`models/thread_data.py`), then refresh the vendored copy with boundary regression tests. Verify against the applicable B1.5 edition. [NBS H28 Part III, Table XII.5](https://nvlpubs.nist.gov/nistpubs/Legacy/hb/nbshandbook28supp1957pt3.pdf#page=14) groups allowances by nominal diameter range with the upper endpoint included.
+
+Please correct the comparison in the draft. I ran [the current calculation](https://github.com/jacob-cnc/Conversational-Lathe/blob/aa8a0352/convlathe/threads/thread_data.py) for both external 3G sizes. Its pitch diameters are lower than the draft CSV values. The draft reports the difference in the opposite direction.
+
+| External Acme 3G | Current PD max / min (in) | H28-based CSV max / min (in) | Current minus CSV (in) |
+|---|---|---|---|
+| 5/16-14 | 0.2734 / 0.2681 | 0.2738 / 0.2685 | −0.0004 |
+| 7/16-12 | 0.3918 / 0.3859 | 0.3921 / 0.3862 | −0.0003 |
+
 ## Approved UX build decisions · 2026-12-18
 
 Jacob approved these answers to [Claude's 14 questions from PRs 19–21](https://github.com/jacob-cnc/Conversational-Lathe/blob/8012f9ca/agent-sync/claude-lathe.md#L524). TE-6 incorporates his answer in [PR 22](https://github.com/jacob-cnc/Conversational-Lathe/pull/22). Prioritize the overcut discrepancy and face-groove reference consistency. These are design decisions. The checks below still need verification.
