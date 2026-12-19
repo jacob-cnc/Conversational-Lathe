@@ -198,6 +198,8 @@ class Face(Planner):
                 else:
                     unknown = True
                     src = "Auto: Unknown" + (f" (known stock to Z{_snap(known, ctx.job):.3f})" if known is not None else "")
+                    if known is not None:
+                        res.stats["known_front"] = round(_snap(known, ctx.job), 4)
             elif blank.get("z_front") is not None:
                 front, src = float(blank["z_front"]), "Auto: setup blank"
             else:
@@ -207,16 +209,27 @@ class Face(Planner):
                 front, src, unknown = float(p(op, "z_stock")), "operation z_stock", False
 
         res.stats.update({"stock_source": src, "band": [round(2 * r_in, 4), round(2 * r_out, 4)],
-                          "band_source": src_d, "stage": stage})
+                          "band_source": src_d, "stage": stage,
+                          # R6-Q5: what the inspector shows next to Stock front Z
+                          "auto_status": ("measured" if measured is not None else "unknown" if unknown
+                                          else "empty" if front is None else "material")})
 
         # ---- schedule ------------------------------------------------------
         rough_levels, finish_levels = [], []
         spring = max(0, int(pf(op, "spring", 0)))
         if unknown:
-            res.findings.append(info(op, "STOCK_ASSUMED", "Stock front is unknown in the face band: facing a "
-                                     "single pass at Z. Clear Auto and enter the measured front, or declare "
-                                     "the stock, to rough the face.", actions=["enter measured front",
-                                                                              "declare a blank"]))
+            # R2-Q4: unknown space is not air. Say why Auto cannot rough, what
+            # the single pass assumes, and where the measured front goes.
+            kf = res.stats.get("known_front")
+            where = (f"in front of the known stock at Z{kf:.3f}" if kf is not None else f"in front of Z{z:.3f}")
+            res.findings.append(info(
+                op, "STOCK_ASSUMED",
+                f"Auto cannot rough the face: the space {where} in the face band Ø{2 * r_in:.3f}-"
+                f"Ø{2 * r_out:.3f} is unknown, not air, so the stock front is not established. One pass at "
+                f"Z{z:.3f} is planned, which assumes no more than one cut of stock is there. Enter the measured "
+                "stock front (Stock front Z) or declare the blank to rough the face.",
+                actions=["enter measured front", "declare a blank"],
+                inputs={"assumption": "single pass", "z": z, "known_front": kf}))
             res.stats["material_to_remove"] = None
             if stage in ("both", "finish"):
                 finish_levels = [z]

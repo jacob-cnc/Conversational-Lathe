@@ -29,7 +29,8 @@ from ..geometry.entities import Chain
 from ..geometry.features import feature_chain
 from ..geometry.part import contour_allowance_mode
 from ..plan.moves import OpResult, Purpose
-from ._common import (NEG, Frame, HeightField, MoveBuilder, clearances, finish_result, info, pf,
+from ._common import (NEG, Frame, HeightField, MoveBuilder, chain_gap_finding, clearances, finish_result,
+                      geometry_findings, info, pf,
                       profile_u, refuse, simplify, spindle_for, stock_u_fn, tool_for, warn)
 from .base import Planner, register
 from .reach import edge_floor, lifted_runs, limited_finding
@@ -51,8 +52,21 @@ class RoughContour(Planner):
                                        "use Z or X layer roughing for bores.", actions=["use rough_turn"]))
             return res
         segs = []
+        prev = None
         for f in feats:
-            segs += feature_chain(f).chain.segs
+            br = feature_chain(f)
+            fs, bad = geometry_findings(op, br, f.id)
+            res.findings += fs
+            if bad:
+                return res
+            if segs and br.chain.segs:
+                gap = chain_gap_finding(op, ctx.job, prev, segs[-1].end, f, br.chain.segs[0].start,
+                                        "Contour roughing")
+                if gap is not None:
+                    res.findings.append(gap)
+                    return res
+            segs += br.chain.segs
+            prev = f
         if not segs:
             res.findings.append(refuse(op, "NO_GEOMETRY", "Contour roughing needs a profile feature."))
             return res

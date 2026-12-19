@@ -123,6 +123,47 @@ def test_fix_rows_map_causes_to_actions():
     assert rows and all(r.status == "not in library" for r in rows)
 
 
+def test_tool_comparison_includes_cutting_dimensions():
+    """R8-Q2: kind, insert family, nose radius, Q and the kind's cutting
+    dimensions, only where both sides state them. Advisory only."""
+    from types import SimpleNamespace
+    from convlathe.gui.finding_fixes import tool_comparison
+    job = _job("groove-od.json")
+    t = job.tool_by_number(2)
+    t.extra = dict(t.extra or {}, groove_depth=8.0)
+    lib = t.to_dict()
+    lib.update(width=2.5, groove_depth=6.0)
+    r = tool_comparison(job, SimpleNamespace(tools=[lib]))[0]
+    assert r.status == "differs"
+    assert "width 3 vs 2.5 mm" in r.differences and "groove depth 8 vs 6 mm" in r.differences
+    lib.update(width=3.0005, groove_depth=None)                    # within precision; not stated
+    assert tool_comparison(job, SimpleNamespace(tools=[lib]))[0].status == "match"
+    drill = _job("drilling.json")
+    d = drill.tool_by_number(4).to_dict()
+    d["diameter"] = 10.5
+    rows = {x.number: x for x in tool_comparison(drill, SimpleNamespace(tools=[d]))}
+    assert rows[4].differences == ["drill Ø 10 vs 10.5 mm"]
+
+
+def test_assumed_template_tool_is_flagged_through_review_and_sheet():
+    """R6-Q2: a Quick Turning T number that did not exist stays flagged as an
+    assumed template after commit, in Review and on the setup sheet."""
+    from convlathe.api import new_job, quick_profile
+    from convlathe.gui import quick
+    from convlathe.gui.review_panel import review_summary
+    from convlathe.profiles import INDUSTRY_ZX
+    from convlathe.review.setup_sheet import setup_sheet_html
+    job = new_job("mm")
+    quick_profile(job, 28.0, 0.0, -20.0, stock_d=32.0, side="od", rough_tool=1, finish_tool=2)
+    t1 = job.tool_by_number(1)
+    assert t1.assumed and "assumed template tool" in quick.assumed_text(t1)
+    s = review_summary(None, job, INDUSTRY_ZX)
+    assert s["assumed_tools"] == [1, 2]
+    assert "assumed template: check the installed tool" in setup_sheet_html(job, INDUSTRY_ZX)
+    t1.extra.pop("template")
+    assert review_summary(None, job, INDUSTRY_ZX)["assumed_tools"] == [2]
+
+
 def test_editor_holder_is_a_faint_solid_ghost():
     from convlathe.gui.tool_preview import HOLDER_ALPHA, prim_style
     from convlathe.tools.drawing import Prim
@@ -326,6 +367,16 @@ def test_sheet_tab_matches_program_revision_and_saves_beside_it(window, tmp_path
     other = tmp_path / "other.ngc"
     other.write_text("(Job revision 3, machine industry-zx, units mm)\n")
     assert "another job" in w.overwrite_question(other)
+    # R8-Q3: the first replacement of a same-named file this program did not
+    # write is confirmed too; the record of what it wrote survives a restart
+    ngc.unlink()
+    ngc.write_text("(hand edited)\n")
+    w._written_mtime.clear()
+    q = w.overwrite_question(ngc)
+    assert "not written by this program" in q and "no program header" in q
+    w._remember_written(ngc)
+    from convlathe.gui.main_window import MainWindow
+    assert MainWindow._load_written(w) == w._written_mtime and w.overwrite_question(ngc) == ""
     w.doc.edit("touch", lambda j: setattr(j, "name", j.name + " x"))
     assert "generate again" in w.sheet.state.text()
 
@@ -346,11 +397,22 @@ def test_help_catalog_is_complete_and_sourced_from_examples():
     assert not bad and "Ø28 mm" in body and "Z-22 mm" in body
     taught = catalog.example_topics()
     assert {"groove-od.json", "drilling.json", "part-off.json", "quick-moves.json",
-            "events-custom.json"} <= set(taught)
+            "events-custom.json", "groove-id.json", "thread-id.json", "thread-custom.json",
+            "profile-ranges.json"} <= set(taught)
+    # N4 (R8-Q1): internal groove, ID thread and custom thread have their own topic and job
+    assert catalog.for_operation("groove", "groove_id").id == "groove-id"
+    assert catalog.for_operation("thread", "thread_id").id == "thread-id"
+    assert catalog.for_operation("groove", "groove_od").id == "groove-od"
+    assert catalog.for_code("THREAD_INPUT_CONFLICT").id == "thread-custom"
+    body, bad = catalog.render(catalog.topic("groove-id").sections["cuts"],
+                               catalog.example_job(catalog.topic("groove-id")))
+    assert not bad and "Ø24 mm bore" in body and "Ø30 mm" in body
 
 
 @pytest.mark.parametrize("query,first", [("ID", "id-profile"), ("fillet", "corner-break"), ("TPI", "threading"),
-                                         ("depth of cut", "turn-diameter"), ("part off", "part-off")])
+                                         ("depth of cut", "turn-diameter"), ("part off", "part-off"),
+                                         ("internal thread", "thread-id"), ("internal groove", "groove-id"),
+                                         ("custom thread", "thread-custom"), ("continue profile", "profile-range")])
 def test_help_search_uses_shop_synonyms(query, first):
     from convlathe import help as catalog
     assert catalog.search(query)[0].id == first
@@ -361,7 +423,8 @@ def test_help_examples_generate():
     from convlathe.gui import api
     from convlathe.profiles import INDUSTRY_ZX
     for n in ("groove-od.json", "groove-trapezoid.json", "drilling.json", "part-off.json",
-              "quick-moves.json", "events-custom.json"):
+              "quick-moves.json", "events-custom.json", "groove-id.json", "thread-id.json",
+              "thread-custom.json", "profile-ranges.json"):
         job = Job.from_dict(catalog.load_example(n))
         res = api.generate(api.Services(), job, INDUSTRY_ZX, None, want_post=True)
         assert res.post is not None and res.can_write, n

@@ -108,7 +108,7 @@ class MainWindow(QMainWindow):
         from .setup_sheet_panel import SetupSheetPanel
         self.sheet = SetupSheetPanel()           # R8 (§3 G): setup sheet beside Review
         self._sheet_src = None                   # (result, job snapshot) the sheet describes
-        self._written_mtime = {}                 # program path -> mtime after our last write
+        self._written_mtime = self._load_written()   # program path -> mtime after our last write (R8-Q3)
         self.ngc = NgcPanel()
         self._build_layout()
         self._build_actions()
@@ -1420,7 +1420,7 @@ class MainWindow(QMainWindow):
             self.notify(str(exc), 10000, "error")
             return False
         self.review.set_result(res, self.doc.job, self._profile(), self.findings.review_findings)
-        self._written_mtime[str(path)] = self._mtime(path)
+        self._remember_written(path)
         if self._sheet_src is not None and self._sheet_src[0] is res:
             self._update_sheet()
         return True
@@ -1432,23 +1432,52 @@ class MainWindow(QMainWindow):
         except OSError:
             return None
 
+    WRITTEN_KEY = "written_programs"
+    WRITTEN_MAX = 200
+
+    def _load_written(self) -> dict:
+        """Destinations this program wrote, with the file time after the
+        write, kept across sessions so an unchanged known destination stays
+        frictionless after a restart (R8-Q3)."""
+        import json
+        try:
+            d = json.loads(self.settings.value(self.WRITTEN_KEY, "{}", type=str) or "{}")
+            return {str(k): (float(v) if v is not None else None) for k, v in d.items()} \
+                if isinstance(d, dict) else {}
+        except (TypeError, ValueError):
+            return {}
+
+    def _remember_written(self, path) -> None:
+        import json
+        key = str(Path(path).resolve())
+        self._written_mtime.pop(key, None)
+        self._written_mtime[key] = self._mtime(path)          # most recent last
+        while len(self._written_mtime) > self.WRITTEN_MAX:
+            self._written_mtime.pop(next(iter(self._written_mtime)))
+        self.settings.setValue(self.WRITTEN_KEY, json.dumps(self._written_mtime))
+
     def overwrite_question(self, path: Path) -> str:
-        """R8 (§3 G): a question when the destination changed on disk since
-        this window wrote it, or looks like another job's program; '' for
-        routine regeneration (frictionless)."""
+        """R8-Q3 (§3 G): '' for routine regeneration of a known destination
+        that is unchanged since this program wrote it (frictionless). Asks
+        before replacing a file changed outside since then, and before the
+        first replacement of any existing file this program did not write,
+        even when its name matches the job's."""
         from convlathe.output import existing_program
         old = existing_program(path)
         if old is None:
             return ""
-        key = str(path)
+        key = str(Path(path).resolve())
         if key in self._written_mtime:
-            if self._written_mtime[key] is not None and old["mtime"] != self._written_mtime[key]:
+            if self._written_mtime[key] is None or old["mtime"] != self._written_mtime[key]:
                 return f"{path.name} was changed outside this program since it was written. Replace it?"
             return ""
         mine = self.doc.path is not None and Path(path).stem == self.doc.path.stem
         if not mine:
             return f"{path.name} looks like another job's program. Replace it?"
-        return ""
+        said = (f" It says job revision {old['revision']}, machine {old['machine']}." if old.get("revision")
+                is not None else " It has no program header from this application.")
+        return (f"{path.name} already exists and was not written by this program on this computer."
+                + said + " Replace it?")
 
     def _update_sheet(self) -> None:
         if self._sheet_src is None:

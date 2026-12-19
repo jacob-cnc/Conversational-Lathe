@@ -1276,6 +1276,13 @@ class ContextForm(QScrollArea):
         replaced without the operator accepting it."""
         from . import quick
         oid = op.id
+        note = quick.assumed_text(job.tool(op.tool_id))
+        if note:
+            al = QLabel("⚠ " + note)
+            al.setWordWrap(True)
+            al.setProperty("role", "warn")
+            al.setObjectName("tool_assumed")
+            lay.addWidget(al)
         probs = quick.tool_problems(job, op)
         if probs:
             box = QWidget()

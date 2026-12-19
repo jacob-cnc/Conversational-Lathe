@@ -126,27 +126,30 @@ def setup_sheet_html(job: Job, profile=None, plan=None, post_result=None,
     (an advisory tool mismatch stays visible here)."""
     u = job.units
     s = job.setup
+    from ..model.profile_summary import op_tool_ids
     used: List[int] = []
     for op in job.operations:
-        t = job.tool(op.tool_id)
-        if op.enabled and t and t.number not in used:
-            used.append(t.number)
+        for tid in op_tool_ids(op) if op.enabled else ():
+            t = job.tool(tid)
+            if t and t.number not in used:
+                used.append(t.number)
     rows_ops = []
     for i, op in enumerate([o for o in job.operations if o.enabled], 1):
-        t = job.tool(op.tool_id)
+        ts = [x for x in (job.tool(tid) for tid in op_tool_ids(op)) if x is not None]
         p = op.params
         rpm = p.get("rpm", "")
         feed = p.get("feed")
         rows_ops.append(
             f"<tr><td>{i}</td><td>{_e(op.name or op.type)}</td><td>{_e(op.type)}</td>"
-            f"<td>{'T' + str(t.number) if t else '-'}</td><td>{_e(rpm)}</td>"
+            f"<td>{' / '.join('T' + str(x.number) for x in ts) or '-'}</td><td>{_e(rpm)}</td>"
             f"<td>{_n(feed, u, Kind.FEED_PER_REV) if feed is not None else '-'}</td>"
             f"<td>{_e(_cut_summary(job, op, u))}</td></tr>")
     rows_tools = []
     for n in used:
         t = job.tool_by_number(n)
         rows_tools.append(
-            f"<tr><td>{tool_svg(t)}</td><td>T{t.number}</td><td>{_e(t.description)}</td>"
+            f"<tr><td>{tool_svg(t)}</td><td>T{t.number}</td><td>{_e(t.description)}"
+            + (" <b>(assumed template: check the installed tool)</b>" if t.assumed else "") + "</td>"
             f"<td>{_e(t.kind)} / {_e(t.hand)}</td><td>{_e(t.insert)}</td>"
             f"<td>{_n(t.nose_radius, u, Kind.RADIUS)}</td>"
             f"<td>{_n(t.width, u) if t.width else '-'}</td>"

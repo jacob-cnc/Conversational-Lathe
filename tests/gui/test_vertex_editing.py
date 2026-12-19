@@ -229,6 +229,32 @@ def test_arc_needs_corners_cleared_and_valid_radius(window):
     assert not window.form._row_editor.next_combo.isEnabled()
 
 
+def test_corner_choice_has_no_sharp_entry_blank_is_no_break(window):
+    vt = _open_profile(window)
+    vt.select_vertex(1)
+    ed = window.form._row_editor
+    texts = [ed.corner_combo.itemText(i) for i in range(ed.corner_combo.count())]
+    assert texts == ["", "Chamfer", "Radius"] and ed.corner_combo.itemData(0) == "none"
+    assert all("sharp" not in t.lower() for t in texts)
+
+
+def test_saved_break_next_to_an_arc_can_still_be_cleared(window):
+    def arc_after_b(j):
+        v = j.features[-1].params["vertices"]
+        v[1]["arc"] = {"radius": 30.0, "ccw": True, "large": False}
+        v[1]["corner"] = {"type": "chamfer", "size": 0.5}     # an older job's unsupported break
+        v[2].pop("corner", None)
+    window.doc.edit("arc", arc_after_b)
+    vt = _open_profile(window)
+    vt.select_vertex(1)
+    ed = window.form._row_editor
+    assert not ed.corner_combo.isEnabled() and ed.clear_btn.isEnabled()
+    assert "arc span of its own" in ed.corner_note.text() and "clear it" in ed.corner_note.text()
+    ed.clear_corner()
+    _APP.processEvents()
+    assert "corner" not in _feat(window).params["vertices"][1]
+
+
 # ---- identities --------------------------------------------------------------------------------------
 
 def test_table_rows_keep_ids_through_inserts(window):

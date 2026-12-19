@@ -120,7 +120,55 @@
     "turn-diameter",
     "leave-stock",
     "corner-break",
-    "face"
+    "face",
+    "profile-range"
+   ]
+  },
+  {
+   "id": "profile-range",
+   "title": "Cut one range of a profile (Continue profile)",
+   "actions": [
+    "Cut one range of a profile",
+    "Continue a profile",
+    "Finish selected vertices"
+   ],
+   "synonyms": [
+    "range",
+    "extent",
+    "continue profile",
+    "vertex",
+    "partial",
+    "from",
+    "to"
+   ],
+   "op_types": [],
+   "presets": [],
+   "fields": {
+    "extent": "From and To vertices of the range this toolpath cuts. The range is kept as entered and never widened to the whole profile."
+   },
+   "codes": [
+    "CONTOUR_EXTENT",
+    "ROUGH_EXTENT_SHOULDER",
+    "EXTENT_REVERSED",
+    "EXTENT_UNSUPPORTED",
+    "FINISH_EXTENT",
+    "CHAIN_GAP",
+    "BREAK_DOUBLE",
+    "BREAK_UNCLAIMED"
+   ],
+   "examples": [
+    "profile-ranges.json"
+   ],
+   "sections": {
+    "cuts": "The stepped shaft A–D as two toolpaths on one drawing: the front journal A–B at {{feature:0.vertices.0.d|dia}} with the face, then Continue profile for the shoulder and rear journal B–D at {{feature:0.vertices.2.d|dia}}.",
+    "enter": "Draw the profile once. On the first toolpath set From A, To B. Continue profile adds the next toolpath from B to the end, with the same tools (T{{tool:T1.number|n}} rough, T{{tool:T2.number|n}} finish).",
+    "accepts": "One continuous range per toolpath; finishing may use a narrower range inside it. The R{{feature:0.vertices.1.corner.radius|n}} break at B belongs to the following range by default, so the first range finishes to the tangent point and the second starts there. Contour roughing needs the whole profile, and layer roughing cannot select a shoulder at one Z: both are refused with the range kept, and finish only (roughing off) is always offered.",
+    "see": "Each toolpath cuts only its own range. Vertex letters are positions in the table; the saved range follows the vertices themselves, so inserting a row keeps it on the same geometry.",
+    "mistakes": "Expecting a refused range to fall back to the whole profile: it never does. Linking two features that do not meet: the gap is reported with its size and both ends (CHAIN_GAP) and never bridged."
+   },
+   "related": [
+    "od-profile",
+    "corner-break"
    ]
   },
   {
@@ -251,7 +299,8 @@
     "CORNERS_LEFT",
     "CHAMFER_DIAGONAL",
     "CHAMFER_LATERAL",
-    "SCALLOP"
+    "SCALLOP",
+    "BREAK_NEXT_TO_ARC"
    ],
    "examples": [
     "bead-recess.json",
@@ -259,10 +308,10 @@
    ],
    "sections": {
     "cuts": "A profile with a {{feature:0.vertices.1.corner.size|len}} chamfer at the front, an R{{feature:0.vertices.4.arc.radius|n}} recess and a fillet of {{feature:0.vertices.8.corner.radius|len}} at a shoulder.",
-    "enter": "In the vertex table, the corner column of a vertex holds a chamfer size or a fillet radius; the arc column makes the segment to the next vertex an arc. Clearing the cell restores the sharp intersection. The following segment owns a shared corner by default.",
+    "enter": "In the vertex table, the corner column of a vertex holds a chamfer size or a fillet radius (type C0.5 or R0.8, or use the row editor below the table); the arc column makes the segment to the next vertex an arc. A blank corner is sharp: there is no separate Sharp choice, and ✕ or clearing the cell restores the original intersection. The following segment owns a shared corner by default.",
     "accepts": "Corners on convex and concave vertices. A fillet smaller than the nose radius cannot be cut exactly and is reported.",
     "see": "The finish pass follows the break with the nose radius compensated; the rough pass leaves the allowance around it.",
-    "mistakes": "Entering the chamfer as a diameter change. The chamfer size is the leg length along the part."
+    "mistakes": "Entering the chamfer as a diameter change: the chamfer size is the leg length along the part. A chamfer or radius next to an arc span is refused in this build (BREAK_NEXT_TO_ARC): clear the corner, or draw the blend as an arc span of its own between two vertices."
    },
    "related": [
     "od-profile",
@@ -380,8 +429,7 @@
     "groove"
    ],
    "presets": [
-    "groove_od",
-    "groove_id"
+    "groove_od"
    ],
    "fields": {
     "strategy": "Plunge cuts straight in; progressive and staggered step across a wide groove.",
@@ -414,9 +462,57 @@
     "mistakes": "Z measured from the wrong edge: check the blade sketch under the groove's fields, which marks front, centre or back."
    },
    "related": [
+    "groove-id",
     "groove-profile",
     "groove-face",
     "part-off"
+   ]
+  },
+  {
+   "id": "groove-id",
+   "title": "Cut an internal groove",
+   "actions": [
+    "Cut an internal groove",
+    "Cut an ID groove",
+    "Cut a bore relief"
+   ],
+   "synonyms": [
+    "internal groove",
+    "id groove",
+    "bore groove",
+    "circlip",
+    "relief",
+    "grooving bar"
+   ],
+   "op_types": [],
+   "presets": [
+    "groove_id"
+   ],
+   "fields": {
+    "z_ref": "Z of the groove's reference edge inside the bore.",
+    "d_floor": "Floor Ø: for an internal groove it is larger than the bore.",
+    "min_bore": "Smallest bore the grooving bar enters.",
+    "reach": "Usable axial reach of the bar from the face."
+   },
+   "codes": [
+    "BORE_TOO_SMALL",
+    "MIN_BORE",
+    "BEYOND_REACH",
+    "BLADE_CAPACITY_UNCHECKED"
+   ],
+   "examples": [
+    "groove-id.json"
+   ],
+   "sections": {
+    "cuts": "A {{feature:0.width|len}} wide groove opened from the {{blank.d_inner|dia}} bore out to {{feature:0.d_floor|dia}}, its front edge at {{feature:0.z_ref|z}}, with a {{tool:T7.width|len}} internal blade.",
+    "enter": "An ID groove feature: Z reference {{feature:0.z_ref|z}} ({{feature:0.ref_edge|text}} edge), width {{feature:0.width|len}}, floor {{feature:0.d_floor|dia}}. An internal grooving bar: T{{tool:T7.number|n}} needs a bore of at least {{tool:T7.min_bore|dia}} and reaches {{tool:T7.reach|len}}. On the operation: wall allowance {{op:0.leave_wall|len}}, floor allowance {{op:0.leave_floor|dia}}.",
+    "accepts": "An existing bore at least the bar's minimum bore, a blade no wider than the groove, and reach that covers the groove's back wall. Plunges go outward from the bore toward the floor Ø.",
+    "see": "Plunges across the width outward from the bore, then the finish pass on both walls and the floor. Material the blade cannot reach is shown as residual.",
+    "mistakes": "Entering the floor as a depth instead of a diameter: the floor Ø of an internal groove is larger than the bore. A bar that needs a bigger bore than the part has is refused (BORE_TOO_SMALL)."
+   },
+   "related": [
+    "groove-od",
+    "id-profile"
    ]
   },
   {
@@ -563,8 +659,7 @@
     "thread"
    ],
    "presets": [
-    "thread_od",
-    "thread_id"
+    "thread_od"
    ],
    "fields": {
     "passes": "Number of depth passes.",
@@ -596,7 +691,96 @@
     "mistakes": "Too short an approach for the rpm: the first passes start in the work. Use Edit approach on the finding, or lower the rpm."
    },
    "related": [
+    "thread-id",
+    "thread-custom",
     "groove-od"
+   ]
+  },
+  {
+   "id": "thread-id",
+   "title": "Cut an internal thread",
+   "actions": [
+    "Cut an internal thread",
+    "Thread a bore",
+    "Cut an ID thread"
+   ],
+   "synonyms": [
+    "internal thread",
+    "id thread",
+    "tapped",
+    "nut thread",
+    "threading bar"
+   ],
+   "op_types": [],
+   "presets": [
+    "thread_id"
+   ],
+   "capability": "provisional",
+   "fields": {
+    "min_bore": "Smallest bore the threading bar enters.",
+    "reach": "Usable axial reach of the bar."
+   },
+   "codes": [
+    "BORE_TOO_SMALL",
+    "MIN_BORE",
+    "BEYOND_REACH",
+    "SYNC_SHORT_ENTRY"
+   ],
+   "examples": [
+    "thread-id.json"
+   ],
+   "sections": {
+    "cuts": "The {{feature:0.designation|text}} internal thread in the {{blank.d_inner|dia}} tap-drill bore, from {{feature:0.z_front|z}} to {{feature:0.z_back|z}}.",
+    "enter": "A thread feature on the ID side with the designation {{feature:0.designation|text}} (the search box fills form, pitch and the internal class). An internal threading bar, T{{tool:T8.number|n}}: minimum bore {{tool:T8.min_bore|dia}}, reach {{tool:T8.reach|len}}. On the operation the approach {{op:0.approach|len}} and rpm {{op:0.rpm|n}}.",
+    "accepts": "A bore at the thread's minor diameter (drill or bore it first) and a bar that fits it. Passes deepen outward toward the major diameter. Explicit G33 passes or native G76, as for an external thread.",
+    "see": "Passes deepening outward from the bore. Target shows the thread form; Stock shows the simulated removal.",
+    "mistakes": "Threading a bore that is still at the drill size of another thread: the crest is taken from the bore. Too short an approach for the rpm: use Edit approach on the finding, or lower the rpm."
+   },
+   "related": [
+    "threading",
+    "thread-custom",
+    "id-profile"
+   ]
+  },
+  {
+   "id": "thread-custom",
+   "title": "Cut a custom thread (your own dimensions)",
+   "actions": [
+    "Cut a custom thread",
+    "Use my own thread dimensions",
+    "Change a standard thread"
+   ],
+   "synonyms": [
+    "custom thread",
+    "non-standard",
+    "special thread",
+    "custom dimensions",
+    "restore standard"
+   ],
+   "op_types": [],
+   "presets": [],
+   "capability": "provisional",
+   "fields": {
+    "custom": "Custom dimensions keeps your form, pitch and major Ø and drops the standard class; Restore standard brings the designation's values back.",
+    "pd_target": "Pitch diameter the finished thread is cut to (under Advanced)."
+   },
+   "codes": [
+    "THREAD_INPUT_CONFLICT",
+    "THREAD_DEFINITION"
+   ],
+   "examples": [
+    "thread-custom.json"
+   ],
+   "sections": {
+    "cuts": "The {{feature:0.designation|text}} thread cut to your own size: major {{feature:0.d_major|dia}}, pitch {{feature:0.pitch|pitch}}, pitch diameter {{feature:0.pd_target|dia}}, from {{feature:0.z_front|z}} to {{feature:0.z_back|z}} on {{setup.stock.0.d|dia}} stock.",
+    "enter": "Pick the nearest designation, then press Custom dimensions and edit the major Ø and pitch; the PD target is under Advanced. The designation stays as a label only. Without a designation, enter form, major Ø and pitch directly.",
+    "accepts": "A 60°, Acme, Tr or NPT form with a pitch and major Ø. A stored pitch or form that disagrees with a standard designation is refused (THREAD_INPUT_CONFLICT) until you choose Custom dimensions or Restore standard.",
+    "see": "The same passes as a standard thread, cut to your PD target. The thread form marks it custom; it claims no standard class or verification.",
+    "mistakes": "Editing the pitch of a standard thread and expecting it to stay standard: the planner refuses the contradiction instead of guessing. Leaving the PD target empty: the finished root is then unresolved and the part target stays nominal."
+   },
+   "related": [
+    "threading",
+    "thread-id"
    ]
   },
   {

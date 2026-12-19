@@ -307,8 +307,65 @@ def events_custom():
     return j
 
 
+# ---- rev 5 N4 (R8-Q1): internal groove, ID thread, custom thread ------------------
+
+def _tube(name: str, d_outer: float, d_inner: float, length: float = 50.0):
+    j = new_job("mm", name)
+    j.setup.blank = {"d_outer": d_outer, "d_inner": d_inner, "z_front": 0.0, "z_back": -length}
+    return j
+
+
+def groove_id():
+    """6 mm internal groove to Ø30 in a Ø24 bore, 2.5 mm internal blade."""
+    j = _tube("ID groove · 6 mm wide in a Ø24 bore", 44.0, 24.0)
+    g = Feature(new_id("feat"), "groove", "ID groove 6 mm", "id",
+                params={"z_ref": -12.0, "ref_edge": "front", "width": 6.0, "d_floor": 30.0})
+    j.features.append(g)
+    t = ensure_tool(j, 7, "groove_id", nose_radius=0.1, width=2.5, lateral=True, min_bore=20.0, reach=30.0,
+                    description="2.5 mm internal grooving bar")
+    j.operations.append(Operation(new_id("op"), "groove", "ID groove", tool_id=t.id, feature_ids=[g.id],
+                                  params={"strategy": "plunge", "leave_wall": 0.1, "leave_floor": 0.1,
+                                          "finish": True, "feed": 0.04, "rpm": 400},
+                                  extra={"preset": "groove_id"}))
+    return j
+
+
+def thread_id():
+    """M30x2 internal thread in the Ø28 tap-drill bore, laydown internal insert."""
+    j = _tube("ID thread · M30x2 internal", 44.0, 28.0, 40.0)
+    f = Feature(new_id("feat"), "thread", "M30x2 internal", "id",
+                params={"designation": "M30x2", "z_front": 0.0, "z_back": -20.0})
+    j.features.append(f)
+    t = ensure_tool(j, 8, "thread_id", nose_radius=0.05, description="Internal 60° threading bar",
+                    insert="16IR AG60", min_bore=20.0, reach=30.0)
+    j.operations.append(Operation(new_id("op"), "thread", "Thread M30x2 internal", tool_id=t.id,
+                                  feature_ids=[f.id], params={"rpm": 300, "approach": 5.0},
+                                  extra={"preset": "thread_id"}))
+    return j
+
+
+def thread_custom():
+    """Custom 60° thread: M20x1.5 kept as a label, major Ø turned to 19.90 for a
+    looser fit (Use custom thread)."""
+    from convlathe.threads.resolve import basic_pd, use_custom_thread
+    j = new_job("mm", "Custom thread · M20x1.5 at Ø19.90")
+    j.setup.stock.append({"id": "s1", "kind": "od", "d": 19.90, "z_front": 0.0, "z_back": -24.0, "d_min": 0.0})
+    params = {"designation": "M20x1.5", "z_front": 0.0, "z_back": -18.0}
+    use_custom_thread(params)            # designation stays a label; standard values kept to restore
+    # the turned major and its basic PD as the target (a custom thread
+    # without a PD target resolves no root, so the part target would stay nominal)
+    params.update(d_major=19.90, pd_target=basic_pd(19.90, params["pitch"], params["form"]))
+    f = Feature(new_id("feat"), "thread", "M20x1.5 custom Ø19.90", "od", params=params)
+    j.features.append(f)
+    t = ensure_tool(j, 6, "thread_od", nose_radius=0.05, description="60° threading", insert="16ER AG60")
+    j.operations.append(Operation(new_id("op"), "thread", "Custom thread", tool_id=t.id, feature_ids=[f.id],
+                                  params={"rpm": 300, "approach": 5.0}, extra={"preset": "thread_od"}))
+    return j
+
+
 R8_EXAMPLES = [("groove-od", groove_od), ("groove-trapezoid", groove_trapezoid), ("drilling", drilling),
-               ("part-off", part_off), ("quick-moves", quick_moves), ("events-custom", events_custom)]
+               ("part-off", part_off), ("quick-moves", quick_moves), ("events-custom", events_custom),
+               ("groove-id", groove_id), ("thread-id", thread_id), ("thread-custom", thread_custom)]
 
 
 if __name__ == "__main__":

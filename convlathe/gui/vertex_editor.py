@@ -2,7 +2,7 @@
 
 * ``VertexPrefs``: the *Vertices* and *Show IDs* switches, one QSettings
   pair shared by the checkboxes above the table and View → Layers.
-* ``RowEditor``: the selected row's Corner (blank / Chamfer / Radius) and To
+* ``RowEditor``: the selected row's Corner (blank = no break / Chamfer / Radius) and To
   next (Line / Arc) choices with a size field, a magnified local sketch
   oriented like the OD or ID, the stated convention, a live draft on the
   part and the arc candidates. Enter accepts one undoable edit, Escape
@@ -68,7 +68,7 @@ def vertex_caption(verts, i, units) -> str:
 
 
 def _icon(kind: str) -> QIcon:
-    """Small illustration of a corner choice (sharp, chamfer, radius)."""
+    """Small illustration of a corner choice (chamfer, radius)."""
     t = theme.current()
     pm = QPixmap(22, 22)
     pm.fill(Qt.transparent)
@@ -199,8 +199,10 @@ class RowEditor(QGroupBox):
         lay.addWidget(QLabel("Corner"))
         self.corner_combo = QComboBox()
         self.corner_combo.setObjectName("corner_choice")
-        for key, text, tip in (("none", "Sharp", "Blank: keep the original intersection"),
-                               ("chamfer", "Chamfer", "C: equal setback along both surfaces"),
+        # Blank is the absence of a break (R7-Q3): no named "Sharp" choice.
+        self.corner_combo.addItem("", "none")
+        self.corner_combo.setItemData(0, "Blank: no break, the original intersection", Qt.ToolTipRole)
+        for key, text, tip in (("chamfer", "Chamfer", "C: equal setback along both surfaces"),
                                ("fillet", "Radius", "R: tangent radius")):
             self.corner_combo.addItem(_icon(key), text, key)
             self.corner_combo.setItemData(self.corner_combo.count() - 1, tip, Qt.ToolTipRole)
@@ -226,6 +228,11 @@ class RowEditor(QGroupBox):
         lay.addWidget(self.sketch)
         for w in (self.corner_combo, self.size, self.clear_btn):
             w.setEnabled(ok)
+        if not ok and self.orig[i].get("corner"):
+            # R7-Q4: a saved break the build refuses (next to an arc) can
+            # always be cleared, which is the remedy the refusal names
+            self.clear_btn.setEnabled(True)
+            self.corner_note.setText(why + " The saved break is refused when planning: clear it with ✕.")
         self.sketch.setVisible(ok)
 
         # ---- To next ------------------------------------------------------------

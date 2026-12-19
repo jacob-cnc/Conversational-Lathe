@@ -283,3 +283,91 @@ def test_ranges_example_plans_both_ranges_without_overcut():
     exit_ = next(m for m in fin if m.purpose is Purpose.EXIT)
     assert cut_end[0] == pytest.approx(-19.2, abs=1e-6)
     assert exit_.end[0] == pytest.approx(cut_end[0]) and exit_.end[1] > cut_end[1]
+
+
+# ---- rev 5 follow-up N4: R7-Q4..Q6 ---------------------------------------------------
+
+def _arc_abcd():
+    """A-B straight, B-C an arc, with a chamfer saved at B (an older job)."""
+    v = _abcd()
+    v[1] = {"z": -20.0, "d": 24.0, "corner": {"type": "chamfer", "size": 0.5},
+            "arc": {"radius": 7.0, "ccw": True, "large": False}}
+    v[2] = {"z": -26.0, "d": 36.0}
+    return v
+
+
+def test_break_next_to_an_arc_is_refused_with_a_remedy():
+    from convlathe.geometry.features import feature_chain
+    job, f = _job(_arc_abcd())
+    br = feature_chain(f)
+    assert [k for k, _m in br.refusals] == [1]
+    assert "Clear the corner at B" in br.refusals[0][1] and "arc span" in br.refusals[0][1]
+    ok, why = ve.corner_eligible(f.params["vertices"], 1)
+    assert not ok and "arc span of its own" in why
+    op = add_profile(job, f.id, "od", rough_tool=1)
+    plan = plan_job(job)
+    refused = [x for x in plan.findings if x.code == "BREAK_NEXT_TO_ARC"]
+    assert refused and all(x.severity.value == "refuse" for x in refused)
+    assert "Clear the corner" in refused[0].actions
+    # a range that does not reach B is not stopped by it
+    a, b = extent_chain(f, 2, 3), extent_chain(f, 0, 3)
+    assert not a.refusals and b.refusals
+    f.params["vertices"][1].pop("corner")                   # the remedy
+    assert "BREAK_NEXT_TO_ARC" not in [x.code for x in plan_job(job).findings]
+    assert op is not None
+
+
+def test_chain_gap_reports_size_and_both_endpoints_in_job_units():
+    from convlathe.geometry.entities import JOIN_TOL
+    from convlathe.model.document import Operation
+    job, f = _job([{"z": 0.0, "d": 24.0}, {"z": -20.0, "d": 24.0}])
+    g = Feature(new_id("feat"), "profile", name="Rear", side="od",
+                params={"vertices": [{"z": -20.0, "d": 24.004}, {"z": -40.0, "d": 30.0}]})
+    job.features.append(g)
+    t = job.tool_by_number(1)
+    job.operations.append(Operation(new_id("op"), "finish", name="Finish", tool_id=t.id,
+                                    feature_ids=[f.id, g.id], params={"side": "od"}))
+    gap = next(x for x in plan_job(job).findings if x.code == "CHAIN_GAP")
+    assert gap.severity.value == "refuse"
+    assert "Shaft last vertex B" in gap.message and "Rear first vertex A" in gap.message
+    assert "0.002 mm apart" in gap.message and "not bridged" in gap.message
+    assert gap.inputs["gap_mm"] == pytest.approx(0.002) and gap.inputs["features"] == [f.id, g.id]
+    # within the shared joining tolerance the chain is one
+    g.params["vertices"][0]["d"] = 24.0 + JOIN_TOL / 2
+    assert "CHAIN_GAP" not in [x.code for x in plan_job(job).findings]
+
+
+def test_contour_roughing_does_not_bridge_linked_features():
+    from convlathe.model.document import Operation
+    job, f = _job([{"z": 0.0, "d": 24.0}, {"z": -20.0, "d": 24.0}])
+    g = Feature(new_id("feat"), "profile", name="Rear", side="od",
+                params={"vertices": [{"z": -22.0, "d": 30.0}, {"z": -40.0, "d": 30.0}]})
+    job.features.append(g)
+    job.setup.blank = {"d_outer": 40.0, "d_inner": 0.0, "z_front": 1.0, "z_back": -50.0}
+    t = job.tool_by_number(1)
+    job.operations.append(Operation(new_id("op"), "rough_contour", name="Contour", tool_id=t.id,
+                                    feature_ids=[f.id, g.id], params={"side": "od"}))
+    assert "CHAIN_GAP" in [x.code for x in plan_job(job).findings if x.severity.value == "refuse"]
+
+
+def test_refused_ranges_keep_the_range_and_offer_finish_only():
+    job, f = _job()
+    op = add_profile(job, f.id, "od", rough_tool=1)
+    mx.set_extent(job, op.id, 1, 2)
+    msg = next(m for _s, c, m in expand_stages(op, job).findings if c == "ROUGH_EXTENT_SHOULDER")
+    assert "B–C" in msg and "range is kept" in msg and "finish only" in msg
+    op.params["rough"]["strategy"] = "contour"
+    mx.set_extent(job, op.id, 0, 1)
+    msg = next(m for _s, c, m in expand_stages(op, job).findings if c == "CONTOUR_EXTENT")
+    assert "A–B" in msg and "range is kept" in msg and "finish only" in msg
+    assert op.params["extent"]["start"] == "v1" and op.params["extent"]["end"] == "v2"
+
+
+def test_range_on_a_feature_without_vertices_is_refused_not_widened():
+    job, _f = _job()
+    g = Feature(new_id("feat"), "face", name="Face", side="od", params={"z": 0.0, "d_outer": 30.0})
+    job.features.append(g)
+    op = add_profile(job, g.id, "od", rough_tool=1)
+    op.params["extent"] = {"start": "v1", "end": "v2"}
+    ex = expand_stages(op, job)
+    assert [(s, c) for s, c, _m in ex.findings] == [("refuse", "EXTENT_UNSUPPORTED")] and not ex.stages

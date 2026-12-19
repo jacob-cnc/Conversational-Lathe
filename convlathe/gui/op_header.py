@@ -235,7 +235,7 @@ def _tool_box(form, job: Job, op: Operation) -> QWidget:
     row.setContentsMargins(0, 0, 0, 0)
     t = job.tool(op.tool_id)
     if t is not None:
-        text = f"Tool: T{t.number}  {t.description or t.kind}"
+        text = f"Tool: T{t.number}  {t.description or t.kind}" + (" (assumed template)" if t.assumed else "")
     elif op.type == "quick_moves":
         it = quick.inherited_tool(job, op)
         text = f"Tool: inherits T{it.number}" if it else "Tool: none to inherit"

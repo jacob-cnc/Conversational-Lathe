@@ -31,7 +31,8 @@ from ..geometry.entities import Arc, Chain, Line, add, dist, dot, left, mul, sub
 from ..geometry.features import extent_chain, feature_chain
 from ..geometry.offset import offset_chain
 from ..plan.moves import LEAD, Move, MoveKind, OpResult, Purpose
-from ._common import (clearances, defaults, finish_result, info, p, pf, refuse, spindle_for,
+from ._common import (chain_gap_finding, clearances, defaults, finish_result, geometry_findings, info, p, pf,
+                      refuse, spindle_for,
                       tool_for, warn, MoveBuilder, Frame, HeightField, NEG, profile_u, simplify)
 from .base import Planner, register
 from .reach import LIFT_TOL, edge_floor, lifted_runs, limited_finding
@@ -102,24 +103,28 @@ class Finish(Planner):
                 lo, hi = min(ea, eb), max(ea, eb)
                 open_ends = (lo > 0, hi < nv - 1)
             br = extent_chain(f, ext.get("start"), ext.get("end"))
-            for pr in br.problems:
-                res.findings.append(warn(op, "GEOMETRY", pr, feature_id=f.id))
+            fs, bad = geometry_findings(op, br, f.id)
+            res.findings += fs
+            if bad:
+                return res
             segs.extend(br.chain.segs)
         else:
+            prev = None
             for f in feats:
                 br = feature_chain(f)
-                for pr in br.problems:
-                    res.findings.append(warn(op, "GEOMETRY", pr, feature_id=f.id))
-                if segs and br.chain.segs and dist(segs[-1].end, br.chain.segs[0].start) > 1e-6:
-                    # R7 (§3 B "Mind the split"): one continuous chain, never bridged
-                    a, b = segs[-1].end, br.chain.segs[0].start
-                    res.findings.append(refuse(
-                        op, "CHAIN_GAP",
-                        f"The linked features do not join: one ends at Z{a[0]:.3f} Ø{2 * a[1]:.3f} and "
-                        f"{f.name or 'the next'} starts at Z{b[0]:.3f} Ø{2 * b[1]:.3f}. Finishing needs one "
-                        "connected chain; the gap is not bridged.", feature_id=f.id))
+                fs, bad = geometry_findings(op, br, f.id)
+                res.findings += fs
+                if bad:
                     return res
+                if segs and br.chain.segs:
+                    # R7-Q5 (§3 B "Mind the split"): one continuous chain, never bridged
+                    gap = chain_gap_finding(op, ctx.job, prev, segs[-1].end, f, br.chain.segs[0].start,
+                                            "Finishing")
+                    if gap is not None:
+                        res.findings.append(gap)
+                        return res
                 segs.extend(br.chain.segs)
+                prev = f
         if not segs:
             res.findings.append(refuse(op, "NO_GEOMETRY", "The feature has no section chain."))
             return res
@@ -163,8 +168,13 @@ class Finish(Planner):
             # and Z stock; intermediate cuts follow allowance envelopes,
             # never a scalar normal offset; spring passes are separate
             from ..model.profile_op import finish_schedule
-            remaining, probs = finish_schedule(pf(op, "leave_radial", 0.0), pf(op, "leave_axial", 0.0),
-                                               npass, p(op, "final_x"), p(op, "final_z"))
+            tot_x, tot_z = pf(op, "leave_radial", 0.0), pf(op, "leave_axial", 0.0)
+            if p(op, "_incoming") is not None:
+                got = _incoming_totals(op, ctx, res, p(op, "_incoming"), npass, chain, side)
+                if got is None:
+                    return res
+                tot_x, tot_z = got
+            remaining, probs = finish_schedule(tot_x, tot_z, npass, p(op, "final_x"), p(op, "final_z"))
             if probs:
                 res.findings.append(refuse(op, "FINISH_SPLIT", "Finish cuts: " + " ".join(probs),
                                            actions=["use one cut", "add spring passes", "set the stock"]))
@@ -207,14 +217,9 @@ class Finish(Planner):
             return res
         kinds = ["cut"] * len(paths)
         if schedule:
-            inter = []
-            for rx, rz in remaining[:-1]:
-                env = _envelope_path(chain, side, nr, rx, rz, tool, front=bool(join) or _starts_radial(chain, side),
-                                     r_front=chain.start[1])
-                if env is None:
-                    res.findings.append(refuse(op, "OFFSET", "An intermediate finish envelope collapsed."))
-                    return res
-                inter.append(env)
+            inter = self._intermediate(op, ctx, res, chain, side, nr, remaining, tool, join, comp)
+            if inter is None:
+                return res
             paths = inter + paths + [paths[-1]] * spring
             kinds = ["cut"] * (len(inter) + 1) + ["spring"] * spring
             res.stats["schedule"] = [{"x_left": round(2 * rx, 4), "z_left": round(rz, 4)} for rx, rz in remaining]
@@ -344,6 +349,78 @@ class Finish(Planner):
         res.stats.update({"offsets": offsets, "comp": comp, "side": side, "r_safe": r_safe,
                           "pass_kinds": kinds})
         return finish_result(res, mb)
+
+    @staticmethod
+    def _intermediate(op, ctx, res, chain, side, nr, remaining, tool, join, comp):
+        """Intermediate finish cuts (R2-Q2), each qualified exactly against
+        the stock the later cuts need, as planned and as posted in mm and
+        inch. Returns the paths, or None after a refusal."""
+        from ..tools.orientation import tip_offset
+        from .envelope_check import blocks, overhang, qualify
+        n_inter = len(remaining) - 1
+        if n_inter <= 0:
+            return []
+        oh = overhang(chain)
+        if oh is not None:
+            # detected before any height field is built: a box envelope over
+            # Z cannot represent an undercut
+            res.findings.append(refuse(
+                op, "FINISH_OVERHANG",
+                f"{n_inter + 1} finish cuts cannot be spread over this profile: it turns back under "
+                f"itself (an undercut) at Z{oh[0]:.3f} Ø{2 * oh[1]:.3f}, which intermediate finish "
+                "envelopes cannot follow. Use one finish cut (spring passes allowed), or end this "
+                "profile's extent before the undercut and finish the undercut with a groove toolpath.",
+                location=oh, actions=["use one cut", "add spring passes", "shorten the extent"]))
+            return None
+        tip = tip_offset(tool)
+        diameter = bool(getattr(ctx.profile, "diameter_mode", True))
+        front = bool(join) or _starts_radial(chain, side)
+        inter, report = [], []
+        for k, (rx, rz) in enumerate(remaining[:-1]):
+            margin, env, q = ENVELOPE_MARGIN, None, None
+            for _attempt in range(3):
+                env = _envelope_path(chain, side, nr, rx, rz, tool, front=front, r_front=chain.start[1],
+                                     margin=margin)
+                if env is None:
+                    break
+                q = qualify(chain, side, nr, rx, rz, env, tip=tip, diameter=diameter)
+                if q["ok"]:
+                    break
+                margin += -q["worst"] + ENVELOPE_DW       # widen by the measured shortfall
+            if env is None:
+                res.findings.append(refuse(op, "OFFSET", "An intermediate finish envelope collapsed."))
+                return None
+            if not q["ok"]:
+                at = q["at"] or chain.start
+                res.findings.append(refuse(
+                    op, "FINISH_ENVELOPE_UNPROVEN",
+                    f"Finish cut {k + 1} of {n_inter + 1} could not be shown to keep the "
+                    f"{2 * rx:.3f} ΔØ / Z {rz:.3f} stock for the later cuts (short by "
+                    f"{-q['worst'] * 1000:.1f} µm near Z{at[0]:.3f}). Use one finish cut, or fewer cuts.",
+                    location=at, actions=["use one cut", "add spring passes"]))
+                return None
+            b = blocks(env)
+            report.append({"cut": k + 1, "x_left": round(2 * rx, 4), "z_left": round(rz, 4),
+                           "clearance_um": {key: round(q[key] * 1000, 3) for key in
+                                            ("planned", "posted_mm", "posted_in")},
+                           "margin_um": round(margin * 1000, 2), **b})
+            inter.append(env)
+        res.stats["intermediate"] = report
+        short = [r for r in report if r["short_blocks"]]
+        if short:
+            res.findings.append(info(
+                op, "FINISH_SHORT_BLOCKS",
+                "Intermediate finish cuts contain blocks shorter than 0.01 mm ("
+                + ", ".join(f"cut {r['cut']}: {r['short_blocks']} of {r['blocks']}" for r in short)
+                + "); the controller may slow on them.", inputs={"cuts": short}))
+        if comp == "control":
+            # R2-Q2: disclose mixed compensation
+            res.findings.append(info(
+                op, "FINISH_MIXED_COMP",
+                f"Finish cuts 1 to {n_inter} are posted as computed nose paths (computer compensation); "
+                f"only the final sizing cut uses controller compensation (G41/G42), so a wear offset "
+                "change moves the final cut only.", inputs={"computer_cuts": n_inter}))
+        return inter
 
     @staticmethod
     def _nose_path(chain, nr, leave, air, comp, tool):
@@ -542,6 +619,45 @@ def _drop_short(pts, min_len, sg):
                     pts[k:k + 2] = [x]
                     continue
         k += 1
+    return _drop_ambiguous(pts, sg)
+
+
+POST_ROUND = 0.0015  # mm: worst posted rounding of a point (inch: 1.27 um Z, 0.64 um radius)
+
+
+def _drop_ambiguous(pts, sg):
+    """Drop near-collinear vertices whose turn could change sign once both
+    neighbours are rounded by the post (N1 finding, bead-contour line 423):
+    under controller compensation a vertex the plan treats as concave (offset
+    lines intersected) but the controller sees as convex (an arc rolled
+    around it), or the reverse, moves the compensated junction along the
+    path by micrometres. A turn smaller than the direction change rounding
+    can cause, 2 * POST_ROUND * (1/la + 1/lb), is removed when the chord
+    stays within SHORT_DIP of the vertex (the lift pad covers it)."""
+    pts = list(pts)
+    changed = True
+    while changed:
+        changed = False
+        k = 1
+        while k < len(pts) - 1:
+            a, q, b = pts[k - 1], pts[k], pts[k + 1]
+            la = math.hypot(q[0] - a[0], q[1] - a[1])
+            lb = math.hypot(b[0] - q[0], b[1] - q[1])
+            if la < 1e-12 or lb < 1e-12:
+                del pts[k]
+                changed = True
+                continue
+            cr = ((q[0] - a[0]) * (b[1] - q[1]) - (q[1] - a[1]) * (b[0] - q[0])) / (la * lb)
+            dt = ((q[0] - a[0]) * (b[0] - q[0]) + (q[1] - a[1]) * (b[1] - q[1])) / (la * lb)
+            turn = abs(math.atan2(cr, dt))
+            amb = 2.0 * POST_ROUND * (1.0 / la + 1.0 / lb)
+            if turn <= amb:
+                from .envelope_check import dist_pt_seg
+                if dist_pt_seg(q, a, b) <= SHORT_DIP:
+                    del pts[k]
+                    changed = True
+                    continue
+            k += 1
     return pts
 
 
@@ -685,6 +801,149 @@ def _nearest(P, segs):
     return best, bc
 
 
+def _incoming_totals(op, ctx, res, inc, npass, chain, side):
+    """X (radial) and Z stock a finish-only profile divides over its cuts
+    (R2-Q3). One cut needs no number: it sizes to the profile whatever the
+    stock. Manual: the entered X / Z. Auto: measured from the incoming
+    material, refused (with the alternatives) when that material is not
+    known over the profile. None after a refusal."""
+    mode = inc.get("mode", "auto")
+    if npass <= 1:
+        res.stats["incoming"] = {"mode": mode, "used": False}
+        return 0.0, 0.0
+    if mode == "manual":
+        x, z = inc.get("x"), inc.get("z")
+        if x is None and z is None:
+            res.findings.append(refuse(op, "FINISH_INCOMING_MANUAL",
+                                       f"{npass} finish cuts with Manual incoming stock need the X and Z stock "
+                                       "on the part. Enter them, return to Auto, or use one cut.",
+                                       actions=["enter X and Z stock", "use Auto", "use one cut"]))
+            return None
+        res.stats["incoming"] = {"mode": "manual", "used": True, "x": round(2 * (x or 0.0), 4),
+                                 "z": round(z or 0.0, 4)}
+        return float(x or 0.0), float(z or 0.0)
+    got = measure_incoming(ctx.material, chain, side)
+    if got["status"] != "known":
+        res.findings.append(refuse(
+            op, "FINISH_INCOMING_UNKNOWN",
+            f"{npass} finish cuts divide the stock on the part, but the incoming material over this profile is "
+            f"{got['why']}. Unknown space is not air and is not stock either. Enter Manual X and Z incoming "
+            "stock, declare the blank or rough first, or use one finish cut.",
+            location=got.get("at"), actions=["enter X and Z stock", "declare a blank", "use one cut"]))
+        res.stats["incoming"] = {"mode": "auto", "used": False, "status": got["status"]}
+        return None
+    res.stats["incoming"] = {"mode": "auto", "used": True, "x": round(2 * got["x"], 4), "z": round(got["z"], 4),
+                             "source": "incoming material", "grid": got["grid"]}
+    res.findings.append(info(op, "FINISH_INCOMING",
+                             f"Finish cuts divide the incoming stock measured from the material: X "
+                             f"{2 * got['x']:.3f} ΔØ, Z {got['z']:.3f} (rounded up to the "
+                             f"{got['grid']:.3f} mm material grid).", inputs=dict(res.stats["incoming"])))
+    return got["x"], got["z"]
+
+
+def measure_incoming(sec, chain, side) -> dict:
+    """Smallest box allowance (X radial ``x``, Z ``z``) that contains the
+    incoming material over ``chain``: X from the stock above flat runs of
+    the profile, then Z as the least axial dilation that covers the rest.
+    Columns of the material section are the resolution; both numbers are
+    rounded up (conservative for scheduling: a cut may find slightly less
+    stock, never more than the schedule assumed by more than a column).
+    ``status``: "known", "unknown" (unknown space above the profile) or
+    "none" (no material model)."""
+    from ..material.section import CellState
+    if sec is None:
+        return {"status": "none", "why": "not modelled (no blank or stock is declared)"}
+    sg = 1.0 if side == "od" else -1.0
+    pl = chain.polyline(0.002)
+    zs = [q[0] for q in pl]
+    z_lo, z_hi = min(zs), max(zs)
+    from ..geometry.entities import polyline_extreme_r_at_z
+    cols = []
+    bands = _bands(sec)
+    for z0, z1, ivs in bands:
+        if z1 <= z_lo + 1e-9 or z0 >= z_hi - 1e-9:
+            continue
+        # the profile's highest point (in u) over the column: conservative
+        vals = [polyline_extreme_r_at_z(pl, z, use_max=(side == "od")) for z in (z0, (z0 + z1) / 2, z1)]
+        vals += [q[1] for q in pl if z0 <= q[0] <= z1]
+        vals = [v for v in vals if v is not None]
+        if not vals:
+            continue
+        pu = max(sg * v for v in vals)
+        top = None
+        for a, b, st in ivs:
+            hi_u = max(sg * a, sg * b)
+            if hi_u <= pu + 1e-9:
+                continue
+            if st is CellState.UNKNOWN:
+                return {"status": "unknown", "why": f"unknown at Z{(z0 + z1) / 2:.3f}",
+                        "at": ((z0 + z1) / 2, sg * pu)}
+            if st is CellState.MATERIAL:
+                top = hi_u if top is None else max(top, hi_u)
+        lo_vals = [sg * v for v in vals]
+        cols.append((z0, z1, pu, min(lo_vals), top))
+    if not cols:
+        return {"status": "none", "why": "outside the material model"}
+    # stock standing in front of the profile's front end (a face): columns
+    # ahead while they hold material; it must be covered by the Z allowance
+    # of the front face. Unknown space ahead of known stock ends the scan
+    # (the face front itself is the face stage's to establish, R2-Q4).
+    for z0, z1, ivs in bands:
+        if z0 < z_hi - 1e-9:
+            continue
+        if z0 > z_hi + 20.0:
+            break
+        tops = [max(sg * a, sg * b) for a, b, st in ivs if st is CellState.MATERIAL]
+        if not tops:
+            break
+        cols.append((z0, z1, NEG, NEG, max(tops)))
+    cols.sort(key=lambda c: c[0])
+    # the profile's own ends meet stock the profile does not describe (a
+    # protected back end, a corner the roughing nose left there): columns
+    # within END_SKIP of an end are neither measured nor required, except
+    # stock standing in front of the front end (above)
+    def inner(c):
+        return c[2] <= NEG / 2 or (c[0] >= z_lo + END_SKIP - 1e-9 and c[1] <= z_hi - END_SKIP + 1e-9)
+    # X: stock above flat columns (the profile spans less than 2 um in u)
+    flat = [c for c in cols if c[2] > NEG / 2 and c[2] - c[3] <= 0.002 and c[4] is not None and inner(c)]
+    x = max([c[4] - c[2] for c in flat] + [0.0])
+    # Z: least axial dilation (in whole columns) that covers every column's top
+    grid = max((c[1] - c[0] for c in cols), default=sec.dz)
+    n = len(cols)
+    need = [c[4] - x if (c[4] is not None and inner(c)) else None for c in cols]
+    base = [c[2] for c in cols]
+    z = None
+    # (columns are in Z order; ``base`` NEG = air in front of the profile)
+    for k in range(0, n + 1):
+        ok = True
+        for i in range(n):
+            if need[i] is None or need[i] <= base[i] + 1e-9:
+                continue
+            if max(base[max(0, i - k):min(n, i + k + 1)]) < need[i] - 1e-9:
+                ok = False
+                break
+        if ok:
+            z = k * grid
+            break
+    if z is None:
+        return {"status": "unknown", "why": "not contained by any Z allowance over the profile"}
+    if z > 0:
+        z += grid          # a face inside a column is located no better than one column
+    return {"status": "known", "x": math.ceil(x * 1e6) / 1e6, "z": round(z, 6), "grid": grid,
+            "ends_skipped": END_SKIP}
+
+
+def _bands(sec):
+    """(z0, z1, intervals) per column in Z order: the section's exact bands
+    when it has them (N6), else its uniform columns."""
+    if hasattr(sec, "bands"):
+        return list(sec.bands())
+    return [(sec.z_min + i * sec.dz, sec.z_min + (i + 1) * sec.dz, sec.cols[i]) for i in range(sec.n)]
+
+
+END_SKIP = 1.0     # mm at each end of a finish-only profile left out of the incoming-stock measure
+
+
 def _starts_radial(chain, side) -> bool:
     """The chain begins by climbing a face toward air."""
     t0 = chain.segs[0].tangent_at_start()
@@ -720,31 +979,49 @@ def _face_join_start(join, side, chain, ctx):
 
 
 ENVELOPE_DW = 0.005   # mm grid for intermediate finish envelopes
+ARC_FIT_TOL = 0.0005  # mm: envelope columns within this of one circle post as one arc
+LINE_TOL = 0.001      # mm: straight runs simplified (Douglas-Peucker) to this
+# extra nose clearance built into an intermediate envelope so that grid
+# quantization (one column), arc fitting, line simplification, target arc
+# chords and posted rounding (inch: 1.27 um Z, 0.64 um radius) together
+# cannot reach into the next cut's allowance; qualify() proves it exactly
+ENVELOPE_MARGIN = ENVELOPE_DW + LINE_TOL + ARC_FIT_TOL + 0.0015 + 0.0001
 
 
-def _envelope_path(chain, side, nr, lx, lz, tool, front=False, r_front=None):
+def _envelope_path(chain, side, nr, lx, lz, tool, front=False, r_front=None, margin=ENVELOPE_MARGIN):
     """Nose-centre path of an intermediate finish cut: the profile dilated
     by the remaining stock as an axis-aligned box (Z ``lz`` on surfaces that
     face Z, X ``lx`` on surfaces that face X: never a uniform normal or Z
-    shift), then by the nose disk, limited by the trailing end edge.
+    shift), then by the nose disk plus ``margin``, limited by the trailing
+    end edge. Rounded corners post as arcs, straight runs as simplified
+    lines (R2-Q2: prefer analytic lines and arcs); the caller qualifies the
+    result exactly (planners/envelope_check.py).
     ``front``: the cut starts with the face in front of the chain, from
     ``r_front`` (the face's band edge) up to the envelope."""
+    from .envelope_check import fit_arcs
     sg = 1 if side == "od" else -1
     fr = Frame(sg, 1)
-    pl = chain.polyline(0.002)
+    pl = chain.polyline(0.0005)
     zs = [q[0] for q in pl]
     z_lo, z_hi = min(zs), max(zs)
-    m = lz + nr + 1.0
+    m = lz + nr + margin + 1.0
     hf = HeightField(z_lo - m, z_hi + m, ENVELOPE_DW)
     prof = profile_u(hf, fr, [pl])
     raw = [NEG if v is None else v for v in prof]
-    floor = hf.dilate_box(raw, lz) if lz > 0 else raw
+    if lz > 0:
+        # one extra column: a wall between two columns is seen up to one
+        # column late, and round(lz / dw) may fall half a column short
+        k = int(math.ceil(lz / hf.dw - 1e-9)) + 1
+        floor = [max(raw[max(0, i - k):min(hf.n, i + k + 1)]) for i in range(hf.n)]
+    else:
+        floor = raw
     floor = [v + lx if v > NEG / 2 else v for v in floor]
-    env = hf.dilate_disk(floor, nr) if nr > 0 else list(floor)
+    rad = nr + margin
+    env = hf.dilate_disk(floor, rad) if rad > 0 else list(floor)
     ef, _ = edge_floor(hf, floor, tool, s=sg, h=1)
     if ef is not None:
-        env = [max(e, f) if (e > NEG / 2 and f > NEG / 2) else e for e, f in zip(env, ef)]
-    w_hi = z_hi + lz + nr if front else z_hi
+        env = [max(e, f + margin) if (e > NEG / 2 and f > NEG / 2) else e for e, f in zip(env, ef)]
+    w_hi = z_hi + lz + nr + margin if front else z_hi
     pts = []
     for i in range(hf.n - 1, -1, -1):
         w = hf.ws[i]
@@ -755,14 +1032,53 @@ def _envelope_path(chain, side, nr, lx, lz, tool, front=False, r_front=None):
         return None
     if front and r_front is not None:
         top = pts[0]
-        rf = r_front if side == "od" else r_front
-        if abs(top[1] - rf) > 1e-6:
-            pts.insert(0, (top[0], rf))
+        if abs(top[1] - r_front) > 1e-6:
+            pts.insert(0, (top[0], r_front))
     if side == "od":
         pts = [(z, max(r, 0.0)) for z, r in pts]
-    pts = simplify(pts, 0.002)
-    segs = [Line(a, b) for a, b in zip(pts, pts[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-9]
+    segs = _lines_and_arcs(fit_arcs(pts, ARC_FIT_TOL))
     ch = Chain(segs)
     if tool.hand == "left":
         ch = ch.reversed()
     return ch
+
+
+def _lines_and_arcs(segs):
+    """Douglas-Peucker over each run of consecutive Lines (arcs kept)."""
+    out, run = [], []
+
+    def flush():
+        if run:
+            pts = _dp([run[0].start] + [s.end for s in run], LINE_TOL)
+            out.extend(Line(a, b) for a, b in zip(pts, pts[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-9)
+            run.clear()
+    for s in segs:
+        if isinstance(s, Arc):
+            flush()
+            out.append(s)
+        else:
+            run.append(s)
+    flush()
+    return out
+
+
+def _dp(pts, tol):
+    """Douglas-Peucker: every dropped point lies within ``tol`` of the kept
+    polyline (so the kept polyline lies within ``tol`` of the original)."""
+    if len(pts) < 3:
+        return list(pts)
+    from .envelope_check import dist_pt_seg
+    keep = [False] * len(pts)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        i, j = stack.pop()
+        best, k = -1.0, None
+        for q in range(i + 1, j):
+            d = dist_pt_seg(pts[q], pts[i], pts[j])
+            if d > best:
+                best, k = d, q
+        if k is not None and best > tol:
+            keep[k] = True
+            stack += [(i, k), (k, j)]
+    return [p for p, f in zip(pts, keep) if f]

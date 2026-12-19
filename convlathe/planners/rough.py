@@ -70,7 +70,7 @@ from ..geometry.features import feature_chain
 from ..plan.moves import OpResult, Purpose
 from ..tools.edges import end_edge
 from ..validation.findings import Finding, Severity
-from ._common import (EPS, NEG, Frame, HeightField, MoveBuilder, clearances, depth_schedule,
+from ._common import (EPS, NEG, Frame, HeightField, MoveBuilder, clearances, depth_schedule, geometry_findings,
                       finish_result, info, p, pf, profile_u, refuse, simplify, spindle_for,
                       stock_u_fn, tool_for, warn, defaults)
 from .base import Planner, register
@@ -120,8 +120,10 @@ class RoughTurn(Planner):
                 res.findings.append(refuse(op, "FEATURE_MISSING", f"Feature {fid} does not exist.", feature_id=fid))
                 continue
             br = feature_chain(feat)
-            for pr in br.problems:
-                res.findings.append(warn(op, "GEOMETRY", pr, feature_id=fid))
+            fs, bad = geometry_findings(op, br, fid, within=_z_window(op, feat))
+            res.findings += fs
+            if bad:
+                return res
             if len(br.chain):
                 pls.append(br.chain.polyline(0.002))
         if not pls:
@@ -159,7 +161,15 @@ class RoughTurn(Planner):
             bounds[end]["mode"] = ends[end]
             if ends[end] != "open":
                 continue
-            lim = _open_limit(op, ctx, end)
+            lim = None
+            if end == "front" and p(op, "_open_front_from_face") and p(op, "open_limit_front") is None:
+                lim = _face_ring_reach(op, ctx, res, side, pls, z_front, lr, la, nr_eff)
+                if lim is None:
+                    ends[end] = "protected"
+                    bounds[end]["mode"] = "protected"
+                    continue
+            if lim is None:
+                lim = _open_limit(op, ctx, end)
             if lim is None:
                 if end == "back":
                     msg = ("The back end is Open but no machining limit is established beyond it. "
@@ -550,6 +560,50 @@ def _open_limit(op, ctx, end) -> Optional[float]:
     return lim
 
 
+def _face_ring_reach(op, ctx, res, side, pls, z_front, lr, la, nr) -> Optional[float]:
+    """Front reach of an OD / ID Profile's rough stage after its integrated
+    rough face (Codex rev 5 follow-up R2-Q5): the ring of the face's Z
+    allowance outside the rim (OD; inside it for ID) is the profile's to
+    remove, so the open front runs exactly to the local stock front in that
+    ring, as the incoming material at this stage shows it, not to a fixed
+    distance. Inside the rim the face keeps its allowance (the floor beyond
+    the front end stays at the rim + X leave). None = no stock in the ring
+    (the end stays protected, nothing extra is cut)."""
+    from ..geometry.entities import polyline_extreme_r_at_z
+    from ..material.section import R_MAX
+    from .face import band_front
+    rims = [polyline_extreme_r_at_z(pl, z_front, use_max=(side == "od")) for pl in pls]
+    rims = [r for r in rims if r is not None]
+    if not rims:
+        return None
+    rim = max(rims) if side == "od" else min(rims)
+    r_in, r_out = (rim + lr, R_MAX) if side == "od" else (0.0, max(0.0, rim - lr))
+    sec = ctx.material
+    front, status, known = (band_front(sec, r_in, r_out, z_front) if sec is not None
+                            else (None, "unknown", None))
+    face_z = float((p(op, "_open_front_from_face") or {}).get("z", z_front))
+    info_in = {"rim_d": round(2 * rim, 4), "band": [round(2 * r_in, 4), round(2 * min(r_out, 1e6), 4)]}
+    if status == "material":
+        res.stats["front_reach"] = {"source": "local stock front", "z": round(front, 4), **info_in}
+        return front if front > z_front + 1e-9 else None
+    if status == "empty":
+        res.stats["front_reach"] = {"source": "no stock in the ring", "z": None, **info_in}
+        return None
+    # unknown space in the ring: the face stage cut no further forward than
+    # the face plus its Z allowance, so reach that plane plus the nose and
+    # the feed approach and say the stock there is assumed
+    from ..plan.entry import resolve as approach
+    st = approach(op, ctx.profile)
+    lim = max(face_z + la, (known or face_z + la)) + nr + st.feed_approach_mm
+    res.stats["front_reach"] = {"source": "assumed (unknown stock in the ring)", "z": round(lim, 4), **info_in}
+    res.findings.append(info(op, "FRONT_REACH_ASSUMED",
+                             f"The stock outside the rim in front of Z{z_front:.3f} is unknown; roughing "
+                             f"reaches to Z{lim:.3f} (face Z allowance + nose + feed approach). Declare "
+                             "the stock or enter the measured face front to plan it from the material.",
+                             actions=["enter measured front", "declare a blank"]))
+    return lim
+
+
 def _region_floor(hf, fr, floor, mat, in_region, z_front, z_back, ends, limits=None):
     """Outside the permitted region: protected ends keep the incoming
     material as the floor (never cut); an open end continues the floor
@@ -602,6 +656,21 @@ def _semi_finish_follows(op, ctx) -> bool:
         except (TypeError, ValueError):
             continue
     return False
+
+
+def _z_window(op, feat):
+    """Vertex filter for refusals: inside the op's z_front/z_back, if set."""
+    from ..geometry.features import feature_vertices
+    vs = feature_vertices(feat) or []
+    zf, zb = (op.params or {}).get("z_front"), (op.params or {}).get("z_back")
+    if not vs or (zf is None and zb is None):
+        return None
+    hi = float(zf) if zf is not None else math.inf
+    lo = float(zb) if zb is not None else -math.inf
+
+    def within(k):
+        return k >= len(vs) or lo - 1e-6 <= float(vs[k]["z"]) <= hi + 1e-6
+    return within
 
 
 def _note(res, text):

@@ -316,3 +316,34 @@ Evidence and numbers: `agent-sync/claude-lathe.md` "Rev 5 follow-up · N1". Simu
 | Equivalence checks and tolerances | unchanged | uncertainty terms are N6's |
 
 Readings and numbers: `agent-sync/claude-lathe.md` "Rev 5 follow-up · N3". Programmed geometry only; no machine runs.
+
+## Rev 5 follow-up · N2 · profile finishing and face stock (branch claude/project-thread-xv6jou)
+
+| Item | Status | Where |
+|---|---|---|
+| Prove intermediate cuts keep the next allowance after simplification and posting | done | `planners/envelope_check.py` (`qualify`: planned, posted mm, posted inch), `finish.Finish._intermediate`; test re-measures the replayed NGC |
+| Check block counts and motion quality | done | `stats["intermediate"]`, `FINISH_SHORT_BLOCKS` |
+| Detect overhangs before the height field; refuse with an alternative | done | `envelope_check.overhang`, `FINISH_OVERHANG` |
+| Prefer analytic lines and arcs | done | `envelope_check.fit_arcs` + Douglas-Peucker line runs |
+| Disclose mixed compensation | done | `FINISH_MIXED_COMP` |
+| Remove the fixed .5 mm face extension; reach from local stock, tool and approach; no residual ring; no extra skim | done | `rough._face_ring_reach`, `profile_op.expand_stages` |
+| Finish-only multiple cuts from reliable incoming material; Manual X/Z | done | `finish.measure_incoming`, `_incoming_totals`, profile `finish.incoming*`, inspector fields |
+| Unknown ≠ air; explain why Auto cannot rough; single-pass assumption | done | `face.py` `STOCK_ASSUMED`, `FINISH_INCOMING_UNKNOWN`, `FRONT_REACH_ASSUMED` |
+| Inspector shows Auto front, source, removal; stale/unknown marked | done | `profile_summary.face_stock`, `profile_form._FaceStockLabel` |
+| N1 finding: bead-contour / bead-recess native replay mismatch | done | `finish._drop_ambiguous`; `tests/post/test_native_replay.py` 37/37 with rs274 |
+
+Evidence: `agent-sync/claude-lathe.md` "Rev 5 follow-up · N2". Planner and simulator runs only; no machine runs.
+
+## Rev 5 follow-up · N4 · Help examples, corners and small UI answers (branch claude/project-thread-jiz5hn)
+
+Source: `agent-sync/codex-lathe.md` "Rev 5 follow-up · 35 approved responses", priority 6 and the R1, R6-Q2..Q4, R7 and R8 answers.
+
+- **R8-Q1 Help examples.** New versioned jobs, each also in Templates: `groove-id.json` (6 mm internal groove, Ø24 bore to Ø30, internal bar with minimum bore and reach), `thread-id.json` (M30x2 internal in the Ø28 tap-drill bore), `thread-custom.json` (M20x1.5 kept as a label, Custom dimensions at major Ø19.90 with its basic PD as the target). The merged A–D job `profile-ranges.json` is reused, not duplicated, by a new topic "Cut one range of a profile (Continue profile)". New topics `groove-id`, `thread-id`, `thread-custom`, `profile-range`; presets `groove_id` and `thread_id` now open their own topics. All values are placeholders resolved from the jobs; `check_catalog` is clean and every new example generates writable output.
+- **R7-Q3** The Corner choice has no named Sharp entry: a blank first item means no break; Chamfer and Radius keep their icons, C/R shortcuts, ✕ and the sketch.
+- **R7-Q4** A corner break next to an arc span is refused when planning (`BREAK_NEXT_TO_ARC`, actions Clear the corner / Draw the blend as an arc span) instead of being skipped with a warning, which left the corner sharp. Only breaks inside the cut range or Z window refuse. The row editor keeps ✕ enabled for such a saved break and says so. Line-to-arc and arc-to-arc blends stay tracked for later geometry work.
+- **R7-Q5** One shared joining tolerance, `geometry.entities.JOIN_TOL` = 1e-6 mm. `CHAIN_GAP` (finish, and now contour roughing, which used to concatenate linked features silently) reports the gap in job units with both endpoints named by feature and vertex letter, and records gap and endpoints in the finding inputs. Never bridged.
+- **R7-Q6** `CONTOUR_EXTENT` and `ROUGH_EXTENT_SHOULDER` name the range, say it is kept and list the supported alternatives including finish only. A range on a feature without vertices is now refused (`EXTENT_UNSUPPORTED`) instead of falling back to the whole geometry with a warning.
+- **R8-Q2** Compare T numbers adds the kind's cutting dimensions where both job and library state them: blade width and groove depth (groove, part, form, custom), custom cutting profile, drill Ø and point angle. Edge angles are left out while the table I/J convention is unverified (TE-1); side cutting because a tool table line does not record it. Still advisory, also on the setup sheet.
+- **R8-Q3** The first replacement of an existing program this application did not write is confirmed even when its name matches the job. Files it wrote are remembered across sessions (QSettings `written_programs`, path → file time after the write, newest 200), so regenerating into an unchanged known destination stays frictionless after a restart; an external change is confirmed.
+- **R6-Q2** Assumed template tools (`ProjectTool.assumed`) stay flagged after commit: on the operation and profile stage tool lines, in the tool editor (with a "Matches installed tool" button that clears the flag as one undoable edit; editing values does not), in Review and on the setup sheet. Review and the setup sheet now list both tools of a profile (`profile_summary.op_tool_ids`); before, a profile's finish tool was missing from both.
+- **R1-Q1..Q4, R6-Q3, R6-Q4, R8-Q4, R8-Q5** approved as built; no change.
