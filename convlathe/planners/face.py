@@ -53,11 +53,9 @@ def band_front(sec, r_in: float, r_out: float, z_floor: float) -> Tuple[Optional
     unknown space in the band in front of ``z_floor``)."""
     from ..material.section import CellState
     unknown_above = False
-    for i in range(sec.n - 1, -1, -1):
-        z0 = sec.z_min + i * sec.dz
-        z1 = z0 + sec.dz
+    for z0, z1, ivs in reversed(sec.bands()):     # exact column edges (N6)
         hit_m = hit_u = False
-        for a, b, s in sec.cols[i]:
+        for a, b, s in ivs:
             if b <= r_in + 1e-9 or a >= r_out - 1e-9:
                 continue
             if s is CellState.MATERIAL:
@@ -80,32 +78,29 @@ def declare_front(sec, z_meas: float, z_target: float, r_in: float, r_out: float
     never refilled; bores and neighbouring stock outside the band stay."""
     from ..material.section import CellState
     discard = False
-    for i in range(sec.n):
-        zc = sec.col_z(i)
-        if zc <= z_meas:
+    for z0, z1, ivs in sec.bands():                # exact column edges (N6)
+        if z1 <= z_meas + 1e-12:
             continue
-        for a, b, s in sec.cols[i]:
-            if s is CellState.MATERIAL and b > r_in + 1e-9 and a < r_out - 1e-9:
-                discard = True
-                break
-        if discard:
+        if any(s is CellState.MATERIAL and b > r_in + 1e-9 and a < r_out - 1e-9 for a, b, s in ivs):
+            discard = True
             break
     if discard and not confirm:
         return False, True, False
     added = False
-    for i in range(sec.n):
-        zc = sec.col_z(i)
-        if zc > z_meas:
-            sec._set(i, r_in, r_out, CellState.AIR)
-        elif zc >= min(z_target, z_meas) - 1e-9:
-            new = []
-            for a, b, s in sec.cols[i]:
-                lo, hi = max(a, r_in), min(b, r_out)
-                if s is CellState.UNKNOWN and hi > lo:
-                    new.append((lo, hi))
-            for lo, hi in new:
-                sec._set(i, lo, hi, CellState.MATERIAL)
-                added = True
+    z_lo = min(z_target, z_meas)
+    fill = []
+    for z0, z1, ivs in sec.bands():
+        a0, a1 = max(z0, z_lo), min(z1, z_meas)
+        if a1 - a0 <= 1e-12:
+            continue
+        for a, b, s in ivs:
+            lo, hi = max(a, r_in), min(b, r_out)
+            if s is CellState.UNKNOWN and hi > lo:
+                fill.append((a0, a1, lo, hi))
+    sec.set_region(z_meas, sec.z_max_edge(), r_in, r_out, CellState.AIR)
+    for a0, a1, lo, hi in fill:
+        sec.set_region(a0, a1, lo, hi, CellState.MATERIAL)
+        added = True
     return True, discard, added
 
 

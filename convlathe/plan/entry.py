@@ -28,12 +28,19 @@ roughing (Standard and Contour), finishing, grooving and parting:
   replayed, rounded posted program (Q, units and controller-compensation
   leads included).
 
-Conservative bound. The section samples each column at its centre, so a
-contact can be up to half a column early or late along Z; arcs are sampled
-within ``chord_tol``. :func:`uncertainty` is that sum. Planning places the
-transition ``requested + uncertainty + ROUND_PAD`` before the measured
-contact; checks report ``measured - uncertainty`` as the available air, so a
-display rounding never decides the result.
+Conservative bound (N6, contracts.md#computational-accuracy). Every stored
+material boundary is within ``sec.error_bound()`` of the exact swept
+geometry, normal to the boundary (straight boundaries are exact), and the
+entry path's arcs are sampled within ``chord_tol``. :func:`uncertainty` is
+that sum (0.8 um by default). Planning places the transition ``requested +
+uncertainty + ROUND_PAD`` before the measured contact; checks report
+``measured - uncertainty`` as the available air, so a display rounding never
+decides the result. On a grazing approach at angle theta to the touched
+boundary the along-path uncertainty is ``uncertainty / sin(theta)``;
+:func:`conservative_contact` gives that angle-aware bound (the first touch
+of the cutting geometry grown by the uncertainty) for studies, but it is not
+used for decisions: a path riding a surface tangentially would count as
+touching from its start (docs/build/precision-study.md, "Grazing").
 
 Unknown material is never proof of air: an entry whose first touch is
 unknown space is reported as *Approach unverified*, a warning distinct from
@@ -62,7 +69,8 @@ KEYS = tuple(DEFAULT_APPROACH)
 COVERED = frozenset({"face", "rough_turn", "rough_contour", "finish", "groove", "part"})
 PROFILE_PARENT = "profile"            # an OD/ID Profile's stages are face / rough_turn / finish
 ROUND_PAD = 0.003                     # mm: worst posted rounding (inch 4 places, X on diameter)
-CONTACT_EPS = 1e-4                    # mm: a graze shallower than this is not a touch
+CONTACT_EPS = 1e-6                    # mm: a graze shallower than this is not a touch (N6: was 1e-4,
+                                      # which delays a grazing contact by 1e-4 / sin(angle))
 SEARCH_MM = 5.0                       # how far past the requested approach contact is looked for
 LIMIT_TOL = 1e-9
 
@@ -219,7 +227,55 @@ class Contact:
 
 
 def uncertainty(sec) -> float:
-    return 0.5 * float(sec.dz) + float(getattr(sec, "chord_tol", 0.005))
+    """Worst computational error of a predicted contact, normal to the
+    material (mm): the section's stored-boundary bound plus the chord sag of
+    the entry path's arcs. Older sections without an error bound sample each
+    column at its centre: half a column plus their chord tolerance."""
+    chord = float(getattr(sec, "chord_tol", 0.005))
+    if hasattr(sec, "error_bound"):
+        return float(sec.error_bound()) + chord
+    return 0.5 * float(sec.dz) + chord
+
+
+def inflate(comps, u: float):
+    """Cutting components grown by ``u`` in every direction (disks by radius;
+    convex polygons by a circumscribed octagon at each vertex, at most 8 %
+    of ``u`` beyond the exact offset). Their first touch is the earliest
+    contact any material within ``u`` of the computed section could make."""
+    from ..material.cutter import Component, hull
+    if u <= 0:
+        return list(comps)
+    out = []
+    k = u / math.cos(math.pi / 8)
+    ring = [(k * math.cos(j * math.pi / 4 + math.pi / 8), k * math.sin(j * math.pi / 4 + math.pi / 8))
+            for j in range(8)]
+    for c in comps:
+        if c.poly is None:
+            out.append(Component(c.name, c.removes, radius=c.radius + u, center=c.center,
+                                 assumed=c.assumed))
+        else:
+            pts = [(p[0] + d[0], p[1] + d[1]) for p in c.poly for d in ring]
+            out.append(Component(c.name, c.removes, poly=hull(pts), assumed=c.assumed))
+    return out
+
+
+def conservative_contact(sec, comps, pts, limit: float, u: Optional[float] = None
+                         ) -> Tuple[Optional["Contact"], Optional[float]]:
+    """(measured contact, conservative distance): the nominal first touch and
+    the distance at which the cutting geometry first comes within ``u`` of
+    the computed material, never more than ``measured - u``."""
+    u = uncertainty(sec) if u is None else u
+    c = first_contact(sec, comps, pts, limit=limit)
+    ci = first_contact(sec, inflate(comps, u), pts, limit=limit)
+    if c is None and ci is None:
+        return None, None
+    d = math.inf if c is None else c.distance - u
+    if ci is not None:
+        d = min(d, ci.distance)
+    if c is None:
+        # only the grown geometry touches within the search: report its touch
+        c = Contact(ci.distance + u, ci.point, ci.state, ci.location)
+    return c, max(0.0, d)
 
 
 def cutting_components(tool):
@@ -247,42 +303,17 @@ def path_points(start: Pt, moves, chord_tol: float = 0.005) -> List[Pt]:
 
 
 def _touch(sec, comps, a: Pt, b: Pt):
-    """Non-air hits of the components swept a->b. Each column's state is
-    taken to fill the column's full width (not only its centre), so a small
-    shift of the path (posted rounding) moves the contact by about as much
-    and never jumps across a column."""
+    """Non-air hits of the components swept a->b, from the section's exact
+    overlap test (straight boundaries exact, disk arcs within its ``tol``):
+    a small shift of the path moves the contact by about as much and never
+    jumps across a column."""
     from ..material.cutter import SweptComponent
-    from ..material.section import CellState, Contact as _C
+    from ..material.section import Contact as _C
     hits = []
-    half = 0.5 * sec.dz
     for c in comps:
         sw = SweptComponent(c, a, b)
-        if sw.hull is not None:
-            knots = [p[0] for p in sw.hull]
-        else:
-            knots = [sw.a[0], sw.b[0]]
-        i0 = max(0, int(math.floor((sw.z0 - sec.z_min) / sec.dz)))
-        i1 = min(sec.n - 1, int(math.floor((sw.z1 - sec.z_min) / sec.dz)))
-        for i in range(i0, i1 + 1):
-            zc = sec.col_z(i)
-            lo_z, hi_z = max(zc - half, sw.z0), min(zc + half, sw.z1)
-            if hi_z < lo_z:
-                continue
-            zs = [lo_z, hi_z, min(max(zc, lo_z), hi_z)] + [k for k in knots if lo_z <= k <= hi_z]
-            r0, r1 = math.inf, -math.inf
-            for z in zs:
-                sp = sw.span(z)
-                if sp is not None:
-                    r0, r1 = min(r0, sp[0]), max(r1, sp[1])
-            if r1 <= r0:
-                continue
-            r0 = max(r0, 0.0)
-            for aa, bb, st in sec.cols[i]:
-                if st is CellState.AIR:
-                    continue
-                lo, hi = max(aa, r0), min(bb, r1)
-                if hi - lo > CONTACT_EPS:
-                    hits.append(_C(None, "feed", zc, lo, hi, hi - lo, c.name, st.value))
+        for k, z, lo, hi, depth, st, _a, _b in sec.overlaps(sw, CONTACT_EPS):
+            hits.append(_C(None, "feed", z, lo, hi, depth, c.name, st.value))
     return hits
 
 
@@ -497,7 +528,8 @@ def measure_entry(sec, tool, moves, i, requested: float, op_id=None) -> Entry:
     start = tuple(moves[i].end)
     pts = path_points(start, run, getattr(sec, "chord_tol", 0.005))
     u = uncertainty(sec)
-    c = first_contact(sec, tool, pts, limit=requested + u + 2 * ROUND_PAD + SEARCH_MM)
+    comps = tool if isinstance(tool, list) else cutting_components(tool)
+    c = first_contact(sec, comps, pts, limit=requested + u + 2 * ROUND_PAD + SEARCH_MM)
     first = run[0]
     e = Entry(op_id or first.op_id, first.move_id, start, tuple(first.end), None, None, None, None,
               requested)
@@ -857,7 +889,7 @@ def refine_posted_entry(job, seq, i: int, e: Entry, u0: float, dz: float = REFIN
             sw = SweptComponent(c, a, b)
             z_lo, z_hi = min(z_lo, sw.z0), max(z_hi, sw.z1)
     fine = Section.from_setup(job, dz=dz, z_window=(z_lo - REFINE_MARGIN, z_hi + REFINE_MARGIN))
-    fine.chord_tol = REFINE_CHORD
+    fine.chord_tol = min(REFINE_CHORD, fine.chord_tol)   # never coarser than the default (N6)
     fine.check_holder = False
     pos = None
     for m, t in seq[:i + 1]:

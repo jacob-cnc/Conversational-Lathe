@@ -500,7 +500,7 @@ class CheckCache:
         op_rec = json.dumps(op.to_dict(), sort_keys=True, default=str) if op else None
         feats = [json.dumps(job.feature(f).to_dict(), sort_keys=True, default=str)
                  for f in (op.feature_ids if op else []) if job.feature(f)]
-        return _digest(base, sec.dz, sec.z_min, sec.held_z, sec.cols, pos,
+        return _digest(base, sec.fingerprint(), pos,
                        cur_tool.id if cur_tool else None, sorted(seen_tools), moves, op_rec, feats)
 
     def get(self, key):

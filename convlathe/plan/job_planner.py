@@ -301,9 +301,13 @@ def _safe_radius(section, profile, *rs) -> float:
     r = max(rs)
     if section is not None:
         top = None
-        for z0, z1, ivs in section.bands():
-            for a, b, s in ivs:
+        lin = getattr(section, "bands_linear", None)
+        rows = lin() if lin else [(z0, z1, [(a, a, b, b, s) for a, b, s in ivs])
+                                  for z0, z1, ivs in section.bands()]
+        for z0, z1, ivs in rows:
+            for a0, a1, b0, b1, s in ivs:   # sloped tops: the higher end (N6)
                 if s.value == "material":
+                    b = max(b0, b1)
                     top = b if top is None else max(top, b)
         if top is not None:
             r = max(r, top + clear)

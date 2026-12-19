@@ -29,6 +29,7 @@ Components are disks or convex polygons. Optional per-tool overrides live in
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
@@ -281,16 +282,205 @@ class SweptComponent:
             self.hull = None
             self.z0 = min(self.a[0], self.b[0]) - comp.radius
             self.z1 = max(self.a[0], self.b[0]) + comp.radius
+            # the two offset lines of the capsule, each as (z0, r0, z1, r1) with z0 < z1
+            self._lines = []
+            R = comp.radius
+            dz, dr = self.b[0] - self.a[0], self.b[1] - self.a[1]
+            L = math.hypot(dz, dr)
+            if L > 1e-12 and abs(dz) > 1e-12:
+                nz, nr = -dr / L * R, dz / L * R
+                for sg in (-1.0, 1.0):
+                    p0 = (self.a[0] + sg * nz, self.a[1] + sg * nr)
+                    p1 = (self.b[0] + sg * nz, self.b[1] + sg * nr)
+                    if p0[0] > p1[0]:
+                        p0, p1 = p1, p0
+                    self._lines.append((p0[0], p0[1], p1[0], p1[1]))
         else:
             pts = [(a[0] + p[0], a[1] + p[1]) for p in comp.poly]
             pts += [(b[0] + p[0], b[1] + p[1]) for p in comp.poly]
             self.hull = hull(pts)
             self.z0 = min(p[0] for p in self.hull)
             self.z1 = max(p[0] for p in self.hull)
+            self._chains = _chains(self.hull)
+
+    # ---- exact queries for the material section (N6) ---------------------
+    def knots(self) -> List[float]:
+        """Axial positions where the swept boundary changes piece: hull
+        vertices, or the disk centres and line tangent points of a capsule.
+        Between knots a polygon's boundaries are straight lines."""
+        if self.hull is not None:
+            return sorted({p[0] for p in self.hull})
+        R = self.comp.radius
+        A, B = self.a, self.b
+        ks = {A[0], B[0], self.z0, self.z1}
+        L = math.hypot(B[0] - A[0], B[1] - A[1])
+        if L > 1e-12:
+            nz = -(B[1] - A[1]) / L            # normal of the segment, z component
+            for c in (A, B):
+                ks.add(c[0] + R * nz)
+                ks.add(c[0] - R * nz)
+        return sorted(k for k in ks if self.z0 <= k <= self.z1)
+
+    def arc_points(self, tol: float) -> List[float]:
+        """Axial positions splitting the capsule's end arcs into pieces whose
+        chords lie within ``tol`` of the arc (none for polygons)."""
+        if self.hull is not None:
+            return []
+        R = self.comp.radius
+        if R <= tol:
+            return []
+        step = 2.0 * math.acos(1.0 - tol / R)
+        n = max(2, int(math.ceil(math.pi / step)))
+        out = set()
+        for c in (self.a, self.b):
+            for j in range(1, n):
+                out.add(c[0] + R * math.cos(math.pi * j / n))
+        return sorted(out)
+
+    def breaks(self, tol: float) -> List[float]:
+        key = ("_breaks", tol)
+        got = getattr(self, "_bk", None)
+        if got is not None and got[0] == key:
+            return got[1]
+        b = sorted(set(self.knots()) | set(self.arc_points(tol)))
+        self._bk = (key, b)
+        return b
+
+    def lo_hi(self, z: float) -> Tuple[float, float]:
+        """Radial span at z, z clamped into [z0, z1] (never None)."""
+        z = min(max(z, self.z0), self.z1)
+        if self.hull is None:
+            R = self.comp.radius
+            lo, hi = math.inf, -math.inf
+            lim = R * (1 + 1e-12) + 1e-15
+            for cz, cr in (self.a, self.b):
+                d = z - cz
+                if -lim <= d <= lim:
+                    h = R * R - d * d
+                    h = math.sqrt(h) if h > 0.0 else 0.0
+                    if cr - h < lo:
+                        lo = cr - h
+                    if cr + h > hi:
+                        hi = cr + h
+            for z0, r0, z1, r1 in self._lines:
+                if z0 <= z <= z1:
+                    r = r0 + (z - z0) / (z1 - z0) * (r1 - r0)
+                    if r < lo:
+                        lo = r
+                    if r > hi:
+                        hi = r
+            if lo > hi:                       # only at the extreme, within rounding
+                c = self.a if abs(z - self.a[0]) < abs(z - self.b[0]) else self.b
+                return c[1], c[1]
+            return lo, hi
+        if self._chains is None:
+            sp = poly_span(self.hull, z)
+            return sp if sp is not None else (self.hull[0][1], self.hull[0][1])
+        (lz, lr), (uz, ur) = self._chains
+        return _chain_at(lz, lr, z, min), _chain_at(uz, ur, z, max)
+
+    def chord_gaps(self, za: float, zb: float, ends=None) -> Tuple[float, float]:
+        """Largest radial gap between the straight lines through the span's
+        end values at za and zb and the true lower / upper boundary in
+        between (zero on straight pieces). Within [za, zb] the boundary must
+        be one piece (columns are split at ``knots``). Shifting the lower
+        line down and the upper line up by these gaps makes the band contain
+        the swept disk; the shifted lines stay within the arc's sagitta of it,
+        normal to the boundary."""
+        if self.hull is not None or zb - za < 1e-12:
+            return 0.0, 0.0
+        R = self.comp.radius
+        zm = 0.5 * (za + zb)
+        if ends is None:
+            l0, h0 = self.lo_hi(za)
+            l1, h1 = self.lo_hi(zb)
+        else:
+            l0, h0, l1, h1 = ends
+        lm, hm = self.lo_hi(zm)
+        if abs(0.5 * (l0 + l1) - lm) < 1e-12 and abs(0.5 * (h0 + h1) - hm) < 1e-12:
+            return 0.0, 0.0                   # both boundaries straight here
+        m_lo = (l1 - l0) / (zb - za)
+        m_hi = (h1 - h0) / (zb - za)
+        gl = gh = 0.0
+        for c in (self.a, self.b):
+            if abs(zm - c[0]) > R:
+                continue
+            h = math.sqrt(max(0.0, R * R - (zm - c[0]) ** 2))
+            if abs(c[1] - h - lm) < 1e-9:              # lower arc of this disk forms lo
+                u = m_lo * R / math.sqrt(1 + m_lo * m_lo)
+                if za - 1e-12 <= c[0] + u <= zb + 1e-12:
+                    f = c[1] - R / math.sqrt(1 + m_lo * m_lo)
+                    gl = max(gl, l0 + m_lo * (c[0] + u - za) - f)
+            if abs(c[1] + h - hm) < 1e-9:              # upper arc forms hi
+                u = -m_hi * R / math.sqrt(1 + m_hi * m_hi)
+                if za - 1e-12 <= c[0] + u <= zb + 1e-12:
+                    f = c[1] + R / math.sqrt(1 + m_hi * m_hi)
+                    gh = max(gh, f - (h0 + m_hi * (c[0] + u - za)))
+        return max(0.0, gl), max(0.0, gh)
+
+    @property
+    def r_bounds(self) -> Tuple[float, float]:
+        if self.hull is not None:
+            return min(p[1] for p in self.hull), max(p[1] for p in self.hull)
+        R = self.comp.radius
+        return min(self.a[1], self.b[1]) - R, max(self.a[1], self.b[1]) + R
 
     def span(self, z: float) -> Optional[Tuple[float, float]]:
         if z < self.z0 - 1e-12 or z > self.z1 + 1e-12:
             return None
         if self.hull is None:
             return capsule_span(self.a, self.b, self.comp.radius, z)
-        return poly_span(self.hull, z)
+        if self._chains is None:
+            return poly_span(self.hull, z)
+        (lz, lr), (uz, ur) = self._chains
+        return _chain_at(lz, lr, z, min), _chain_at(uz, ur, z, max)
+
+
+def _chains(h: List[Pt]):
+    """Lower and upper chains of a convex polygon as (zs, rs), z ascending
+    (a vertical end edge appears as two points at one z). None when the hull
+    is degenerate (fewer than three points)."""
+    if len(h) < 3:
+        return None
+    pts = sorted(h)
+    a, b = pts[0], pts[-1]
+
+    def side(p):
+        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+
+    lower = [a] + [p for p in pts[1:-1] if side(p) < 0] + [b]
+    upper = [a] + [p for p in pts[1:-1] if side(p) > 0] + [b]
+    # vertical end edges: the extreme z may hold two hull points
+    zl = [p for p in pts if abs(p[0] - a[0]) < 1e-12]
+    zr = [p for p in pts if abs(p[0] - b[0]) < 1e-12]
+    if len(zl) > 1:
+        lower[0] = min(zl, key=lambda p: p[1])
+        upper[0] = max(zl, key=lambda p: p[1])
+    if len(zr) > 1:
+        lower[-1] = min(zr, key=lambda p: p[1])
+        upper[-1] = max(zr, key=lambda p: p[1])
+    lower = _dedupe_z(lower)
+    upper = _dedupe_z(upper)
+    return ([p[0] for p in lower], [p[1] for p in lower]), ([p[0] for p in upper], [p[1] for p in upper])
+
+
+def _dedupe_z(chain: List[Pt]) -> List[Pt]:
+    out: List[Pt] = []
+    for p in chain:
+        if out and abs(p[0] - out[-1][0]) < 1e-12:
+            continue
+        out.append(p)
+    return out
+
+
+def _chain_at(zs: List[float], rs: List[float], z: float, pick) -> float:
+    if len(zs) == 1:
+        return rs[0]
+    i = bisect_right(zs, z) - 1
+    if i < 0:
+        return rs[0]
+    if i >= len(zs) - 1:
+        return rs[-1]
+    z0, z1 = zs[i], zs[i + 1]
+    t = (z - z0) / (z1 - z0)
+    return rs[i] + t * (rs[i + 1] - rs[i])
