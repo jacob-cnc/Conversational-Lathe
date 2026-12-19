@@ -1,0 +1,121 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "ID Profile \u00b7 \u00d820 bore to \u00d822, same tool",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 1,
+  "setup": {
+    "held_side": "chuck",
+    "park": null,
+    "work_offset": "G54",
+    "blank": {
+      "d_outer": 40.0,
+      "d_inner": 20.0,
+      "z_front": 1.0,
+      "z_back": -40.0
+    },
+    "stock": [],
+    "start_pose": null
+  },
+  "features": [
+    {
+      "kind": "span",
+      "name": "Bore \u00d822",
+      "provenance": null,
+      "id": "feat_a2b37ba41d",
+      "params": {
+        "d": 22.0,
+        "z_front": 0.0,
+        "z_back": -20.0
+      },
+      "side": "id"
+    }
+  ],
+  "tools": [
+    {
+      "reach": 40.0,
+      "hand": "right",
+      "nose_radius": 0.4,
+      "diameter": null,
+      "description": "Boring bar",
+      "profile": null,
+      "width": null,
+      "min_bore": 16.0,
+      "point_angle": null,
+      "lateral": false,
+      "source": "project",
+      "front_angle": null,
+      "kind": "bore",
+      "insert": "CCMT",
+      "orientation": null,
+      "number": 3,
+      "back_angle": null,
+      "id": "tool_7726daa4f1"
+    }
+  ],
+  "operations": [
+    {
+      "type": "profile",
+      "params": {
+        "side": "id",
+        "extent": {
+          "start": null,
+          "end": null
+        },
+        "leave_radial": 0.15,
+        "leave_axial": 0.1,
+        "face": {
+          "enabled": true,
+          "finish_first": false,
+          "z": null,
+          "d_outer": 40.0,
+          "d_inner": null,
+          "doc": 0.5,
+          "stock_front": null,
+          "confirm_discard": false
+        },
+        "rough": {
+          "enabled": true,
+          "tool_id": "tool_7726daa4f1",
+          "strategy": "standard",
+          "direction": "z",
+          "doc": 0.5,
+          "min_doc": 0.0,
+          "depth_mode": "equal",
+          "feed": 0.15,
+          "rpm": 700,
+          "cleanup": true
+        },
+        "finish": {
+          "enabled": true,
+          "tool_id": "tool_7726daa4f1",
+          "passes": 2,
+          "final_x": null,
+          "final_z": null,
+          "spring": 0,
+          "feed": 0.06,
+          "rpm": 900,
+          "comp": "computer",
+          "lead_in": 1.0,
+          "lead_out": 1.0,
+          "extent": null
+        }
+      },
+      "overrides": {},
+      "feature_ids": [
+        "feat_a2b37ba41d"
+      ],
+      "tool_id": "tool_7726daa4f1",
+      "enabled": true,
+      "name": "ID Profile \u00b7 bore",
+      "id": "op_34648991fb"
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

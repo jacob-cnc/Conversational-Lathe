@@ -1,0 +1,86 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "ID groove \u00b7 6 mm wide in a \u00d824 bore",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 0,
+  "setup": {
+    "park": null,
+    "work_offset": "G54",
+    "stock": [],
+    "start_pose": null,
+    "held_side": "chuck",
+    "blank": {
+      "d_outer": 44.0,
+      "d_inner": 24.0,
+      "z_front": 0.0,
+      "z_back": -50.0
+    }
+  },
+  "features": [
+    {
+      "kind": "groove",
+      "side": "id",
+      "id": "feat_70d814e3b1",
+      "params": {
+        "z_ref": -12.0,
+        "ref_edge": "front",
+        "width": 6.0,
+        "d_floor": 30.0
+      },
+      "name": "ID groove 6 mm",
+      "provenance": null
+    }
+  ],
+  "tools": [
+    {
+      "hand": "right",
+      "kind": "groove_id",
+      "orientation": null,
+      "profile": null,
+      "lateral": true,
+      "insert": "",
+      "back_angle": null,
+      "source": "project",
+      "number": 7,
+      "diameter": null,
+      "point_angle": null,
+      "reach": 30.0,
+      "id": "tool_890bead2b0",
+      "min_bore": 20.0,
+      "width": 2.5,
+      "description": "2.5 mm internal grooving bar",
+      "front_angle": null,
+      "nose_radius": 0.1
+    }
+  ],
+  "operations": [
+    {
+      "params": {
+        "strategy": "plunge",
+        "leave_wall": 0.1,
+        "leave_floor": 0.1,
+        "finish": true,
+        "feed": 0.04,
+        "rpm": 400
+      },
+      "name": "ID groove",
+      "feature_ids": [
+        "feat_70d814e3b1"
+      ],
+      "type": "groove",
+      "tool_id": "tool_890bead2b0",
+      "overrides": {},
+      "id": "op_a1e07d793d",
+      "enabled": true,
+      "preset": "groove_id"
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

@@ -1,0 +1,78 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "Two-start 0\u00b0/180\u00b0",
+  "units": "in",
+  "machine": "industry-zx",
+  "revision": 0,
+  "setup": {
+    "blank": null,
+    "stock": [],
+    "park": null,
+    "held_side": "chuck",
+    "start_pose": null,
+    "work_offset": "G54"
+  },
+  "features": [
+    {
+      "name": "1-8 2-start",
+      "side": "od",
+      "kind": "thread",
+      "id": "feat_8f907cd494",
+      "provenance": null,
+      "params": {
+        "form": "60",
+        "d_major": 25.4,
+        "pitch": 3.175,
+        "starts": 2,
+        "z_front": 0.0,
+        "z_back": -25.4
+      }
+    }
+  ],
+  "tools": [
+    {
+      "insert": "",
+      "lateral": false,
+      "profile": null,
+      "description": "60\u00b0 threading",
+      "number": 6,
+      "back_angle": null,
+      "width": null,
+      "kind": "thread_od",
+      "reach": null,
+      "min_bore": null,
+      "hand": "right",
+      "source": "project",
+      "nose_radius": 0.05,
+      "point_angle": null,
+      "front_angle": null,
+      "id": "tool_74fffa2125",
+      "orientation": null,
+      "diameter": null
+    }
+  ],
+  "operations": [
+    {
+      "type": "thread",
+      "overrides": {},
+      "tool_id": "tool_74fffa2125",
+      "name": "Two-start thread",
+      "params": {
+        "rpm": 150,
+        "approach": 12.7
+      },
+      "id": "op_7cb445c872",
+      "enabled": true,
+      "feature_ids": [
+        "feat_8f907cd494"
+      ]
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

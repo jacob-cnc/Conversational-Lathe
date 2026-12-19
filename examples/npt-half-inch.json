@@ -1,0 +1,84 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "1/2 NPT external",
+  "units": "in",
+  "machine": "industry-zx",
+  "revision": 0,
+  "setup": {
+    "blank": null,
+    "stock": [
+      {
+        "id": "s1",
+        "kind": "od",
+        "d": 21.336,
+        "z_front": 0.0,
+        "z_back": -25.4,
+        "d_min": 0.0
+      }
+    ],
+    "park": null,
+    "held_side": "chuck",
+    "start_pose": null,
+    "work_offset": "G54"
+  },
+  "features": [
+    {
+      "name": "1/2 NPT",
+      "side": "od",
+      "kind": "thread",
+      "id": "feat_7f2c2d81be",
+      "provenance": null,
+      "params": {
+        "designation": "1/2 NPT",
+        "z_front": 0.0,
+        "z_back": -19.049999999999997
+      }
+    }
+  ],
+  "tools": [
+    {
+      "insert": "16ER",
+      "lateral": false,
+      "profile": null,
+      "description": "60\u00b0 threading",
+      "number": 6,
+      "back_angle": null,
+      "width": null,
+      "kind": "thread_od",
+      "reach": null,
+      "min_bore": null,
+      "hand": "right",
+      "source": "project",
+      "nose_radius": 0.05,
+      "point_angle": null,
+      "front_angle": null,
+      "id": "tool_31df9f9db8",
+      "orientation": null,
+      "diameter": null
+    }
+  ],
+  "operations": [
+    {
+      "type": "thread",
+      "overrides": {},
+      "tool_id": "tool_31df9f9db8",
+      "name": "Thread 1/2 NPT",
+      "params": {
+        "rpm": 250,
+        "spring_passes": 1
+      },
+      "id": "op_fecc37634c",
+      "enabled": true,
+      "feature_ids": [
+        "feat_7f2c2d81be"
+      ]
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

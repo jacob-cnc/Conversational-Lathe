@@ -1,0 +1,489 @@
+{
+ "format": "convlathe-tool-templates",
+ "version": 1,
+ "note": "Editable starter examples (UX13, TE-6). The first entry of each kind is that kind's default. No T numbers, offsets, wear or qualification: the job assigns a direct T number when a template is added and starter templates never populate a job. Storage mm; front/back angles are mounted LinuxCNC values (TE-1). Thread forms other than the planner's are geometry templates only. Vendor IDs go in 'insert' and stay editable.",
+ "templates": [
+  {
+   "kind": "turn_od",
+   "description": "OD turn MCLNR CNMG432",
+   "hand": "right",
+   "insert": "CNMG432",
+   "nose_radius": 0.7937,
+   "front_angle": 85.0,
+   "back_angle": 5.0,
+   "extra": {
+    "style": "MCLNR",
+    "kappa": 95.0,
+    "angle_convention": "axis"
+   }
+  },
+  {
+   "kind": "bore",
+   "description": "Boring bar SCLCR CCMT21.51",
+   "hand": "right",
+   "insert": "CCMT21.51",
+   "nose_radius": 0.3969,
+   "front_angle": 275.0,
+   "back_angle": 355.0,
+   "reach": 50.0,
+   "min_bore": 16.0,
+   "extra": {
+    "style": "S-SCLCR",
+    "kappa": 95.0,
+    "angle_convention": "axis"
+   }
+  },
+  {
+   "kind": "groove_od",
+   "description": "OD groove 3 mm",
+   "hand": "right",
+   "insert": "GROOVE 3.0",
+   "nose_radius": 0.2,
+   "width": 3.0,
+   "extra": {
+    "style": "GROOVE-3",
+    "ref_corner": "back",
+    "groove_depth": 6.0
+   }
+  },
+  {
+   "kind": "groove_id",
+   "description": "ID groove 2 mm",
+   "hand": "right",
+   "insert": "GROOVE 2.0",
+   "nose_radius": 0.1,
+   "width": 2.0,
+   "reach": 25.0,
+   "min_bore": 16.0,
+   "extra": {
+    "style": "GROOVE-2",
+    "ref_corner": "back",
+    "groove_depth": 2.5
+   }
+  },
+  {
+   "kind": "groove_face",
+   "description": "Face groove 3 mm",
+   "hand": "right",
+   "insert": "GROOVE 3.0",
+   "nose_radius": 0.2,
+   "width": 3.0,
+   "reach": 8.0,
+   "extra": {
+    "style": "GROOVE-3",
+    "face_ref": "inner",
+    "face_d_min": 30.0,
+    "face_d_max": 60.0
+   }
+  },
+  {
+   "kind": "part",
+   "description": "Part-off blade 2.2 mm",
+   "hand": "right",
+   "insert": "PART 2.2",
+   "nose_radius": 0.1,
+   "width": 2.2,
+   "extra": {
+    "style": "BLADE-2",
+    "ref_corner": "back",
+    "groove_depth": 16.0
+   }
+  },
+  {
+   "kind": "drill",
+   "description": "Twist drill 10 mm",
+   "hand": "right",
+   "nose_radius": 0.0,
+   "diameter": 10.0,
+   "point_angle": 118.0,
+   "reach": 60.0,
+   "extra": {
+    "style": "DRILL-118"
+   }
+  },
+  {
+   "kind": "thread_od",
+   "description": "OD thread 60° partial profile",
+   "hand": "right",
+   "insert": "16ER AG60",
+   "nose_radius": 0.05,
+   "front_angle": 120.0,
+   "back_angle": 60.0,
+   "extra": {
+    "style": "ER-60",
+    "angle_convention": "axis"
+   }
+  },
+  {
+   "kind": "thread_id",
+   "description": "ID thread 60° partial profile",
+   "hand": "right",
+   "insert": "16IR AG60",
+   "nose_radius": 0.05,
+   "front_angle": 240.0,
+   "back_angle": 300.0,
+   "reach": 30.0,
+   "min_bore": 18.0,
+   "extra": {
+    "style": "IR-60",
+    "angle_convention": "axis"
+   }
+  },
+  {
+   "kind": "form",
+   "description": "Form tool 3 mm full radius",
+   "hand": "right",
+   "insert": "GROOVE 3.0",
+   "nose_radius": 1.5,
+   "width": 3.0,
+   "extra": {
+    "style": "GROOVE-3",
+    "groove_depth": 4.0
+   }
+  },
+  {
+   "kind": "thread_od",
+   "description": "OD thread 60° full profile 1.5 mm",
+   "hand": "right",
+   "insert": "16ER 1.5ISO",
+   "nose_radius": 0.05,
+   "front_angle": 120.0,
+   "back_angle": 60.0,
+   "extra": {
+    "style": "ER-60-FULL",
+    "thread_form": "iso_metric",
+    "pitch": 1.5,
+    "angle_convention": "axis"
+   }
+  },
+  {
+   "kind": "thread_od",
+   "description": "OD thread 60° full profile 16 TPI",
+   "hand": "right",
+   "insert": "16ER 16UN",
+   "nose_radius": 0.05,
+   "front_angle": 120.0,
+   "back_angle": 60.0,
+   "extra": {
+    "style": "ER-60-FULL",
+    "thread_form": "unified",
+    "pitch": 1.5875,
+    "angle_convention": "axis"
+   }
+  },
+  {
+   "kind": "thread_id",
+   "description": "ID thread 60° full profile 1.5 mm",
+   "hand": "right",
+   "insert": "16IR 1.5ISO",
+   "nose_radius": 0.05,
+   "front_angle": 240.0,
+   "back_angle": 300.0,
+   "extra": {
+    "style": "IR-60-FULL",
+    "thread_form": "iso_metric",
+    "pitch": 1.5,
+    "angle_convention": "axis"
+   },
+   "reach": 30.0,
+   "min_bore": 18.0
+  },
+  {
+   "kind": "thread_od",
+   "description": "OD thread 29° ACME 10 TPI",
+   "hand": "right",
+   "insert": "16ER 10ACME",
+   "nose_radius": 0.05,
+   "front_angle": 104.5,
+   "back_angle": 75.5,
+   "extra": {
+    "style": "ER-ACME",
+    "thread_form": "acme",
+    "pitch": 2.54,
+    "angle_convention": "axis"
+   }
+  },
+  {
+   "kind": "thread_id",
+   "description": "ID thread 29° ACME 10 TPI",
+   "hand": "right",
+   "insert": "16IR 10ACME",
+   "nose_radius": 0.05,
+   "front_angle": 255.5,
+   "back_angle": 284.5,
+   "extra": {
+    "style": "IR-ACME",
+    "thread_form": "acme",
+    "pitch": 2.54,
+    "angle_convention": "axis"
+   },
+   "reach": 30.0,
+   "min_bore": 18.0
+  },
+  {
+   "kind": "thread_od",
+   "description": "OD thread 30° metric trapezoidal 2 mm",
+   "hand": "right",
+   "insert": "16ER 2.0TR",
+   "nose_radius": 0.05,
+   "front_angle": 105.0,
+   "back_angle": 75.0,
+   "extra": {
+    "style": "ER-TR",
+    "thread_form": "trapezoidal",
+    "pitch": 2.0,
+    "angle_convention": "axis"
+   }
+  },
+  {
+   "kind": "thread_id",
+   "description": "ID thread 30° metric trapezoidal 2 mm",
+   "hand": "right",
+   "insert": "16IR 2.0TR",
+   "nose_radius": 0.05,
+   "front_angle": 255.0,
+   "back_angle": 285.0,
+   "extra": {
+    "style": "IR-TR",
+    "thread_form": "trapezoidal",
+    "pitch": 2.0,
+    "angle_convention": "axis"
+   },
+   "reach": 30.0,
+   "min_bore": 18.0
+  },
+  {
+   "kind": "thread_od",
+   "description": "OD thread NPT 14 TPI (60°, 1:16 taper)",
+   "hand": "right",
+   "insert": "16ER 14NPT",
+   "nose_radius": 0.05,
+   "front_angle": 120.0,
+   "back_angle": 60.0,
+   "extra": {
+    "style": "ER-NPT",
+    "thread_form": "npt",
+    "pitch": 1.8142857142857143,
+    "taper_per_dia": 0.0625,
+    "angle_convention": "axis"
+   }
+  },
+  {
+   "kind": "thread_id",
+   "description": "ID thread NPT 14 TPI (60°, 1:16 taper)",
+   "hand": "right",
+   "insert": "16IR 14NPT",
+   "nose_radius": 0.05,
+   "front_angle": 240.0,
+   "back_angle": 300.0,
+   "extra": {
+    "style": "IR-NPT",
+    "thread_form": "npt",
+    "pitch": 1.8142857142857143,
+    "taper_per_dia": 0.0625,
+    "angle_convention": "axis"
+   },
+   "reach": 30.0,
+   "min_bore": 18.0
+  },
+  {
+   "kind": "thread_od",
+   "description": "OD thread 55° Whitworth (geometry only)",
+   "hand": "right",
+   "insert": "16ER AG55",
+   "nose_radius": 0.05,
+   "front_angle": 117.5,
+   "back_angle": 62.5,
+   "extra": {
+    "style": "ER-55",
+    "thread_form": "whitworth",
+    "geometry_only": true,
+    "angle_convention": "axis"
+   }
+  },
+  {
+   "kind": "groove_od",
+   "description": "OD groove 1/16\" square",
+   "hand": "right",
+   "insert": "GROOVE 1/16",
+   "nose_radius": 0.1,
+   "width": 1.5875,
+   "extra": {
+    "style": "GROOVE-1/16",
+    "ref_corner": "back",
+    "groove_depth": 6.0,
+    "blade_shape": "square"
+   }
+  },
+  {
+   "kind": "groove_od",
+   "description": "OD groove 3/32\" square",
+   "hand": "right",
+   "insert": "GROOVE 3/32",
+   "nose_radius": 0.2,
+   "width": 2.3812,
+   "extra": {
+    "style": "GROOVE-3/32",
+    "ref_corner": "back",
+    "groove_depth": 6.0,
+    "blade_shape": "square"
+   }
+  },
+  {
+   "kind": "groove_od",
+   "description": "OD groove 1/8\" square",
+   "hand": "right",
+   "insert": "GROOVE 1/8",
+   "nose_radius": 0.2,
+   "width": 3.175,
+   "extra": {
+    "style": "GROOVE-1/8",
+    "ref_corner": "back",
+    "groove_depth": 6.0,
+    "blade_shape": "square"
+   }
+  },
+  {
+   "kind": "groove_od",
+   "description": "OD groove 2 mm square",
+   "hand": "right",
+   "insert": "GROOVE 2",
+   "nose_radius": 0.1,
+   "width": 2.0,
+   "extra": {
+    "style": "GROOVE-2",
+    "ref_corner": "back",
+    "groove_depth": 6.0,
+    "blade_shape": "square"
+   }
+  },
+  {
+   "kind": "groove_od",
+   "description": "OD groove 4 mm square",
+   "hand": "right",
+   "insert": "GROOVE 4.0",
+   "nose_radius": 0.2,
+   "width": 4.0,
+   "extra": {
+    "style": "GROOVE-4",
+    "ref_corner": "back",
+    "groove_depth": 6.0,
+    "blade_shape": "square"
+   }
+  },
+  {
+   "kind": "groove_od",
+   "description": "OD groove 3 mm full radius",
+   "hand": "right",
+   "insert": "GROOVE 3.0",
+   "nose_radius": 1.5,
+   "width": 3.0,
+   "extra": {
+    "style": "GROOVE-3",
+    "ref_corner": "back",
+    "groove_depth": 6.0,
+    "blade_shape": "full_radius"
+   }
+  },
+  {
+   "kind": "groove_od",
+   "description": "OD groove 1/8\" full radius",
+   "hand": "right",
+   "insert": "GROOVE 1/8",
+   "nose_radius": 1.5875,
+   "width": 3.175,
+   "extra": {
+    "style": "GROOVE-1/8",
+    "ref_corner": "back",
+    "groove_depth": 6.0,
+    "blade_shape": "full_radius"
+   }
+  },
+  {
+   "kind": "groove_od",
+   "description": "OD groove custom shape",
+   "hand": "right",
+   "insert": "GROOVE 3",
+   "nose_radius": 0.2,
+   "width": 3.0,
+   "extra": {
+    "style": "custom",
+    "ref_corner": "back",
+    "groove_depth": 6.0,
+    "blade_shape": "custom"
+   }
+  },
+  {
+   "kind": "groove_id",
+   "description": "ID groove 3 mm square",
+   "hand": "right",
+   "insert": "GROOVE 3",
+   "nose_radius": 0.2,
+   "width": 3.0,
+   "extra": {
+    "style": "GROOVE-3",
+    "ref_corner": "back",
+    "groove_depth": 2.5,
+    "blade_shape": "square"
+   },
+   "reach": 25.0,
+   "min_bore": 20.0
+  },
+  {
+   "kind": "part",
+   "description": "Part-off blade 1/16\"",
+   "hand": "right",
+   "insert": "PART 1/16",
+   "nose_radius": 0.1,
+   "width": 1.5875,
+   "extra": {
+    "style": "BLADE-1/16",
+    "ref_corner": "back",
+    "groove_depth": 16.0,
+    "blade_shape": "square"
+   }
+  },
+  {
+   "kind": "part",
+   "description": "Part-off blade 3/32\"",
+   "hand": "right",
+   "insert": "PART 3/32",
+   "nose_radius": 0.2,
+   "width": 2.3812,
+   "extra": {
+    "style": "BLADE-3/32",
+    "ref_corner": "back",
+    "groove_depth": 16.0,
+    "blade_shape": "square"
+   }
+  },
+  {
+   "kind": "part",
+   "description": "Part-off blade 1/8\"",
+   "hand": "right",
+   "insert": "PART 1/8",
+   "nose_radius": 0.2,
+   "width": 3.175,
+   "extra": {
+    "style": "BLADE-1/8",
+    "ref_corner": "back",
+    "groove_depth": 16.0,
+    "blade_shape": "square"
+   }
+  },
+  {
+   "kind": "part",
+   "description": "Part-off blade 3.1 mm",
+   "hand": "right",
+   "insert": "PART 3.1",
+   "nose_radius": 0.2,
+   "width": 3.1,
+   "extra": {
+    "style": "BLADE-3",
+    "ref_corner": "back",
+    "groove_depth": 16.0,
+    "blade_shape": "square"
+   }
+  }
+ ]
+}

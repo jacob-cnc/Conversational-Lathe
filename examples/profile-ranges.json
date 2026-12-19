@@ -1,0 +1,225 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "OD Profile ranges \u00b7 A-B then B-D",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 1,
+  "setup": {
+    "work_offset": "G54",
+    "park": null,
+    "start_pose": null,
+    "blank": {
+      "d_outer": 40.0,
+      "d_inner": 0.0,
+      "z_front": 2.0,
+      "z_back": -60.0
+    },
+    "stock": [],
+    "held_side": "chuck"
+  },
+  "features": [
+    {
+      "name": "Stepped shaft",
+      "provenance": null,
+      "side": "od",
+      "id": "feat_d5237a5364",
+      "kind": "profile",
+      "params": {
+        "vertices": [
+          {
+            "z": 0.0,
+            "d": 24.0,
+            "id": "v1"
+          },
+          {
+            "z": -20.0,
+            "d": 24.0,
+            "corner": {
+              "type": "fillet",
+              "radius": 0.8
+            },
+            "id": "v2"
+          },
+          {
+            "z": -20.0,
+            "d": 36.0,
+            "corner": {
+              "type": "chamfer",
+              "size": 0.5
+            },
+            "id": "v3"
+          },
+          {
+            "z": -45.0,
+            "d": 36.0,
+            "id": "v4"
+          }
+        ]
+      }
+    }
+  ],
+  "tools": [
+    {
+      "nose_radius": 0.8,
+      "point_angle": null,
+      "hand": "right",
+      "diameter": null,
+      "width": null,
+      "kind": "turn_od",
+      "front_angle": null,
+      "lateral": false,
+      "source": "project",
+      "description": "CNMG rougher",
+      "back_angle": null,
+      "orientation": null,
+      "number": 1,
+      "insert": "CNMG",
+      "profile": null,
+      "min_bore": null,
+      "reach": null,
+      "id": "tool_3242cce0cf"
+    },
+    {
+      "nose_radius": 0.4,
+      "point_angle": null,
+      "hand": "right",
+      "diameter": null,
+      "width": null,
+      "kind": "turn_od",
+      "front_angle": null,
+      "lateral": false,
+      "source": "project",
+      "description": "DCMT finisher",
+      "back_angle": null,
+      "orientation": null,
+      "number": 2,
+      "insert": "DCMT",
+      "profile": null,
+      "min_bore": null,
+      "reach": null,
+      "id": "tool_393d808333"
+    }
+  ],
+  "operations": [
+    {
+      "tool_id": "tool_3242cce0cf",
+      "id": "op_bcdaecac0b",
+      "name": "OD Profile \u00b7 front journal",
+      "overrides": {},
+      "enabled": true,
+      "feature_ids": [
+        "feat_d5237a5364"
+      ],
+      "type": "profile",
+      "params": {
+        "side": "od",
+        "extent": {
+          "start": "v1",
+          "end": "v2"
+        },
+        "leave_radial": 0.2,
+        "leave_axial": 0.1,
+        "face": {
+          "enabled": true,
+          "finish_first": false,
+          "z": null,
+          "d_outer": null,
+          "d_inner": null,
+          "doc": 0.5,
+          "stock_front": null,
+          "confirm_discard": false
+        },
+        "rough": {
+          "enabled": true,
+          "tool_id": "tool_3242cce0cf",
+          "strategy": "standard",
+          "direction": "z",
+          "doc": 1.5,
+          "min_doc": 0.0,
+          "depth_mode": "equal",
+          "feed": 0.25,
+          "rpm": 800,
+          "cleanup": true
+        },
+        "finish": {
+          "enabled": true,
+          "tool_id": "tool_393d808333",
+          "passes": 1,
+          "final_x": null,
+          "final_z": null,
+          "spring": 0,
+          "feed": 0.08,
+          "rpm": 1200,
+          "comp": "computer",
+          "lead_in": 1.0,
+          "lead_out": 1.0,
+          "extent": null
+        }
+      }
+    },
+    {
+      "tool_id": "tool_3242cce0cf",
+      "id": "op_b0eb30a4c8",
+      "name": "OD Profile \u00b7 shoulder and rear journal",
+      "overrides": {},
+      "enabled": true,
+      "feature_ids": [
+        "feat_d5237a5364"
+      ],
+      "type": "profile",
+      "params": {
+        "side": "od",
+        "extent": {
+          "start": "v2",
+          "end": null
+        },
+        "leave_radial": 0.2,
+        "leave_axial": 0.1,
+        "face": {
+          "enabled": false,
+          "finish_first": false,
+          "z": null,
+          "d_outer": null,
+          "d_inner": null,
+          "doc": 0.5,
+          "stock_front": null,
+          "confirm_discard": false
+        },
+        "rough": {
+          "enabled": true,
+          "tool_id": "tool_3242cce0cf",
+          "strategy": "standard",
+          "direction": "z",
+          "doc": 1.5,
+          "min_doc": 0.0,
+          "depth_mode": "equal",
+          "feed": 0.25,
+          "rpm": 800,
+          "cleanup": true
+        },
+        "finish": {
+          "enabled": true,
+          "tool_id": "tool_393d808333",
+          "passes": 1,
+          "final_x": null,
+          "final_z": null,
+          "spring": 0,
+          "feed": 0.08,
+          "rpm": 1200,
+          "comp": "computer",
+          "lead_in": 1.0,
+          "lead_out": 1.0,
+          "extent": null
+        },
+        "continues": "op_bcdaecac0b"
+      }
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

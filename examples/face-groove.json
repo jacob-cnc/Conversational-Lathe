@@ -1,0 +1,86 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "Face groove \u00d830\u2013\u00d840 x 4",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 0,
+  "setup": {
+    "blank": {
+      "d_outer": 60.0,
+      "d_inner": 0.0,
+      "z_front": 0.0,
+      "z_back": -50.0
+    },
+    "stock": [],
+    "park": null,
+    "held_side": "chuck",
+    "start_pose": null,
+    "work_offset": "G54"
+  },
+  "features": [
+    {
+      "name": "Face groove",
+      "side": "face",
+      "kind": "groove",
+      "id": "feat_38f6a6a3e6",
+      "provenance": null,
+      "params": {
+        "z_face": 0.0,
+        "depth": 4.0,
+        "d_inner": 30.0,
+        "d_outer": 40.0
+      }
+    }
+  ],
+  "tools": [
+    {
+      "insert": "",
+      "lateral": false,
+      "profile": null,
+      "description": "3 mm face groover",
+      "number": 7,
+      "back_angle": null,
+      "width": 3.0,
+      "kind": "groove_face",
+      "reach": null,
+      "min_bore": null,
+      "hand": "right",
+      "source": "project",
+      "nose_radius": 0.2,
+      "point_angle": null,
+      "front_angle": null,
+      "id": "tool_f7558800d1",
+      "orientation": null,
+      "diameter": null,
+      "first_cut_d": [
+        34.0,
+        50.0
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "type": "groove",
+      "overrides": {},
+      "tool_id": "tool_f7558800d1",
+      "name": "Face groove",
+      "params": {
+        "feed": 0.03,
+        "rpm": 400,
+        "peck": 1.0
+      },
+      "id": "op_4297e6ceea",
+      "enabled": true,
+      "feature_ids": [
+        "feat_38f6a6a3e6"
+      ]
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

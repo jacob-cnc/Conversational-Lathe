@@ -1,0 +1,128 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "Journal \u00d828 (trial 1)",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 1,
+  "setup": {
+    "blank": null,
+    "stock": [
+      {
+        "id": "stock_e569409a3c",
+        "kind": "od",
+        "d": 32.0,
+        "z_front": 0.0,
+        "z_back": -22.0,
+        "d_min": 28.0
+      }
+    ],
+    "park": null,
+    "held_side": "chuck",
+    "start_pose": null,
+    "work_offset": "G54"
+  },
+  "features": [
+    {
+      "name": "\u00d828",
+      "side": "od",
+      "kind": "span",
+      "id": "feat_c01a2951b3",
+      "provenance": null,
+      "params": {
+        "d": 28.0,
+        "z_front": 0.0,
+        "z_back": -22.0
+      }
+    }
+  ],
+  "tools": [
+    {
+      "insert": "",
+      "lateral": false,
+      "profile": null,
+      "description": "Rougher",
+      "number": 1,
+      "back_angle": null,
+      "width": null,
+      "kind": "turn_od",
+      "reach": null,
+      "min_bore": null,
+      "hand": "right",
+      "source": "project",
+      "nose_radius": 0.8,
+      "point_angle": null,
+      "front_angle": null,
+      "id": "tool_394313d76b",
+      "orientation": null,
+      "diameter": null
+    },
+    {
+      "insert": "",
+      "lateral": false,
+      "profile": null,
+      "description": "Finisher",
+      "number": 2,
+      "back_angle": null,
+      "width": null,
+      "kind": "turn_od",
+      "reach": null,
+      "min_bore": null,
+      "hand": "right",
+      "source": "project",
+      "nose_radius": 0.4,
+      "point_angle": null,
+      "front_angle": null,
+      "id": "tool_bc88d11cb3",
+      "orientation": null,
+      "diameter": null
+    }
+  ],
+  "operations": [
+    {
+      "type": "rough_turn",
+      "overrides": {},
+      "tool_id": "tool_394313d76b",
+      "name": "Rough \u00d828",
+      "params": {
+        "side": "od",
+        "direction": "z",
+        "doc": 1.0,
+        "leave_radial": 0.2,
+        "leave_axial": 0.1,
+        "feed": 0.2,
+        "rpm": 800,
+        "stock_d": 32.0
+      },
+      "id": "op_1c689983a0",
+      "enabled": true,
+      "feature_ids": [
+        "feat_c01a2951b3"
+      ]
+    },
+    {
+      "type": "finish",
+      "overrides": {},
+      "tool_id": "tool_bc88d11cb3",
+      "name": "Finish \u00d828",
+      "params": {
+        "side": "od",
+        "passes": 1,
+        "feed": 0.08,
+        "rpm": 1200,
+        "comp": "computer"
+      },
+      "id": "op_63def13a9e",
+      "enabled": true,
+      "feature_ids": [
+        "feat_c01a2951b3"
+      ]
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

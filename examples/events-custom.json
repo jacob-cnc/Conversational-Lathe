@@ -1,0 +1,193 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "Events \u00b7 inspection stop and custom G-code",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 1,
+  "setup": {
+    "start_pose": null,
+    "held_side": "chuck",
+    "blank": null,
+    "park": null,
+    "work_offset": "G54",
+    "stock": [
+      {
+        "id": "stock_232bc34e87",
+        "kind": "od",
+        "d": 32.0,
+        "z_front": 0.0,
+        "z_back": -22.0,
+        "d_min": 28.0
+      }
+    ]
+  },
+  "features": [
+    {
+      "provenance": null,
+      "name": "\u00d828 mm",
+      "side": "od",
+      "id": "feat_643c5fae10",
+      "kind": "span",
+      "params": {
+        "d": 28.0,
+        "z_front": 0.0,
+        "z_back": -22.0
+      }
+    }
+  ],
+  "tools": [
+    {
+      "profile": null,
+      "source": "project",
+      "insert": "",
+      "description": "Rougher",
+      "lateral": false,
+      "min_bore": null,
+      "kind": "turn_od",
+      "orientation": null,
+      "number": 1,
+      "reach": null,
+      "nose_radius": 0.8,
+      "point_angle": null,
+      "id": "tool_01a1160800",
+      "width": null,
+      "diameter": null,
+      "hand": "right",
+      "back_angle": null,
+      "front_angle": null
+    },
+    {
+      "profile": null,
+      "source": "project",
+      "insert": "",
+      "description": "Finisher",
+      "lateral": false,
+      "min_bore": null,
+      "kind": "turn_od",
+      "orientation": null,
+      "number": 2,
+      "reach": null,
+      "nose_radius": 0.4,
+      "point_angle": null,
+      "id": "tool_4b01f1ff51",
+      "width": null,
+      "diameter": null,
+      "hand": "right",
+      "back_angle": null,
+      "front_angle": null
+    }
+  ],
+  "operations": [
+    {
+      "enabled": true,
+      "name": "Rough \u00d828 mm",
+      "tool_id": "tool_01a1160800",
+      "feature_ids": [
+        "feat_643c5fae10"
+      ],
+      "params": {
+        "side": "od",
+        "direction": "z",
+        "doc": 1.0,
+        "leave_radial": 0.2,
+        "leave_axial": 0.1,
+        "feed": 0.2,
+        "rpm": 800,
+        "stock_d": 32.0
+      },
+      "id": "op_6eef6fc49e",
+      "overrides": {},
+      "type": "rough_turn"
+    },
+    {
+      "enabled": true,
+      "name": "Inspection stop",
+      "tool_id": null,
+      "feature_ids": [],
+      "params": {
+        "event": {
+          "type": "inspection",
+          "text": "Measure \u00d828 before finishing"
+        }
+      },
+      "id": "op_b1a0048504",
+      "overrides": {},
+      "type": "event",
+      "preset": "event_inspection"
+    },
+    {
+      "enabled": true,
+      "name": "Operator message",
+      "tool_id": null,
+      "feature_ids": [],
+      "params": {
+        "event": {
+          "type": "message",
+          "text": "Finishing pass next"
+        }
+      },
+      "id": "op_0b2dfda090",
+      "overrides": {},
+      "type": "event",
+      "preset": "event_message"
+    },
+    {
+      "enabled": true,
+      "name": "Dwell",
+      "tool_id": null,
+      "feature_ids": [],
+      "params": {
+        "event": {
+          "type": "dwell",
+          "seconds": 1.0
+        }
+      },
+      "id": "op_aebdfa886e",
+      "overrides": {},
+      "type": "event",
+      "preset": "event_dwell"
+    },
+    {
+      "enabled": true,
+      "name": "Custom G-code",
+      "tool_id": null,
+      "feature_ids": [],
+      "params": {
+        "event": {
+          "type": "custom",
+          "units": "mm",
+          "text": "G4 P0.5"
+        }
+      },
+      "id": "op_5284ec5031",
+      "overrides": {},
+      "type": "event",
+      "preset": "event_custom"
+    },
+    {
+      "enabled": true,
+      "name": "Finish \u00d828 mm",
+      "tool_id": "tool_4b01f1ff51",
+      "feature_ids": [
+        "feat_643c5fae10"
+      ],
+      "params": {
+        "side": "od",
+        "passes": 1,
+        "feed": 0.08,
+        "rpm": 1200,
+        "comp": "computer"
+      },
+      "id": "op_604d3799a3",
+      "overrides": {},
+      "type": "finish"
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}

@@ -1,0 +1,81 @@
+{
+  "envelope": {
+    "product": "conversational-lathe",
+    "schema": 1,
+    "app_version": "0.3.0.dev0",
+    "machine_type": "lathe-2axis"
+  },
+  "name": "ID thread \u00b7 M30x2 internal",
+  "units": "mm",
+  "machine": "industry-zx",
+  "revision": 0,
+  "setup": {
+    "park": null,
+    "work_offset": "G54",
+    "stock": [],
+    "start_pose": null,
+    "held_side": "chuck",
+    "blank": {
+      "d_outer": 44.0,
+      "d_inner": 28.0,
+      "z_front": 0.0,
+      "z_back": -40.0
+    }
+  },
+  "features": [
+    {
+      "kind": "thread",
+      "side": "id",
+      "id": "feat_2975a2eb10",
+      "params": {
+        "designation": "M30x2",
+        "z_front": 0.0,
+        "z_back": -20.0
+      },
+      "name": "M30x2 internal",
+      "provenance": null
+    }
+  ],
+  "tools": [
+    {
+      "hand": "right",
+      "kind": "thread_id",
+      "orientation": null,
+      "profile": null,
+      "lateral": false,
+      "insert": "16IR AG60",
+      "back_angle": null,
+      "source": "project",
+      "number": 8,
+      "diameter": null,
+      "point_angle": null,
+      "reach": 30.0,
+      "id": "tool_5d08a4b918",
+      "min_bore": 20.0,
+      "width": null,
+      "description": "Internal 60\u00b0 threading bar",
+      "front_angle": null,
+      "nose_radius": 0.05
+    }
+  ],
+  "operations": [
+    {
+      "params": {
+        "rpm": 300,
+        "approach": 5.0
+      },
+      "name": "Thread M30x2 internal",
+      "feature_ids": [
+        "feat_2975a2eb10"
+      ],
+      "type": "thread",
+      "tool_id": "tool_5d08a4b918",
+      "overrides": {},
+      "id": "op_79a922d3d7",
+      "enabled": true,
+      "preset": "thread_id"
+    }
+  ],
+  "acknowledged": [],
+  "metadata": {}
+}
