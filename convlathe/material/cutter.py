@@ -282,6 +282,19 @@ class SweptComponent:
             self.hull = None
             self.z0 = min(self.a[0], self.b[0]) - comp.radius
             self.z1 = max(self.a[0], self.b[0]) + comp.radius
+            # the two offset lines of the capsule, each as (z0, r0, z1, r1) with z0 < z1
+            self._lines = []
+            R = comp.radius
+            dz, dr = self.b[0] - self.a[0], self.b[1] - self.a[1]
+            L = math.hypot(dz, dr)
+            if L > 1e-12 and abs(dz) > 1e-12:
+                nz, nr = -dr / L * R, dz / L * R
+                for sg in (-1.0, 1.0):
+                    p0 = (self.a[0] + sg * nz, self.a[1] + sg * nr)
+                    p1 = (self.b[0] + sg * nz, self.b[1] + sg * nr)
+                    if p0[0] > p1[0]:
+                        p0, p1 = p1, p0
+                    self._lines.append((p0[0], p0[1], p1[0], p1[1]))
         else:
             pts = [(a[0] + p[0], a[1] + p[1]) for p in comp.poly]
             pts += [(b[0] + p[0], b[1] + p[1]) for p in comp.poly]
@@ -339,14 +352,23 @@ class SweptComponent:
         if self.hull is None:
             R = self.comp.radius
             lo, hi = math.inf, -math.inf
-            for p in (self.a, self.b):
-                d = z - p[0]
-                if abs(d) <= R * (1 + 1e-12) + 1e-15:
-                    h = math.sqrt(max(0.0, R * R - d * d))
-                    lo, hi = min(lo, p[1] - h), max(hi, p[1] + h)
-            sp = capsule_span(self.a, self.b, R, z)
-            if sp is not None:
-                lo, hi = min(lo, sp[0]), max(hi, sp[1])
+            lim = R * (1 + 1e-12) + 1e-15
+            for cz, cr in (self.a, self.b):
+                d = z - cz
+                if -lim <= d <= lim:
+                    h = R * R - d * d
+                    h = math.sqrt(h) if h > 0.0 else 0.0
+                    if cr - h < lo:
+                        lo = cr - h
+                    if cr + h > hi:
+                        hi = cr + h
+            for z0, r0, z1, r1 in self._lines:
+                if z0 <= z <= z1:
+                    r = r0 + (z - z0) / (z1 - z0) * (r1 - r0)
+                    if r < lo:
+                        lo = r
+                    if r > hi:
+                        hi = r
             if lo > hi:                       # only at the extreme, within rounding
                 c = self.a if abs(z - self.a[0]) < abs(z - self.b[0]) else self.b
                 return c[1], c[1]
@@ -356,6 +378,45 @@ class SweptComponent:
             return sp if sp is not None else (self.hull[0][1], self.hull[0][1])
         (lz, lr), (uz, ur) = self._chains
         return _chain_at(lz, lr, z, min), _chain_at(uz, ur, z, max)
+
+    def chord_gaps(self, za: float, zb: float, ends=None) -> Tuple[float, float]:
+        """Largest radial gap between the straight lines through the span's
+        end values at za and zb and the true lower / upper boundary in
+        between (zero on straight pieces). Within [za, zb] the boundary must
+        be one piece (columns are split at ``knots``). Shifting the lower
+        line down and the upper line up by these gaps makes the band contain
+        the swept disk; the shifted lines stay within the arc's sagitta of it,
+        normal to the boundary."""
+        if self.hull is not None or zb - za < 1e-12:
+            return 0.0, 0.0
+        R = self.comp.radius
+        zm = 0.5 * (za + zb)
+        if ends is None:
+            l0, h0 = self.lo_hi(za)
+            l1, h1 = self.lo_hi(zb)
+        else:
+            l0, h0, l1, h1 = ends
+        lm, hm = self.lo_hi(zm)
+        if abs(0.5 * (l0 + l1) - lm) < 1e-12 and abs(0.5 * (h0 + h1) - hm) < 1e-12:
+            return 0.0, 0.0                   # both boundaries straight here
+        m_lo = (l1 - l0) / (zb - za)
+        m_hi = (h1 - h0) / (zb - za)
+        gl = gh = 0.0
+        for c in (self.a, self.b):
+            if abs(zm - c[0]) > R:
+                continue
+            h = math.sqrt(max(0.0, R * R - (zm - c[0]) ** 2))
+            if abs(c[1] - h - lm) < 1e-9:              # lower arc of this disk forms lo
+                u = m_lo * R / math.sqrt(1 + m_lo * m_lo)
+                if za - 1e-12 <= c[0] + u <= zb + 1e-12:
+                    f = c[1] - R / math.sqrt(1 + m_lo * m_lo)
+                    gl = max(gl, l0 + m_lo * (c[0] + u - za) - f)
+            if abs(c[1] + h - hm) < 1e-9:              # upper arc forms hi
+                u = -m_hi * R / math.sqrt(1 + m_hi * m_hi)
+                if za - 1e-12 <= c[0] + u <= zb + 1e-12:
+                    f = c[1] + R / math.sqrt(1 + m_hi * m_hi)
+                    gh = max(gh, f - (h0 + m_hi * (c[0] + u - za)))
+        return max(0.0, gl), max(0.0, gh)
 
     @property
     def r_bounds(self) -> Tuple[float, float]:

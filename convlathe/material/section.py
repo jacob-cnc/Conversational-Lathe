@@ -38,9 +38,11 @@ line across its column (``(a0, a1, b0, b1, state)``):
   exact, with no grid between them;
 * where a cut boundary crosses a stored one inside a column, the column is
   split at the crossing, so boundaries stay straight within columns;
-* the end arcs of a swept nose disk are stored as chords within ``tol``
-  (0.4 um) where they meet non-air; arcs of the tool path are swept as
-  chords within ``chord_tol`` (0.2 um);
+* the end arcs of a swept nose disk are stored, where they meet non-air, as
+  chords with a sagitta of ``tol / 2`` moved out to the arc's tangent, so
+  the removed band contains the swept disk and its edge stays within
+  ``tol`` (0.4 um) of the arc; arcs of the tool path are swept as chords
+  within ``chord_tol`` (0.2 um);
 * neighbouring columns whose boundaries continue as the same lines are
   merged after each apply.
 
@@ -61,7 +63,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, List, Optional, Tuple
 
-from .cutter import Cutter, SweptComponent, cutter_for
+from .cutter import Component, Cutter, SweptComponent, cutter_for
 
 R_MAX = 1e6  # "outward to infinity" sentinel, mm
 # Computational accuracy (contracts.md#computational-accuracy, N6): every
@@ -144,6 +146,15 @@ class _Shifted:
 
     def knots(self):
         return [k + self.dz for k in self.sw.knots()]
+
+    def chord_gaps(self, za, zb, ends=None):
+        if ends is not None:
+            ends = (ends[0] - self.dr, ends[1] - self.dr, ends[2] - self.dr, ends[3] - self.dr)
+        return self.sw.chord_gaps(za - self.dz, zb - self.dz, ends)
+
+    @property
+    def hull(self):
+        return self.sw.hull
 
     def breaks(self, tol):
         return [k + self.dz for k in self.sw.breaks(tol)]
@@ -565,9 +576,12 @@ class Section:
                 from ..geometry.entities import Arc
                 pts = Arc(pos, m.end, m.center, m.kind is MoveKind.ARC_CCW).sample(self.chord_tol)
             remove = m.kind is not MoveKind.RAPID and m.removes
-            for a, b in zip(pts, pts[1:]):
+            last = len(pts) - 2
+            for s, (a, b) in enumerate(zip(pts, pts[1:])):
+                # a chorded arc is swept as one polyline: disks only at its ends
+                joint = pts[s - 1] if s > 0 else None
                 contacts += self._sweep(a, b, cutter, remove, m.move_id, m.kind.value,
-                                        getattr(m, "op_id", None))
+                                        getattr(m, "op_id", None), joint=joint, cap_b=(s == last))
             if remove:
                 zs = [p[0] for p in pts]
                 zlo, zhi = min(zlo, min(zs)), max(zhi, max(zs))
@@ -577,7 +591,40 @@ class Section:
             self.coalesce(zlo + max(lo, -50.0) - 1.0, zhi + min(hi, 50.0) + 1.0)
         return contacts
 
-    def _sweep(self, a, b, cutter: Cutter, remove, move_id, kind, op_id=None) -> List[Contact]:
+    def _disk_pieces(self, comp, a, b, joint, cap_b):
+        """Convex pieces of a disk component swept along a -> b when the
+        segment continues a polyline from ``joint``: the band between the
+        offset lines, the wedge at the shared vertex (a polygon: the vertex
+        disk minus it is a sliver of depth R (1 - cos(turn / 2)), kept within
+        ``chord_tol``: on a chorded arc of radius rho that is chord_tol * R /
+        rho, so it never exceeds the path's own chord sag while R <= rho) and
+        the end disk only at the polyline's end. Falls back to the plain
+        capsule when the turn is sharper."""
+        R = comp.radius
+        dz, dr = b[0] - a[0], b[1] - a[1]
+        L = math.hypot(dz, dr)
+        pz, pr = a[0] - joint[0], a[1] - joint[1]
+        Lp = math.hypot(pz, pr)
+        if L < 1e-9 or Lp < 1e-9:
+            return None
+        cos_t = (dz * pz + dr * pr) / (L * Lp)
+        if R * (1.0 - math.sqrt(max(0.0, (1.0 + cos_t) / 2.0))) > self.chord_tol or cos_t < 0.5:
+            return None
+        c = comp.center
+        n1 = (-dr / L * R, dz / L * R)
+        n0 = (-pr / Lp * R, pz / Lp * R)
+        band = Component(comp.name, comp.removes, poly=[(c[0] - n1[0], c[1] - n1[1]), (c[0] + n1[0], c[1] + n1[1])],
+                         assumed=comp.assumed)
+        wedge = Component(comp.name, comp.removes, poly=[c, (c[0] + n0[0], c[1] + n0[1]), (c[0] - n0[0], c[1] - n0[1]),
+                                                         (c[0] + n1[0], c[1] + n1[1]), (c[0] - n1[0], c[1] - n1[1])],
+                          assumed=comp.assumed)
+        out = [SweptComponent(band, a, b), SweptComponent(wedge, a, a)]
+        if cap_b:
+            out.append(SweptComponent(comp, b, b))
+        return out
+
+    def _sweep(self, a, b, cutter: Cutter, remove, move_id, kind, op_id=None,
+               joint=None, cap_b=True) -> List[Contact]:
         """One straight segment. Cutting components meet the material as it
         was before the move and then remove their swept area. A holder on a
         cutting move is judged in order (W1-Q2): against the material removed
@@ -591,7 +638,10 @@ class Section:
         cut_comps = [c for c in cutter.components if c.removes]
         hold_comps = [c for c in cutter.components if not c.removes] \
             if getattr(self, "check_holder", True) else []
-        swept_cut = [SweptComponent(c, a, b) for c in cut_comps]
+        swept_cut = []
+        for c in cut_comps:
+            pieces = self._disk_pieces(c, a, b, joint, cap_b) if (joint is not None and c.poly is None) else None
+            swept_cut += pieces if pieces is not None else [SweptComponent(c, a, b)]
         swept_hold = [SweptComponent(c, a, b) for c in hold_comps]
         pre_hold = []
         for sw in swept_hold:
@@ -611,60 +661,110 @@ class Section:
         base_cut = [SweptComponent(c, a, first) for c in cut_comps]
         base_hold = [SweptComponent(c, a, first) for c in hold_comps]
         seen = set()
-        zlo = min(h.z0 for h in pre_hold) - self.dz
-        zhi = max(h.z1 for h in pre_hold) + self.dz
+        zlo = min(h.z0 for h in pre_hold if h.z0 is not None) - self.dz
+        zhi = max(h.z1 for h in pre_hold if h.z1 is not None) + self.dz
+        # the ordered pass works on a scratch copy of the columns it can
+        # reach, at the nominal grid: it decides only when the holder meets
+        # material; the stored result is the exact cut of the whole move below
+        tmp = self._window(zlo, zhi)
         for j in range(n):
             off = (step[0] * j, step[1] * j)
             for bc in base_cut:
                 sw = _Shifted(bc, off)
                 if sw.z1 < zlo or sw.z0 > zhi:
                     continue
-                self._cut(sw)
+                tmp._sampled_cut(sw)
             for bh in base_hold:
                 sw = _Shifted(bh, off)
                 if sw.z1 < zlo or sw.z0 > zhi:
                     continue
-                for h in self._column_hits(sw, move_id, kind, op_id, window=(zlo, zhi)):
+                for h in tmp._column_hits(sw, move_id, kind, op_id, window=(zlo, zhi)):
                     key = (round(h.z, 6), round(h.r0, 6), round(h.r1, 6), h.component)
                     if key not in seen:
                         seen.add(key)
+                        h.col = None
                         out.append(h)
         for sw in swept_cut:
             self._cut(sw)
         return out
 
+    def _window(self, zlo: float, zhi: float) -> "Section":
+        """Scratch copy of [zlo, zhi] on the nominal ``dz`` grid, each column
+        constant at its centre (the ordering resolution of W1-Q2)."""
+        i0 = int(math.floor((zlo - self.z_min) / self.dz))
+        i1 = int(math.ceil((zhi - self.z_min) / self.dz))
+        out = _copy.copy(self)
+        out._edges = [self.z_min + i * self.dz for i in range(i0, i1 + 1)]
+        cells = []
+        for i in range(i0, i1):
+            zc = self.z_min + (i + 0.5) * self.dz
+            k = self._find(zc)
+            ivs = [] if k is None else self._at(k, zc)
+            cells.append([(a, a, b, b, st) for a, b, st in ivs] or [(0.0, 0.0, R_MAX, R_MAX, CellState.UNKNOWN)])
+        out._cells = cells
+        out._view, out._view_ver = None, -1
+        return out
+
+    def _sampled_cut(self, sw) -> None:
+        """Remove ``sw`` sampled at column centres (scratch ordering pass only)."""
+        E = self._edges
+        k0, k1 = self._range(sw.z0, sw.z1)
+        for k in range(k0, k1 + 1):
+            zc = 0.5 * (E[k] + E[k + 1])
+            if not sw.z0 <= zc <= sw.z1:
+                continue
+            lo, hi = sw.lo_hi(zc)
+            self._set_plain(k, lo, lo, hi, hi, CellState.AIR)
+
     def _cut(self, sw) -> None:
-        """Remove one swept convex component: edges at its axial extremes and
-        knots (so its boundaries are straight within each column, arcs as
-        chords within ``tol`` where they meet non-air), then each column's
-        band between the boundary lines becomes air."""
-        self._insert_edges([sw.z0, sw.z1] + sw.knots())
-        arcs = sw.breaks(self.tol)
+        """Remove one swept convex component. Only columns where it can meet
+        non-air are touched: edges are placed there at its axial extremes,
+        knots and arc chord points (so its boundaries are straight within
+        each column, disk arcs as chords with a sagitta of ``tol / 2``), then
+        each column's band between the boundary lines becomes air. Arc
+        chords are moved out to the arc's tangent, so the removed band
+        contains the swept disk: the same tool retracing its path meets no
+        leftover sliver."""
         E, C = self._edges, self._cells
         k0, k1 = self._range(sw.z0, sw.z1)
-        if len(arcs) > len(sw.knots()):
-            adds = []
-            rb = sw.r_bounds
-            for k in range(k0, k1 + 1):
-                za, zb = E[k], E[k + 1]
-                if not any(iv[4] is not CellState.AIR and min(iv[0], iv[1]) < rb[1] and max(iv[2], iv[3]) > rb[0]
-                           for iv in C[k]):
-                    continue
-                i0 = bisect_right(arcs, za)
-                while i0 < len(arcs) and arcs[i0] < zb:
-                    adds.append(arcs[i0])
-                    i0 += 1
-            if adds:
-                self._insert_edges(adds)
-                E, C = self._edges, self._cells
-                k0, k1 = self._range(sw.z0, sw.z1)
+        if k1 < k0:
+            return
+        rb_lo, rb_hi = sw.r_bounds
+        AIR = CellState.AIR
+        brk = sw.breaks(0.5 * self.tol)
+        adds = []
+        for k in range(k0, k1 + 1):
+            for iv in C[k]:
+                if iv[4] is not AIR and (iv[0] < rb_hi or iv[1] < rb_hi) and (iv[2] > rb_lo or iv[3] > rb_lo):
+                    break
+            else:
+                continue
+            za, zb = E[k], E[k + 1]
+            i0 = bisect_right(brk, za)
+            while i0 < len(brk) and brk[i0] < zb:
+                adds.append(brk[i0])
+                i0 += 1
+        if adds:
+            self._insert_edges(adds)
+            E, C = self._edges, self._cells
+            k0, k1 = self._range(sw.z0, sw.z1)
+        curved = sw.hull is None
         for k in range(k1, k0 - 1, -1):
             za, zb = E[k], E[k + 1]
-            if zb <= sw.z0 + 1e-12 or za >= sw.z1 - 1e-12:
+            if zb <= sw.z0 + 1e-9 or za >= sw.z1 - 1e-9:
+                continue
+            for iv in C[k]:
+                if iv[4] is not AIR and (iv[0] < rb_hi or iv[1] < rb_hi) and (iv[2] > rb_lo or iv[3] > rb_lo):
+                    break
+            else:
                 continue
             l0, h0 = sw.lo_hi(za)
             l1, h1 = sw.lo_hi(zb)
-            self._set_span(k, l0, l1, h0, h1, CellState.AIR)
+            if curved:
+                # chords moved out to the tangent: the removed band contains the disk
+                gl, gh = sw.chord_gaps(za, zb, (l0, h0, l1, h1))
+                l0, l1, h0, h1 = l0 - gl, l1 - gl, h0 + gh, h1 + gh
+            self._set_span(k, l0, l1, h0, h1, AIR)
 
     def _column_hits(self, sw, move_id, kind, op_id, window=None) -> List[Contact]:
         out: List[Contact] = []
@@ -691,7 +791,7 @@ class Section:
             k = self._find(z0)
             k0 = k1 = k if k is not None else 0
         rb_lo, rb_hi = sw.r_bounds
-        brk = sw.breaks(self.tol)
+        brk = sw.breaks(0.5 * self.tol)
         for k in range(k0, k1 + 1):
             za, zb = E[k], E[k + 1]
             cell = C[k]
@@ -700,8 +800,8 @@ class Section:
             if not cand:
                 continue
             lo_z, hi_z = max(za, z0), min(zb, z1)
-            if hi_z < lo_z:
-                continue
+            if hi_z < lo_z or (hi_z - lo_z < 1e-9 and z1 - z0 >= 1e-9):
+                continue                    # meets the column only at its edge
             i0 = bisect_right(brk, lo_z)
             zs = [lo_z]
             while i0 < len(brk) and brk[i0] < hi_z:
@@ -803,11 +903,18 @@ class Section:
         behind ``held_z``, or the rearmost body when no stock says where the
         part is held); ``uncertain`` touches unknown space, so the section
         cannot prove separation; the rest are ``detached``. ``cells`` hold
-        (column, r0, r1) at column centres, valid until the section changes."""
+        (column, r0, r1) at column centres, valid until the section changes.
+        Material films no thicker than ``error_bound()`` are not bodies."""
         E, C = self._edges, self._cells
         groups = self._components(lambda iv: iv[4] is CellState.MATERIAL)
+        dust = self.error_bound()
         out: List[Body] = []
-        for n, g in enumerate(groups):
+        for g in groups:
+            # a film no thicker than the computational error bound is not a
+            # piece: whether it is joined or cut through is below resolution
+            if max(max(C[i][k][2] - C[i][k][0], C[i][k][3] - C[i][k][1]) for i, k in g) <= dust:
+                continue
+            n = len(out)
             cells, area = self._cells_of(g)
             z0 = E[min(i for i, _ in g)]
             z1 = E[max(i for i, _ in g) + 1]

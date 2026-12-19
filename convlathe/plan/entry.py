@@ -30,16 +30,17 @@ roughing (Standard and Contour), finishing, grooving and parting:
 
 Conservative bound (N6, contracts.md#computational-accuracy). Every stored
 material boundary is within ``sec.error_bound()`` of the exact swept
-geometry, normal to the boundary, and the entry path's arcs are sampled
-within ``chord_tol``. :func:`uncertainty` is that sum (0.8 um by default).
-Because the bound is normal to the material, the earliest possible true
-contact is the first touch of the cutting geometry grown by the uncertainty
-(:func:`inflate`); on a grazing approach that lies much further back along
-the path than ``measured - uncertainty``. Planning places the transition
-``requested + ROUND_PAD`` before that conservative contact (``requested +
-uncertainty + ROUND_PAD`` before the measured one on a square approach);
-checks report its distance as the available air, so neither a display
-rounding nor a shallow approach angle decides the result.
+geometry, normal to the boundary (straight boundaries are exact), and the
+entry path's arcs are sampled within ``chord_tol``. :func:`uncertainty` is
+that sum (0.8 um by default). Planning places the transition ``requested +
+uncertainty + ROUND_PAD`` before the measured contact; checks report
+``measured - uncertainty`` as the available air, so a display rounding never
+decides the result. On a grazing approach at angle theta to the touched
+boundary the along-path uncertainty is ``uncertainty / sin(theta)``;
+:func:`conservative_contact` gives that angle-aware bound (the first touch
+of the cutting geometry grown by the uncertainty) for studies, but it is not
+used for decisions: a path riding a surface tangentially would count as
+touching from its start (docs/build/precision-study.md, "Grazing").
 
 Unknown material is never proof of air: an entry whose first touch is
 unknown space is reported as *Approach unverified*, a warning distinct from
@@ -68,7 +69,8 @@ KEYS = tuple(DEFAULT_APPROACH)
 COVERED = frozenset({"face", "rough_turn", "rough_contour", "finish", "groove", "part"})
 PROFILE_PARENT = "profile"            # an OD/ID Profile's stages are face / rough_turn / finish
 ROUND_PAD = 0.003                     # mm: worst posted rounding (inch 4 places, X on diameter)
-CONTACT_EPS = 1e-4                    # mm: a graze shallower than this is not a touch
+CONTACT_EPS = 1e-6                    # mm: a graze shallower than this is not a touch (N6: was 1e-4,
+                                      # which delays a grazing contact by 1e-4 / sin(angle))
 SEARCH_MM = 5.0                       # how far past the requested approach contact is looked for
 LIMIT_TOL = 1e-9
 
@@ -405,7 +407,7 @@ class Entry:
     contact: Optional[Pt]
     contact_state: Optional[str]     # material | unknown | None (no touch within the search)
     measured: Optional[float]        # air under feed to contact, raw
-    available: Optional[float]       # conservative air: <= measured - uncertainty (N6)
+    available: Optional[float]       # measured - uncertainty (conservative)
     requested: float
     status: str = "ok"               # ok | short | below_min | unverified
     adjusted: str = ""               # "" | extended | tightened
@@ -527,14 +529,14 @@ def measure_entry(sec, tool, moves, i, requested: float, op_id=None) -> Entry:
     pts = path_points(start, run, getattr(sec, "chord_tol", 0.005))
     u = uncertainty(sec)
     comps = tool if isinstance(tool, list) else cutting_components(tool)
-    c, avail = conservative_contact(sec, comps, pts, requested + u + 2 * ROUND_PAD + SEARCH_MM, u)
+    c = first_contact(sec, comps, pts, limit=requested + u + 2 * ROUND_PAD + SEARCH_MM)
     first = run[0]
     e = Entry(op_id or first.op_id, first.move_id, start, tuple(first.end), None, None, None, None,
               requested)
     if c is None:
         return e
     e.contact, e.contact_state, e.measured = c.point, c.state, c.distance
-    e.available = avail
+    e.available = max(0.0, c.distance - u)
     if c.state == "unknown":
         if e.available < requested - 1e-6:
             e.status = "unverified"
@@ -570,10 +572,7 @@ def enforce(moves: List, section, tool, start: Optional[Pt], settings: ApproachS
             run = _feed_run(moves, j)
             control = any(x.comp == "control" for x in run[:1]) or m.comp == "control"
             pts = path_points(tuple(m.end), run, sec.chord_tol)
-            c, avail = conservative_contact(sec, comps, pts, target + SEARCH_MM, u)
-            if c is not None:
-                # placement works from the conservative contact (grazing-safe, N6)
-                c = Contact(avail + u, c.point, c.state, c.location)
+            c = first_contact(sec, comps, pts, limit=target + SEARCH_MM)
             adjusted = ""
             extendable = None
             if c is not None and not control:
