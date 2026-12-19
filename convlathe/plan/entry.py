@@ -312,7 +312,7 @@ def _touch(sec, comps, a: Pt, b: Pt):
     hits = []
     for c in comps:
         sw = SweptComponent(c, a, b)
-        for k, z, lo, hi, depth, st in sec.overlaps(sw, CONTACT_EPS):
+        for k, z, lo, hi, depth, st, _a, _b in sec.overlaps(sw, CONTACT_EPS):
             hits.append(_C(None, "feed", z, lo, hi, depth, c.name, st.value))
     return hits
 
@@ -889,7 +889,7 @@ def refine_posted_entry(job, seq, i: int, e: Entry, u0: float, dz: float = REFIN
             sw = SweptComponent(c, a, b)
             z_lo, z_hi = min(z_lo, sw.z0), max(z_hi, sw.z1)
     fine = Section.from_setup(job, dz=dz, z_window=(z_lo - REFINE_MARGIN, z_hi + REFINE_MARGIN))
-    fine.chord_tol = REFINE_CHORD
+    fine.chord_tol = min(REFINE_CHORD, fine.chord_tol)   # never coarser than the default (N6)
     fine.check_holder = False
     pos = None
     for m, t in seq[:i + 1]:

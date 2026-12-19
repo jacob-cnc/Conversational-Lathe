@@ -678,7 +678,7 @@ class Section:
                 sw = _Shifted(bh, off)
                 if sw.z1 < zlo or sw.z0 > zhi:
                     continue
-                for h in tmp._column_hits(sw, move_id, kind, op_id, window=(zlo, zhi)):
+                for h in tmp._sampled_hits(sw, move_id, kind, op_id):
                     key = (round(h.z, 6), round(h.r0, 6), round(h.r1, 6), h.component)
                     if key not in seen:
                         seen.add(key)
@@ -703,6 +703,27 @@ class Section:
             cells.append([(a, a, b, b, st) for a, b, st in ivs] or [(0.0, 0.0, R_MAX, R_MAX, CellState.UNKNOWN)])
         out._cells = cells
         out._view, out._view_ver = None, -1
+        return out
+
+    def _sampled_hits(self, sw, move_id, kind, op_id) -> List[Contact]:
+        """Holder contacts sampled at column centres, the same resolution as
+        ``_sampled_cut`` (scratch ordering pass only): a holder edge is not
+        judged finer than the cut that cleared ahead of it."""
+        out: List[Contact] = []
+        E, C = self._edges, self._cells
+        k0, k1 = self._range(sw.z0, sw.z1)
+        for k in range(k0, k1 + 1):
+            zc = 0.5 * (E[k] + E[k + 1])
+            if not sw.z0 <= zc <= sw.z1:
+                continue
+            lo_s, hi_s = sw.lo_hi(zc)
+            for a0, a1, b0, b1, st in C[k]:
+                if st is CellState.AIR:
+                    continue
+                lo, hi = max(a0, lo_s), min(b0, hi_s)
+                if hi - lo > 1e-9:
+                    out.append(Contact(move_id, kind, zc, lo, hi, hi - lo, sw.comp.name, st.value,
+                                       sw.comp.assumed, op_id, z0=E[k], z1=E[k + 1]))
         return out
 
     def _sampled_cut(self, sw) -> None:
@@ -749,6 +770,7 @@ class Section:
             E, C = self._edges, self._cells
             k0, k1 = self._range(sw.z0, sw.z1)
         curved = sw.hull is None
+        chords = {}
         for k in range(k1, k0 - 1, -1):
             za, zb = E[k], E[k + 1]
             if zb <= sw.z0 + 1e-9 or za >= sw.z1 - 1e-9:
@@ -758,22 +780,49 @@ class Section:
                     break
             else:
                 continue
+            if curved:
+                l0, l1, h0, h1 = self._chord_lines(sw, brk, za, zb, chords)
+            else:
+                l0, h0 = sw.lo_hi(za)
+                l1, h1 = sw.lo_hi(zb)
+            self._set_span(k, l0, l1, h0, h1, AIR)
+
+    @staticmethod
+    def _chord_lines(sw, brk, za, zb, cache):
+        """Boundary lines of a swept capsule over column [za, zb]: the
+        chords between its own break points, moved out to the arc's tangent
+        (so the removed band contains the swept disk), evaluated at the
+        column edges. The removed region is a fixed polygon of the move
+        alone, whatever edges the section already holds: applying moves one
+        at a time or as a batch gives the same material."""
+        i = bisect_right(brk, 0.5 * (za + zb)) - 1
+        if i < 0 or i + 1 >= len(brk):
             l0, h0 = sw.lo_hi(za)
             l1, h1 = sw.lo_hi(zb)
-            if curved:
-                # chords moved out to the tangent: the removed band contains the disk
-                gl, gh = sw.chord_gaps(za, zb, (l0, h0, l1, h1))
-                l0, l1, h0, h1 = l0 - gl, l1 - gl, h0 + gh, h1 + gh
-            self._set_span(k, l0, l1, h0, h1, AIR)
+            return l0, l1, h0, h1
+        got = cache.get(i)
+        if got is None:
+            ba, bb = brk[i], brk[i + 1]
+            l0, h0 = sw.lo_hi(ba)
+            l1, h1 = sw.lo_hi(bb)
+            gl, gh = sw.chord_gaps(ba, bb, (l0, h0, l1, h1))
+            got = cache[i] = (ba, bb, l0 - gl, l1 - gl, h0 + gh, h1 + gh)
+        ba, bb, la, lb, ha, hb = got
+        w = bb - ba
+        if w <= 0.0:
+            return la, lb, ha, hb
+        ta, tb = (za - ba) / w, (zb - ba) / w
+        return (la + ta * (lb - la), la + tb * (lb - la),
+                ha + ta * (hb - ha), ha + tb * (hb - ha))
 
     def _column_hits(self, sw, move_id, kind, op_id, window=None) -> List[Contact]:
         out: List[Contact] = []
-        for k, z, lo, hi, depth, st in self.overlaps(sw, 1e-9, window=window):
+        for k, z, lo, hi, depth, st, pa, pb in self.overlaps(sw, 1e-9, window=window, grid=True):
             out.append(Contact(move_id, kind, z, lo, hi, depth, sw.comp.name, st.value,
-                               sw.comp.assumed, op_id, z0=self._edges[k], z1=self._edges[k + 1], col=k))
+                               sw.comp.assumed, op_id, z0=pa, z1=pb, col=k))
         return out
 
-    def overlaps(self, sw, eps: float, window=None):
+    def overlaps(self, sw, eps: float, window=None, grid: bool = False):
         """Where swept convex component ``sw`` overlaps non-air: per stored
         column and interval the deepest overlap, as (column, z, r0, r1,
         depth, state). Exact for straight boundaries; arcs of swept disks
@@ -802,6 +851,24 @@ class Section:
             lo_z, hi_z = max(za, z0), min(zb, z1)
             if hi_z < lo_z or (hi_z - lo_z < 1e-9 and z1 - z0 >= 1e-9):
                 continue                    # meets the column only at its edge
+            if grid and hi_z - lo_z > self.dz:
+                # one report per nominal column piece (the overcut evidence
+                # and contact regions are counted on that grid)
+                g = self.z_min + math.floor((lo_z - self.z_min) / self.dz + 1e-9) * self.dz
+                wins = []
+                while g < hi_z - 1e-9:
+                    a_, b_ = max(g, lo_z), min(g + self.dz, hi_z)
+                    if b_ - a_ >= 1e-9:
+                        wins.append((a_, b_))
+                    g += self.dz
+            else:
+                wins = [(lo_z, hi_z)]
+            for lo_z, hi_z in wins:
+                self._overlap_piece(out, sw, k, za, zb, lo_z, hi_z, cand, brk, eps)
+        return out
+
+    def _overlap_piece(self, out, sw, k, za, zb, lo_z, hi_z, cand, brk, eps):
+        if True:
             i0 = bisect_right(brk, lo_z)
             zs = [lo_z]
             while i0 < len(brk) and brk[i0] < hi_z:
@@ -834,8 +901,7 @@ class Section:
                         if r1 - r0 > eps and (best is None or r1 - r0 > best[3]):
                             best = (z, r0, r1, r1 - r0)
                 if best is not None:
-                    out.append((k, best[0], best[1], best[2], best[3], st))
-        return out
+                    out.append((k, best[0], best[1], best[2], best[3], st, lo_z, hi_z))
 
     # ---- bodies, lands, outline ------------------------------------------
     def _components(self, pred) -> List[List[Tuple[int, int]]]:

@@ -331,18 +331,22 @@ def _move_changes(old, new) -> str:
     if len(old) != len(new):
         ops = sorted({m[0] for m in new if m not in old} | {m[0] for m in old if m not in new}, key=str)
         return f"{len(new) - len(old):+d} moves ({', '.join(str(o) for o in ops)})"
-    diff = []
+    diff, worst = [], 0.0
     for a, b in zip(old, new):
         if a[0] != b[0] or a[1] != b[1]:
             diff.append(b[0])
             continue
         if (a[2] is None) != (b[2] is None):
             diff.append(b[0])
-        elif a[2] is not None and max(abs(a[2][0] - b[2][0]), abs(a[2][1] - b[2][1])) > 1e-6:
-            diff.append(b[0])
+        elif a[2] is not None:
+            d = max(abs(a[2][0] - b[2][0]), abs(a[2][1] - b[2][1]))
+            if d > 1e-6:
+                diff.append(b[0])
+                worst = max(worst, d)
     if not diff:
         return "none"
-    return f"{len(diff)} ({', '.join(sorted(set(str(d) for d in diff)))})"
+    ops = sorted(set(str(d).split("#")[-1] if "#" in str(d) else "op" for d in diff))
+    return f"{len(diff)}, up to {worst * 1000:.1f} um ({', '.join(ops)})"
 
 
 def _finding_changes(old, new) -> str:

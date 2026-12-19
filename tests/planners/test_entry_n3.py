@@ -173,15 +173,41 @@ def _with_request(j, op_id, mm):
     j.operation(op_id).params["approach"] = {"feed_approach_mm": mm}
 
 
-def test_band_only_failure_is_remeasured_locally():
+COARSE_U = 0.03          # mm: the pre-N6 default section's band (0.05 mm columns)
+
+
+def _coarse_sections(monkeypatch):
+    """N6 made the default section's bound 0.8 um, so a band-only failure no
+    longer arises from it; the local re-measure is kept for any coarser
+    material model. Model one: the default-grid section reports the old
+    coarse band, the fine local section its own (true) bound."""
+    real = entry.uncertainty
+    monkeypatch.setattr(entry, "uncertainty",
+                        lambda sec: real(sec) if sec.dz <= entry.REFINE_DZ + 1e-12 else COARSE_U)
+    return real
+
+
+def test_default_section_bound_is_within_the_accuracy_contract():
+    from convlathe.material.section import Section
+    j = io.load("examples/sleeve-tube.json")
+    assert entry.uncertainty(Section.from_setup(j)) <= 0.001
+    plan = plan_job(j)
+    _, posted = _posted(j, plan)
+    for e in posted:
+        if e.measured is not None and e.available is not None:
+            assert 0.0 <= e.measured - e.available <= 0.001 + 1e-9
+
+
+def test_band_only_failure_is_remeasured_locally(monkeypatch):
     j = io.load("examples/sleeve-tube.json")
     plan = plan_job(j)
     _, posted = _posted(j, plan)
     e = next(e for e in posted if e.contact_state == "material" and j.operation(e.op_id).type == "rough_turn")
-    u = e.measured - e.available
-    assert u > 0.01                                   # coarse band of the default section
+    _coarse_sections(monkeypatch)
+    u = COARSE_U                                      # coarse band of the (modelled) coarse section
+    coarse_available = e.measured - u
     # ask for more than the coarse bound proves but less than the contact distance
-    _with_request(j, e.op_id, e.available + 0.5 * u)
+    _with_request(j, e.op_id, coarse_available + 0.5 * u)
     fs, again = _posted(j, plan)
     e2 = next(x for x in again if x.move_id == e.move_id)
     assert e2.refined is not None and e2.refined["dz"] == entry.REFINE_DZ

@@ -905,40 +905,73 @@ def measure_incoming(sec, chain, side) -> dict:
     def inner(c):
         return c[2] <= NEG / 2 or (c[0] >= z_lo + END_SKIP - 1e-9 and c[1] <= z_hi - END_SKIP + 1e-9)
     # X: stock above flat columns (the profile spans less than 2 um in u)
-    flat = [c for c in cols if c[2] > NEG / 2 and c[2] - c[3] <= 0.002 and c[4] is not None and inner(c)]
+    # (a slope test: N6 columns can be far narrower than the nominal dz, and
+    # a 2 um rise over a 1 um column is a 45 degree flank, not a flat)
+    dzn = getattr(sec, "dz", 0.05) or 0.05
+    flat = [c for c in cols if c[2] > NEG / 2 and c[4] is not None and inner(c)
+            and c[2] - c[3] <= 0.002 * max(c[1] - c[0], 1e-9) / dzn]
     x = max([c[4] - c[2] for c in flat] + [0.0])
-    # Z: least axial dilation (in whole columns) that covers every column's top
+    # Z: least axial dilation that covers every column's top. A column whose
+    # top stands above the profile there is covered by the nearest column
+    # whose profile reaches that height; the distance counted is between the
+    # two columns' far edges (a face inside a column is located no better
+    # than the column), so on a uniform grid of k columns it is (k + 1) dz.
     grid = max((c[1] - c[0] for c in cols), default=sec.dz)
     n = len(cols)
     need = [c[4] - x if (c[4] is not None and inner(c)) else None for c in cols]
     base = [c[2] for c in cols]
-    z = None
+    z = 0.0
     # (columns are in Z order; ``base`` NEG = air in front of the profile)
-    for k in range(0, n + 1):
-        ok = True
-        for i in range(n):
-            if need[i] is None or need[i] <= base[i] + 1e-9:
-                continue
-            if max(base[max(0, i - k):min(n, i + k + 1)]) < need[i] - 1e-9:
-                ok = False
-                break
-        if ok:
-            z = k * grid
+    for i in range(n):
+        if need[i] is None or need[i] <= base[i] + 1e-9:
+            continue
+        best = None
+        for step in (1, -1):
+            j = i + step
+            while 0 <= j < n:
+                far = max(cols[i][1], cols[j][1]) - min(cols[i][0], cols[j][0])
+                if best is not None and far >= best:
+                    break
+                if base[j] >= need[i] - 1e-9:
+                    best = far
+                    break
+                j += step
+        if best is None:
+            z = None
             break
+        z = max(z, best)
     if z is None:
         return {"status": "unknown", "why": "not contained by any Z allowance over the profile"}
-    if z > 0:
-        z += grid          # a face inside a column is located no better than one column
     return {"status": "known", "x": math.ceil(x * 1e6) / 1e6, "z": round(z, 6), "grid": grid,
             "ends_skipped": END_SKIP}
 
 
 def _bands(sec):
-    """(z0, z1, intervals) per column in Z order: the section's exact bands
-    when it has them (N6), else its uniform columns."""
-    if hasattr(sec, "bands"):
-        return list(sec.bands())
-    return [(sec.z_min + i * sec.dz, sec.z_min + (i + 1) * sec.dz, sec.cols[i]) for i in range(sec.n)]
+    """(z0, z1, intervals) in Z order, no wider than the section's nominal
+    column ``dz``: the measure below counts its Z allowance in columns. Exact
+    columns (N6) are cut into pieces of at most ``dz`` and each interval is
+    given as its envelope over the piece (lowest lower boundary, highest
+    upper boundary), so a sloped top is never under-measured."""
+    if not hasattr(sec, "bands_linear"):
+        if hasattr(sec, "bands"):
+            return list(sec.bands())
+        return [(sec.z_min + i * sec.dz, sec.z_min + (i + 1) * sec.dz, sec.cols[i]) for i in range(sec.n)]
+    out = []
+    dz = sec.dz
+    for z0, z1, ivs in sec.bands_linear():
+        w = z1 - z0
+        n = max(1, int(math.ceil(w / dz - 1e-9))) if w > 0 else 1
+        if n > 20000:          # unbounded columns (ahead / behind the part)
+            n = 1
+        for j in range(n):
+            t0, t1 = j / n, (j + 1) / n
+            row = []
+            for a0, a1, b0, b1, st in ivs:
+                la, lb = a0 + t0 * (a1 - a0), a0 + t1 * (a1 - a0)
+                ha, hb = b0 + t0 * (b1 - b0), b0 + t1 * (b1 - b0)
+                row.append((min(la, lb), max(ha, hb), st))
+            out.append((z0 + t0 * w, z0 + t1 * w, row))
+    return out
 
 
 END_SKIP = 1.0     # mm at each end of a finish-only profile left out of the incoming-stock measure
