@@ -156,7 +156,8 @@ def run_grazing():
             L = true + 2.0
             pts = [start, (start[0] + d[0] * L, start[1] + d[1] * L)]
             hit = entry.first_contact(sec, comps, pts, limit=L)
-            cons = entry.conservative_contact(sec, comps, pts, L, u)[1]
+            cc = getattr(entry, "conservative_contact", None)      # not before N6
+            cons = cc(sec, comps, pts, L, u)[1] if cc else None
             meas = hit.distance if hit else None
             out.append(dict(surface=label, angle=deg, true=round(true, 6),
                             measured=None if meas is None else round(meas, 6),
